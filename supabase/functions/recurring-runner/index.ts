@@ -49,7 +49,33 @@ const withRecurringTag = (description: string | null | undefined, recurringId: s
   return clean ? `${clean} ${tag}` : tag;
 };
 
-serve(async () => {
+// T110: o runner só corre para chamadores que enviem o segredo em `x-cron-secret`.
+// Falha fechada: sem CRON_SECRET configurado, nenhum pedido é aceite.
+const encoder = new TextEncoder();
+
+// Comparação em tempo constante (XOR acumulado sobre os bytes; sem curto-circuito).
+const timingSafeEqual = (a: string, b: string) => {
+  const aBytes = encoder.encode(a);
+  const bBytes = encoder.encode(b);
+  const length = Math.max(aBytes.length, bBytes.length);
+  let diff = aBytes.length ^ bBytes.length;
+  for (let i = 0; i < length; i++) {
+    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
+  }
+  return diff === 0;
+};
+
+const isCronAuthorized = (req: Request) => {
+  const expected = Deno.env.get("CRON_SECRET");
+  if (!expected) return false;
+  const provided = req.headers.get("x-cron-secret");
+  if (provided === null) return false;
+  return timingSafeEqual(provided, expected);
+};
+
+serve(async (req) => {
+  if (!isCronAuthorized(req)) return new Response("Unauthorized", { status: 401 });
+
   const supabase = createClient(url, serviceKey);
   const today = new Date().toISOString().slice(0, 10);
   const { data: recurs, error: recursError } = await supabase
