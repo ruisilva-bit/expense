@@ -90,12 +90,10 @@ serve(async (req) => {
   const categoryIds = [...new Set(recurs.map((row) => row.category_id).filter(Boolean))];
 
   const accountNames = new Map<string, string>();
-  const accountBalance = new Map<string, number>();
   if (accountIds.length) {
-    const { data: bankAccounts } = await supabase.from("bank_accounts").select("id,name,balance").in("id", accountIds);
+    const { data: bankAccounts } = await supabase.from("bank_accounts").select("id,name").in("id", accountIds);
     (bankAccounts ?? []).forEach((account) => {
       accountNames.set(account.id, account.name ?? "Account");
-      accountBalance.set(account.id, asNumber(account.balance));
     });
   }
 
@@ -176,11 +174,15 @@ serve(async (req) => {
           break;
         }
 
-        const currentBalance = accountBalance.get(r.bank_account_id) ?? 0;
+        // Atomic delta (SQL 16). Requires apply_account_balance_delta_v1 to be applied first.
         const delta = type === "income" ? amount : -amount;
-        const nextBalance = currentBalance + delta;
-        accountBalance.set(r.bank_account_id, nextBalance);
-        await supabase.from("bank_accounts").update({ balance: nextBalance }).eq("id", r.bank_account_id);
+        const balanceRpc = await supabase.rpc("apply_account_balance_delta_v1", {
+          p_account_id: r.bank_account_id,
+          p_delta: delta,
+        });
+        if (balanceRpc.error) {
+          errors.push(`balance:${r.id}:${balanceRpc.error.message}`);
+        }
 
         const goalMatch = (r.description ?? "").match(GOAL_TAG_REGEX);
         const goalId = goalMatch?.[1] ?? null;
@@ -196,17 +198,12 @@ serve(async (req) => {
           const loanMatch = (r.description ?? "").match(LOAN_TAG_REGEX);
           const loanId = loanMatch?.[1] ?? null;
           if (loanId) {
-            const loanRes = await supabase
-              .from("loans")
-              .select("id,remaining_amount,total_amount")
-              .eq("id", loanId)
-              .maybeSingle();
-            if (!loanRes.error && loanRes.data) {
-              const currentRemaining = asNumber(loanRes.data.remaining_amount, asNumber(loanRes.data.total_amount));
-              await supabase
-                .from("loans")
-                .update({ remaining_amount: Math.max(0, currentRemaining - amount) })
-                .eq("id", loanId);
+            const loanRpc = await supabase.rpc("apply_loan_remaining_delta_v1", {
+              p_loan_id: loanId,
+              p_delta: -amount,
+            });
+            if (loanRpc.error) {
+              errors.push(`loan:${r.id}:${loanRpc.error.message}`);
             }
           }
         }

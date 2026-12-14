@@ -10,6 +10,7 @@ import {
   getRequestUser,
   todayIsoDate,
 } from "@/lib/api-auth";
+import { tryApplyAccountBalanceDelta, tryApplyLoanRemainingDelta } from "@/server/finance/balance";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
@@ -35,22 +36,6 @@ async function getLoanAccountRef(loanId: string) {
     };
   }
   return { data: res.data as LoanAccountRef, error: res.error };
-}
-
-async function applyAccountDelta(accountId: string, delta: number) {
-  if (!delta) return { ok: true as const };
-
-  const account = await getAccount(accountId);
-  if (account.error || !account.data) {
-    return { ok: false as const, error: account.error ?? "Bank account not found." };
-  }
-
-  const admin = supabaseAdmin();
-  const nextBalance = asNumber(account.data.balance) + delta;
-  const update = await admin.from("bank_accounts").update({ balance: nextBalance }).eq("id", accountId);
-  if (update.error) return { ok: false as const, error: toPublicError(update.error) };
-
-  return { ok: true as const };
 }
 
 export async function POST(request: Request) {
@@ -139,9 +124,7 @@ export async function POST(request: Request) {
     return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to save payment." });
   }
 
-  const currentRemaining = loanRes.data.remaining_amount ?? loanRes.data.total_amount;
-  const nextRemaining = Math.max(0, asNumber(currentRemaining) - amount);
-  await admin.from("loans").update({ remaining_amount: nextRemaining }).eq("id", loanId);
+  await tryApplyLoanRemainingDelta(loanId, -amount);
 
   if (bankAccountId) {
     const legacyAccount = await ensureLegacyAccountForBankAccount(bankAccountId);
@@ -170,7 +153,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const balanceUpdate = await applyAccountDelta(bankAccountId, -amount);
+    const balanceUpdate = await tryApplyAccountBalanceDelta(bankAccountId, -amount);
     if (!balanceUpdate.ok) {
       return NextResponse.json(
         { error: `Payment saved but account balance update failed: ${balanceUpdate.error}` },
@@ -236,9 +219,7 @@ export async function DELETE(request: Request) {
   const del = await admin.from("loan_payments").delete().eq("id", paymentId);
   if (del.error) return toErrorResponse(del.error, { status: 400 });
 
-  const currentRemaining = asNumber(loanRes.data.remaining_amount);
-  const nextRemaining = Math.max(0, currentRemaining + asNumber(payment.amount));
-  await admin.from("loans").update({ remaining_amount: nextRemaining }).eq("id", payment.loan_id);
+  await tryApplyLoanRemainingDelta(payment.loan_id, asNumber(payment.amount));
 
   return NextResponse.json({ success: true });
 }

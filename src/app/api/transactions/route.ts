@@ -1,3 +1,8 @@
+import {
+  deltaFailureStatus,
+  tryApplyAccountBalanceDelta,
+  tryApplyLoanRemainingDelta,
+} from "@/server/finance/balance";
 import { stripReservedTags } from "@/lib/reserved-tags";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -244,43 +249,6 @@ async function ensureAssignedMember(familyId: string, memberId: string) {
   if ((memberRes.data.kind ?? "human") === "system") {
     return { ok: false as const, error: "System API users cannot be assigned to expenses or income entries." };
   }
-  return { ok: true as const };
-}
-
-async function applyBalanceDelta(accountId: string, delta: number) {
-  if (!delta) return { ok: true as const };
-  const account = await getAccount(accountId);
-  if (account.error || !account.data) {
-    return { ok: false as const, error: account.error ?? "Bank account not found." };
-  }
-
-  const admin = supabaseAdmin();
-  const nextBalance = asNumber(account.data.balance) + delta;
-  const update = await admin.from("bank_accounts").update({ balance: nextBalance }).eq("id", accountId);
-  if (update.error) {
-    return { ok: false as const, error: toPublicError(update.error) };
-  }
-
-  return { ok: true as const };
-}
-
-async function applyLoanRemainingDelta(loanId: string, delta: number) {
-  if (!delta) return { ok: true as const };
-
-  const loan = await getLoan(loanId);
-  if (loan.error || !loan.data) {
-    return { ok: false as const, error: loan.error ?? "Loan not found." };
-  }
-
-  const currentRemaining = asNumber(loan.data.remaining_amount, asNumber(loan.data.total_amount));
-  const nextRemaining = Math.max(0, currentRemaining + delta);
-
-  const admin = supabaseAdmin();
-  const update = await admin.from("loans").update({ remaining_amount: nextRemaining }).eq("id", loanId);
-  if (update.error) {
-    return { ok: false as const, error: toPublicError(update.error) };
-  }
-
   return { ok: true as const };
 }
 
@@ -857,13 +825,13 @@ export async function POST(request: Request) {
       return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create transfer transactions." });
     }
 
-    const sourceBalanceUpdate = await applyBalanceDelta(bankAccountId, -amount);
+    const sourceBalanceUpdate = await tryApplyAccountBalanceDelta(bankAccountId, -amount);
     if (!sourceBalanceUpdate.ok) {
-      return NextResponse.json({ error: sourceBalanceUpdate.error }, { status: 400 });
+      return NextResponse.json({ error: sourceBalanceUpdate.error }, { status: deltaFailureStatus(sourceBalanceUpdate) });
     }
-    const destinationBalanceUpdate = await applyBalanceDelta(toBankAccountId, amount);
+    const destinationBalanceUpdate = await tryApplyAccountBalanceDelta(toBankAccountId, amount);
     if (!destinationBalanceUpdate.ok) {
-      return NextResponse.json({ error: destinationBalanceUpdate.error }, { status: 400 });
+      return NextResponse.json({ error: destinationBalanceUpdate.error }, { status: deltaFailureStatus(destinationBalanceUpdate) });
     }
 
     const transactions = (insert.data as TransactionRow[]).sort((a, b) =>
@@ -900,15 +868,15 @@ export async function POST(request: Request) {
   }
 
   const delta = accountImpact(type, amount);
-  const balanceUpdate = await applyBalanceDelta(bankAccountId, delta);
+  const balanceUpdate = await tryApplyAccountBalanceDelta(bankAccountId, delta);
   if (!balanceUpdate.ok) {
-    return NextResponse.json({ error: balanceUpdate.error }, { status: 400 });
+    return NextResponse.json({ error: balanceUpdate.error }, { status: deltaFailureStatus(balanceUpdate) });
   }
 
   if (type === "expense" && affectsLoan && loanId) {
-    const loanUpdate = await applyLoanRemainingDelta(loanId, -amount);
+    const loanUpdate = await tryApplyLoanRemainingDelta(loanId, -amount);
     if (!loanUpdate.ok) {
-      return NextResponse.json({ error: loanUpdate.error }, { status: 400 });
+      return NextResponse.json({ error: loanUpdate.error }, { status: deltaFailureStatus(loanUpdate) });
     }
   }
 
@@ -1039,13 +1007,13 @@ export async function PATCH(request: Request) {
     const oldImpact = goalMovementAccountImpact(existingGoalMove.moveType, asNumber(existing.amount));
     const newImpact = goalMovementAccountImpact(existingGoalMove.moveType, nextAmount);
     if (existing.bank_account_id === nextBankAccountId) {
-      const balanceUpdate = await applyBalanceDelta(existing.bank_account_id, -oldImpact + newImpact);
-      if (!balanceUpdate.ok) return NextResponse.json({ error: balanceUpdate.error }, { status: 400 });
+      const balanceUpdate = await tryApplyAccountBalanceDelta(existing.bank_account_id, -oldImpact + newImpact);
+      if (!balanceUpdate.ok) return NextResponse.json({ error: balanceUpdate.error }, { status: deltaFailureStatus(balanceUpdate) });
     } else {
-      const sourceUpdate = await applyBalanceDelta(existing.bank_account_id, -oldImpact);
-      if (!sourceUpdate.ok) return NextResponse.json({ error: sourceUpdate.error }, { status: 400 });
-      const targetUpdate = await applyBalanceDelta(nextBankAccountId, newImpact);
-      if (!targetUpdate.ok) return NextResponse.json({ error: targetUpdate.error }, { status: 400 });
+      const sourceUpdate = await tryApplyAccountBalanceDelta(existing.bank_account_id, -oldImpact);
+      if (!sourceUpdate.ok) return NextResponse.json({ error: sourceUpdate.error }, { status: deltaFailureStatus(sourceUpdate) });
+      const targetUpdate = await tryApplyAccountBalanceDelta(nextBankAccountId, newImpact);
+      if (!targetUpdate.ok) return NextResponse.json({ error: targetUpdate.error }, { status: deltaFailureStatus(targetUpdate) });
     }
 
     const goalUpdate = await updateGoalRecord(existingGoalMove.goalId, {
@@ -1222,15 +1190,15 @@ export async function PATCH(request: Request) {
       "dest"
     );
 
-    const undoSource = await applyBalanceDelta(oldSourceAccountId, oldAmount);
-    if (!undoSource.ok) return NextResponse.json({ error: undoSource.error }, { status: 400 });
-    const undoDestination = await applyBalanceDelta(oldDestinationAccountId, -oldAmount);
-    if (!undoDestination.ok) return NextResponse.json({ error: undoDestination.error }, { status: 400 });
+    const undoSource = await tryApplyAccountBalanceDelta(oldSourceAccountId, oldAmount);
+    if (!undoSource.ok) return NextResponse.json({ error: undoSource.error }, { status: deltaFailureStatus(undoSource) });
+    const undoDestination = await tryApplyAccountBalanceDelta(oldDestinationAccountId, -oldAmount);
+    if (!undoDestination.ok) return NextResponse.json({ error: undoDestination.error }, { status: deltaFailureStatus(undoDestination) });
 
-    const applySource = await applyBalanceDelta(nextSourceAccountId, -nextAmount);
-    if (!applySource.ok) return NextResponse.json({ error: applySource.error }, { status: 400 });
-    const applyDestination = await applyBalanceDelta(nextDestinationAccountId, nextAmount);
-    if (!applyDestination.ok) return NextResponse.json({ error: applyDestination.error }, { status: 400 });
+    const applySource = await tryApplyAccountBalanceDelta(nextSourceAccountId, -nextAmount);
+    if (!applySource.ok) return NextResponse.json({ error: applySource.error }, { status: deltaFailureStatus(applySource) });
+    const applyDestination = await tryApplyAccountBalanceDelta(nextDestinationAccountId, nextAmount);
+    if (!applyDestination.ok) return NextResponse.json({ error: applyDestination.error }, { status: deltaFailureStatus(applyDestination) });
 
     const transferUpdate = await admin
       .from("transfers")
@@ -1440,13 +1408,13 @@ export async function PATCH(request: Request) {
 
   if (existing.bank_account_id === nextBankAccountId) {
     const delta = -oldImpact + newImpact;
-    const balanceUpdate = await applyBalanceDelta(existing.bank_account_id, delta);
-    if (!balanceUpdate.ok) return NextResponse.json({ error: balanceUpdate.error }, { status: 400 });
+    const balanceUpdate = await tryApplyAccountBalanceDelta(existing.bank_account_id, delta);
+    if (!balanceUpdate.ok) return NextResponse.json({ error: balanceUpdate.error }, { status: deltaFailureStatus(balanceUpdate) });
   } else {
-    const sourceUpdate = await applyBalanceDelta(existing.bank_account_id, -oldImpact);
-    if (!sourceUpdate.ok) return NextResponse.json({ error: sourceUpdate.error }, { status: 400 });
-    const targetUpdate = await applyBalanceDelta(nextBankAccountId, newImpact);
-    if (!targetUpdate.ok) return NextResponse.json({ error: targetUpdate.error }, { status: 400 });
+    const sourceUpdate = await tryApplyAccountBalanceDelta(existing.bank_account_id, -oldImpact);
+    if (!sourceUpdate.ok) return NextResponse.json({ error: sourceUpdate.error }, { status: deltaFailureStatus(sourceUpdate) });
+    const targetUpdate = await tryApplyAccountBalanceDelta(nextBankAccountId, newImpact);
+    if (!targetUpdate.ok) return NextResponse.json({ error: targetUpdate.error }, { status: deltaFailureStatus(targetUpdate) });
   }
 
   const oldLoanAffects = existingType === "expense" && oldCategoryAffectsLoan && !!oldLoanId;
@@ -1456,16 +1424,16 @@ export async function PATCH(request: Request) {
 
   if (oldLoanId && nextLoanId && oldLoanId === nextLoanId) {
     const loanDelta = -oldLoanDelta + newLoanDelta;
-    const updateLoan = await applyLoanRemainingDelta(oldLoanId, loanDelta);
-    if (!updateLoan.ok) return NextResponse.json({ error: updateLoan.error }, { status: 400 });
+    const updateLoan = await tryApplyLoanRemainingDelta(oldLoanId, loanDelta);
+    if (!updateLoan.ok) return NextResponse.json({ error: updateLoan.error }, { status: deltaFailureStatus(updateLoan) });
   } else {
     if (oldLoanId && oldLoanAffects) {
-      const undoOldLoan = await applyLoanRemainingDelta(oldLoanId, -oldLoanDelta);
-      if (!undoOldLoan.ok) return NextResponse.json({ error: undoOldLoan.error }, { status: 400 });
+      const undoOldLoan = await tryApplyLoanRemainingDelta(oldLoanId, -oldLoanDelta);
+      if (!undoOldLoan.ok) return NextResponse.json({ error: undoOldLoan.error }, { status: deltaFailureStatus(undoOldLoan) });
     }
     if (nextLoanId && newLoanAffects) {
-      const applyNewLoan = await applyLoanRemainingDelta(nextLoanId, newLoanDelta);
-      if (!applyNewLoan.ok) return NextResponse.json({ error: applyNewLoan.error }, { status: 400 });
+      const applyNewLoan = await tryApplyLoanRemainingDelta(nextLoanId, newLoanDelta);
+      if (!applyNewLoan.ok) return NextResponse.json({ error: applyNewLoan.error }, { status: deltaFailureStatus(applyNewLoan) });
     }
   }
 
@@ -1531,12 +1499,12 @@ export async function DELETE(request: Request) {
       return toErrorResponse(del.error, { status: 400 });
     }
 
-    const balanceUpdate = await applyBalanceDelta(
+    const balanceUpdate = await tryApplyAccountBalanceDelta(
       existingRes.data.bank_account_id as string,
       -goalMovementAccountImpact(existingGoalMove.moveType, amount)
     );
     if (!balanceUpdate.ok) {
-      return NextResponse.json({ error: balanceUpdate.error }, { status: 400 });
+      return NextResponse.json({ error: balanceUpdate.error }, { status: deltaFailureStatus(balanceUpdate) });
     }
 
     const goalUpdate = await updateGoalRecord(existingGoalMove.goalId, { current_amount: nextGoalCurrent });
@@ -1574,13 +1542,13 @@ export async function DELETE(request: Request) {
     }
 
     const amount = asNumber(transfer.data.amount, asNumber(existingRes.data.amount));
-    const sourceUndo = await applyBalanceDelta(transfer.data.source_account_id, amount);
+    const sourceUndo = await tryApplyAccountBalanceDelta(transfer.data.source_account_id, amount);
     if (!sourceUndo.ok) {
-      return NextResponse.json({ error: sourceUndo.error }, { status: 400 });
+      return NextResponse.json({ error: sourceUndo.error }, { status: deltaFailureStatus(sourceUndo) });
     }
-    const destinationUndo = await applyBalanceDelta(transfer.data.dest_account_id, -amount);
+    const destinationUndo = await tryApplyAccountBalanceDelta(transfer.data.dest_account_id, -amount);
     if (!destinationUndo.ok) {
-      return NextResponse.json({ error: destinationUndo.error }, { status: 400 });
+      return NextResponse.json({ error: destinationUndo.error }, { status: deltaFailureStatus(destinationUndo) });
     }
 
     const linkedTxRes = await getLinkedTransferTransactions(existingRes.data.family_id as string, transfer.data.id);
@@ -1610,9 +1578,9 @@ export async function DELETE(request: Request) {
   }
 
   const impact = accountImpact(existingType, asNumber(existingRes.data.amount));
-  const balanceUpdate = await applyBalanceDelta(existingRes.data.bank_account_id as string, -impact);
+  const balanceUpdate = await tryApplyAccountBalanceDelta(existingRes.data.bank_account_id as string, -impact);
   if (!balanceUpdate.ok) {
-    return NextResponse.json({ error: balanceUpdate.error }, { status: 400 });
+    return NextResponse.json({ error: balanceUpdate.error }, { status: deltaFailureStatus(balanceUpdate) });
   }
 
   const existingCategoryId = (existingRes.data.category_id as string | null) ?? null;
@@ -1620,9 +1588,9 @@ export async function DELETE(request: Request) {
   if (existingCategoryId && existingLoanId && existingType === "expense") {
     const category = await getCategory(existingCategoryId);
     if (!category.error && category.data && category.data.affects_loan) {
-      const loanUpdate = await applyLoanRemainingDelta(existingLoanId, asNumber(existingRes.data.amount));
+      const loanUpdate = await tryApplyLoanRemainingDelta(existingLoanId, asNumber(existingRes.data.amount));
       if (!loanUpdate.ok) {
-        return NextResponse.json({ error: loanUpdate.error }, { status: 400 });
+        return NextResponse.json({ error: loanUpdate.error }, { status: deltaFailureStatus(loanUpdate) });
       }
     }
   }

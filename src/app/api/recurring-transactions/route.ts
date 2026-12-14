@@ -16,6 +16,7 @@ import {
   stripMemberTag,
   withMemberIdsTag,
 } from "@/lib/member-tags";
+import { tryApplyAccountBalanceDelta, tryApplyLoanRemainingDelta } from "@/server/finance/balance";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
@@ -186,7 +187,7 @@ async function materializeRecurringBackfill(input: {
 
   let occurrenceDate = input.nextExecutionDate;
   let insertedCount = 0;
-  let runningBalance = asNumber(account.data.balance);
+  let balanceDelta = 0;
   let iterations = 0;
 
   while (occurrenceDate <= today) {
@@ -241,7 +242,7 @@ async function materializeRecurringBackfill(input: {
         return { nextExecutionDate: occurrenceDate, insertedCount, error: toPublicError(insert.error) };
       }
 
-      runningBalance += txnType === "income" ? input.amount : -input.amount;
+      balanceDelta += txnType === "income" ? input.amount : -input.amount;
       insertedCount += 1;
 
       const goalMatch = (input.description ?? "").match(GOAL_TAG_REGEX);
@@ -258,18 +259,7 @@ async function materializeRecurringBackfill(input: {
         const loanMatch = (input.description ?? "").match(LOAN_TAG_REGEX);
         const loanId = loanMatch?.[1] ?? null;
         if (loanId) {
-          const loanRes = await admin
-            .from("loans")
-            .select("id,remaining_amount,total_amount")
-            .eq("id", loanId)
-            .maybeSingle();
-          if (!loanRes.error && loanRes.data) {
-            const currentRemaining = asNumber(loanRes.data.remaining_amount, asNumber(loanRes.data.total_amount));
-            await admin
-              .from("loans")
-              .update({ remaining_amount: Math.max(0, currentRemaining - input.amount) })
-              .eq("id", loanId);
-          }
+          await tryApplyLoanRemainingDelta(loanId, -input.amount);
         }
       }
     }
@@ -278,12 +268,9 @@ async function materializeRecurringBackfill(input: {
   }
 
   if (insertedCount > 0) {
-    const balanceUpdate = await admin
-      .from("bank_accounts")
-      .update({ balance: runningBalance })
-      .eq("id", input.bankAccountId);
-    if (balanceUpdate.error) {
-      return { nextExecutionDate: occurrenceDate, insertedCount, error: toPublicError(balanceUpdate.error) };
+    const balanceUpdate = await tryApplyAccountBalanceDelta(input.bankAccountId, balanceDelta);
+    if (!balanceUpdate.ok) {
+      return { nextExecutionDate: occurrenceDate, insertedCount, error: balanceUpdate.error };
     }
   }
 
@@ -398,14 +385,8 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
 
   for (const [accountId, delta] of bankDeltas.entries()) {
     if (!delta) continue;
-    const account = await getAccount(accountId);
-    if (account.error || !account.data) {
-      errors.push(account.error ?? `Could not load account ${accountId} while fixing duplicates.`);
-      continue;
-    }
-    const nextBalance = asNumber(account.data.balance) + delta;
-    const update = await admin.from("bank_accounts").update({ balance: nextBalance }).eq("id", accountId);
-    if (update.error) errors.push(toPublicError(update.error));
+    const update = await tryApplyAccountBalanceDelta(accountId, delta);
+    if (!update.ok) errors.push(update.error);
   }
 
   for (const [goalId, delta] of goalDeltas.entries()) {
@@ -422,19 +403,8 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
 
   for (const [loanId, delta] of loanDeltas.entries()) {
     if (!delta) continue;
-    const loan = await admin
-      .from("loans")
-      .select("id,remaining_amount,total_amount")
-      .eq("id", loanId)
-      .maybeSingle();
-    if (loan.error || !loan.data) {
-      errors.push(toPublicError(loan.error, `Could not load loan ${loanId} while fixing duplicates.`));
-      continue;
-    }
-    const currentRemaining = asNumber(loan.data.remaining_amount, asNumber(loan.data.total_amount));
-    const nextRemaining = Math.max(0, currentRemaining + delta);
-    const update = await admin.from("loans").update({ remaining_amount: nextRemaining }).eq("id", loanId);
-    if (update.error) errors.push(toPublicError(update.error));
+    const update = await tryApplyLoanRemainingDelta(loanId, delta);
+    if (!update.ok) errors.push(update.error);
   }
 
   return { removedCount: deletedRows.length, fixedGroups, errors };
