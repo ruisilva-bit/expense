@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, typecheck, test, build and audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Valores falsos: o build não contacta o Supabase (verificado por leitura:
+      # só rotas de API e módulos server-side usam o cliente; nenhuma página é pré-renderizada com dados).
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: dummy
+      SUPABASE_SERVICE_ROLE_KEY: dummy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Não existe "engines" em package.json nem .nvmrc; usa-se a LTS do Node
+      # no momento da escrita deste workflow (ver TASKS.md T002, passo 2).
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # Falha intencional até T101 (next >= 16.4.6) estar integrado.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
