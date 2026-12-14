@@ -3,6 +3,8 @@ import { ensureFamilyMember, ensureFamilyOwner, getRequestUser } from "@/lib/api
 import { getAuthUsersByIds, getMemberKindFromAuthUser, type FamilyMemberKind } from "@/lib/member-kind";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { createMemberSchema, deleteMemberSchema, updateMemberSchema } from "@/lib/validation/family-members";
 
 type FamilyMemberRow = {
   id: string;
@@ -153,25 +155,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    familyId?: string;
-    name?: string;
-    email?: string;
-    password?: string;
-    role?: "owner" | "member";
-    kind?: FamilyMemberKind;
-  };
-
-  const familyId = (payload.familyId ?? "").trim();
-  const name = (payload.name ?? "").trim();
-  const email = (payload.email ?? "").trim().toLowerCase();
-  const password = (payload.password ?? "").trim();
-  const role = payload.role === "owner" ? "owner" : "member";
-  const kind: FamilyMemberKind = payload.kind === "system" ? "system" : "human";
-
-  if (!familyId || !name) {
-    return NextResponse.json({ error: "familyId and name are required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, createMemberSchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId, name, email, password, role, kind } = parsed.data;
 
   const ownerCheck = await ensureFamilyOwner(familyId, user.id);
   if (!ownerCheck.ok) {
@@ -266,29 +252,14 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    memberId?: string;
-    name?: string;
-    role?: "owner" | "member";
-    email?: string | null;
-    password?: string | null;
-  };
-
-  const memberId = (payload.memberId ?? "").trim();
-  const name = payload.name?.trim();
-  const role = payload.role === "owner" ? "owner" : payload.role === "member" ? "member" : undefined;
-  const hasEmailUpdate = Object.prototype.hasOwnProperty.call(payload, "email");
-  const nextEmail = payload.email?.trim().toLowerCase() ?? "";
-  const password = payload.password?.trim() ?? "";
+  const parsed = await parseJsonBody(request, updateMemberSchema);
+  if (!parsed.ok) return parsed.response;
+  const { memberId, name, role, password } = parsed.data;
+  const hasEmailUpdate = parsed.data.email !== undefined;
+  const nextEmail = parsed.data.email ?? "";
   const hasPasswordUpdate = Boolean(password);
-  if (!memberId) {
-    return NextResponse.json({ error: "memberId is required." }, { status: 400 });
-  }
   if (!name && !role && !hasEmailUpdate && !hasPasswordUpdate) {
     return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
-  }
-  if (hasPasswordUpdate && password.length < 8) {
-    return NextResponse.json({ error: "System user password must be at least 8 characters." }, { status: 400 });
   }
 
   const admin = supabaseAdmin();
@@ -396,11 +367,9 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as { memberId?: string };
-  const memberId = (payload.memberId ?? "").trim();
-  if (!memberId) {
-    return NextResponse.json({ error: "memberId is required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, deleteMemberSchema);
+  if (!parsed.ok) return parsed.response;
+  const { memberId } = parsed.data;
 
   const admin = supabaseAdmin();
   const existing = await admin

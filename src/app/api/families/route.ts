@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { ensureFamilyOwner, getRequestUser } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { createFamilySchema, deleteFamilySchema, updateFamilySchema } from "@/lib/validation/families";
 
 type FamilyRow = { id: string; name: string; created_at?: string | null };
 type MemberRow = { family_id: string; role: "owner" | "member" | null };
@@ -75,11 +77,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as { name?: string };
-  const name = (payload.name ?? "").trim();
-  if (!name) {
-    return NextResponse.json({ error: "Family name is required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, createFamilySchema);
+  if (!parsed.ok) return parsed.response;
+  const { name } = parsed.data;
 
   const admin = supabaseAdmin();
   const familyInsert = await admin.from("families").insert({ name }).select("id,name").single();
@@ -126,12 +126,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as { familyId?: string; name?: string };
-  const familyId = (payload.familyId ?? "").trim();
-  const name = (payload.name ?? "").trim();
-  if (!familyId || !name) {
-    return NextResponse.json({ error: "familyId and name are required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, updateFamilySchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId, name } = parsed.data;
 
   const ownerCheck = await ensureFamilyOwner(familyId, user.id);
   if (!ownerCheck.ok) {
@@ -159,11 +156,9 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as { familyId?: string };
-  const familyId = (payload.familyId ?? "").trim();
-  if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, deleteFamilySchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId } = parsed.data;
 
   const ownerCheck = await ensureFamilyOwner(familyId, user.id);
   if (!ownerCheck.ok) {

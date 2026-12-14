@@ -1,4 +1,3 @@
-import { stripReservedTags } from "@/lib/reserved-tags";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import {
@@ -19,6 +18,8 @@ import {
 } from "@/lib/member-tags";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { deleteRecurringSchema, postRecurringSchema, updateRecurringSchema } from "@/lib/validation/recurring";
 
 type RecurringRow = {
   id: string;
@@ -627,27 +628,12 @@ export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    action?: string;
-    familyId?: string;
-    bank_account_id?: string;
-    assigned_to?: string | null;
-    member_ids?: string[];
-    amount?: number;
-    category_id?: string | null;
-    frequency?: string;
-    next_execution_date?: string;
-    description?: string;
-  };
+  const parsed = await parseJsonBody(request, postRecurringSchema);
+  if (!parsed.ok) return parsed.response;
+  const payload = parsed.data;
+  const familyId = payload.familyId;
 
-  const familyId = (payload.familyId ?? "").trim();
-  const action = (payload.action ?? "").trim().toLowerCase();
-
-  if (action === "recalculate") {
-    if (!familyId) {
-      return NextResponse.json({ error: "familyId is required." }, { status: 400 });
-    }
-
+  if (payload.action === "recalculate") {
     const membership = await ensureFamilyMember(familyId, user.id);
     if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
 
@@ -691,23 +677,14 @@ export async function POST(request: Request) {
     });
   }
 
-  const bankAccountId = (payload.bank_account_id ?? "").trim();
-  const assignedTo = (payload.assigned_to ?? "").trim();
-  const memberIds = Array.from(
-    new Set((payload.member_ids ?? []).map((value) => String(value).trim()).filter(Boolean))
-  );
-  const amount = Math.max(0, asNumber(payload.amount));
-  const categoryId = (payload.category_id ?? "").trim();
+  const bankAccountId = payload.bank_account_id;
+  const assignedTo = payload.assigned_to ?? "";
+  const memberIds = Array.from(new Set(payload.member_ids ?? []));
+  const amount = payload.amount;
+  const categoryId = payload.category_id ?? "";
   const frequency = normalizeFrequency(payload.frequency);
-  const nextExecutionDate = (payload.next_execution_date ?? todayIsoDate()).slice(0, 10);
-  const description = stripReservedTags(payload.description) || null;
-
-  if (!familyId || !bankAccountId || !amount) {
-    return NextResponse.json(
-      { error: "familyId, bank_account_id and amount are required." },
-      { status: 400 }
-    );
-  }
+  const nextExecutionDate = payload.next_execution_date ?? todayIsoDate();
+  const description = payload.description ?? null;
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
@@ -814,20 +791,10 @@ export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    recurringId?: string;
-    bank_account_id?: string;
-    assigned_to?: string | null;
-    member_ids?: string[];
-    amount?: number;
-    category_id?: string | null;
-    frequency?: string;
-    next_execution_date?: string;
-    description?: string | null;
-  };
-
-  const recurringId = (payload.recurringId ?? "").trim();
-  if (!recurringId) return NextResponse.json({ error: "recurringId is required." }, { status: 400 });
+  const parsed = await parseJsonBody(request, updateRecurringSchema);
+  if (!parsed.ok) return parsed.response;
+  const payload = parsed.data;
+  const recurringId = payload.recurringId;
 
   const admin = supabaseAdmin();
   const existingRes = await admin.from("recurring_transactions").select("*").eq("id", recurringId).maybeSingle();
@@ -848,7 +815,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
   }
 
-  const nextAccountId = payload.bank_account_id?.trim() || existing.bank_account_id;
+  const nextAccountId = payload.bank_account_id || existing.bank_account_id;
   if (nextAccountId !== existing.bank_account_id) {
     const account = await getAccount(nextAccountId);
     if (account.error || !account.data) {
@@ -863,11 +830,9 @@ export async function PATCH(request: Request) {
   }
 
   const nextAssignedTo =
-    payload.assigned_to !== undefined ? payload.assigned_to?.trim() || null : existing.assigned_to;
+    payload.assigned_to !== undefined ? payload.assigned_to : existing.assigned_to;
   const requestedMemberIds =
-    payload.member_ids !== undefined
-      ? Array.from(new Set((payload.member_ids ?? []).map((value) => String(value).trim()).filter(Boolean)))
-      : null;
+    payload.member_ids !== undefined ? Array.from(new Set(payload.member_ids)) : null;
   const existingMemberIds = effectiveMemberIds(existing.assigned_to, existing.description);
   const nextMemberIds =
     requestedMemberIds
@@ -886,7 +851,7 @@ export async function PATCH(request: Request) {
   }
 
   const nextCategoryId =
-    payload.category_id !== undefined ? payload.category_id?.trim() || null : existing.category_id;
+    payload.category_id !== undefined ? payload.category_id : existing.category_id;
   if (nextCategoryId) {
     const category = await getCategory(nextCategoryId);
     if (category.error || !category.data) {
@@ -902,13 +867,13 @@ export async function PATCH(request: Request) {
     assigned_to: nextAssignedMember,
     category_id: nextCategoryId,
   };
-  if (payload.amount !== undefined) updatePayload.amount = Math.max(0, asNumber(payload.amount));
+  if (payload.amount !== undefined) updatePayload.amount = payload.amount;
   if (payload.frequency !== undefined) updatePayload.frequency = normalizeFrequency(payload.frequency);
   if (payload.next_execution_date !== undefined) {
-    updatePayload.next_execution_date = payload.next_execution_date.slice(0, 10);
+    updatePayload.next_execution_date = payload.next_execution_date;
   }
   const baseDescription =
-    payload.description !== undefined ? stripReservedTags(payload.description) || null : stripMemberTag(existing.description);
+    payload.description !== undefined ? payload.description : stripMemberTag(existing.description);
   updatePayload.description = withMemberIdsTag(
     baseDescription,
     nextMemberIds.length ? nextMemberIds : nextAssignedMember ? [nextAssignedMember] : []
@@ -932,9 +897,9 @@ export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as { recurringId?: string };
-  const recurringId = (payload.recurringId ?? "").trim();
-  if (!recurringId) return NextResponse.json({ error: "recurringId is required." }, { status: 400 });
+  const parsed = await parseJsonBody(request, deleteRecurringSchema);
+  if (!parsed.ok) return parsed.response;
+  const { recurringId } = parsed.data;
 
   const admin = supabaseAdmin();
   const existingRes = await admin
