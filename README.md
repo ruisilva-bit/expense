@@ -9,19 +9,27 @@ Multi-user expense tracking with families, bank accounts, and shared members. Us
 - Supabase Edge Functions (`create-transaction`, `recurring-runner`)
 - Recharts for charts
 
+## Arranque
+```bash
+cp .env.example .env.local   # preencher os valores
+npm ci
+npm run dev
+```
+
+## Verificações
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
 ## Setup
 1. Install deps
 ```bash
-npm install
+npm ci
 ```
-2. Environment (`.env.local`)
-```
-NEXT_PUBLIC_SUPABASE_URL=...
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-SUPABASE_SERVICE_ROLE_KEY=...
-SUPABASE_URL=...            # optional fallback
-SUPABASE_ANON_KEY=...       # optional fallback
-```
+2. Environment: ver `.env.example` (copiar para `.env.local`).
 3. Database migrations (run in order)
 ```
 01_schema.sql
