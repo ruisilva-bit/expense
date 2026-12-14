@@ -80,28 +80,62 @@ export type MappedRpcError =
   /** Anything else: log it and answer with a generic message (toErrorResponse). */
   | { kind: "unexpected"; status: number; message: string };
 
-/**
- * Maps a create_transaction_v1 error to an HTTP status + public message.
- * `fallbackMessage` is the generic text for unexpected errors ("Failed to create transaction.").
- */
-export function mapCreateTransactionRpcError(
-  error: { code?: string | null; message?: string | null } | null | undefined,
-  fallbackMessage: string,
+type RpcErrorLike = { code?: string | null; message?: string | null } | null | undefined;
+
+function mapHfRpcError(
+  error: RpcErrorLike,
+  opts: { fn: string; messages: Record<string, string>; missingMessage: string; fallbackMessage: string },
 ): MappedRpcError {
   const code = typeof error?.code === "string" ? error.code : null;
   const key = (error?.message ?? "").trim();
   const status = code ? RPC_ERROR_STATUS[code] : undefined;
   if (status) {
-    const message = CREATE_TRANSACTION_MESSAGES[key] ?? GENERIC_BY_STATUS[status];
+    const message = opts.messages[key] ?? GENERIC_BY_STATUS[status];
     return { kind: "known", status, message };
   }
   const lower = key.toLowerCase();
-  if (code === "PGRST202" || (lower.includes("create_transaction_v1") && lower.includes("schema cache"))) {
-    return {
-      kind: "missing_function",
-      status: 503,
-      message: "A criação atómica de transações ainda não está instalada. Nenhum valor foi alterado.",
-    };
+  if (code === "PGRST202" || (lower.includes(opts.fn) && lower.includes("schema cache"))) {
+    return { kind: "missing_function", status: 503, message: opts.missingMessage };
   }
-  return { kind: "unexpected", status: 400, message: fallbackMessage };
+  return { kind: "unexpected", status: 400, message: opts.fallbackMessage };
+}
+
+/**
+ * Maps a create_transaction_v1 error to an HTTP status + public message.
+ * `fallbackMessage` is the generic text for unexpected errors ("Failed to create transaction.").
+ */
+export function mapCreateTransactionRpcError(error: RpcErrorLike, fallbackMessage: string): MappedRpcError {
+  return mapHfRpcError(error, {
+    fn: "create_transaction_v1",
+    messages: CREATE_TRANSACTION_MESSAGES,
+    missingMessage: "A criação atómica de transações ainda não está instalada. Nenhum valor foi alterado.",
+    fallbackMessage,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// delete_transaction_v1 (SQL 18): same SQLSTATE convention.
+
+/** Public messages per key: the same texts DELETE /api/transactions returned before T303. */
+const DELETE_TRANSACTION_MESSAGES: Record<string, string> = {
+  not_family_member: "Forbidden",
+  transaction_not_found: "Transaction not found.",
+  account_not_found: "Conta bancária não encontrada.",
+  goal_spend_not_deletable: "Goal spend movements are not deletable from Activity yet.",
+  goal_not_found: "Goal not found.",
+  goal_insufficient_funds: "O goal não tem saldo suficiente para apagar este movimento.",
+  transfer_not_found: "Transfer metadata not found.",
+  transfer_wrong_family: "Transfer does not belong to this family.",
+  transfer_mismatch: "Os dados da transferência mudaram. Atualize a página e tente novamente.",
+  invalid_payload: "Dados da transação inválidos.",
+};
+
+/** Maps a delete_transaction_v1 error to an HTTP status + public message. */
+export function mapDeleteTransactionRpcError(error: RpcErrorLike): MappedRpcError {
+  return mapHfRpcError(error, {
+    fn: "delete_transaction_v1",
+    messages: DELETE_TRANSACTION_MESSAGES,
+    missingMessage: "A eliminação atómica de transações ainda não está instalada. Nenhum valor foi alterado.",
+    fallbackMessage: "Failed to delete transaction.",
+  });
 }

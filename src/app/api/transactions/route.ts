@@ -32,6 +32,7 @@ import {
 } from "@/lib/goal-moves";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { createTransaction, CreateTransactionError } from "@/server/transactions/create";
+import { deleteTransaction, DeleteTransactionError } from "@/server/transactions/delete";
 import { formatLoanTag, formatTransferTag } from "@/server/transactions/payload";
 import { goalAccountId, goalBelongsToFamily } from "@/lib/goal-scope";
 import {
@@ -1215,154 +1216,16 @@ export async function DELETE(request: Request) {
 
   const parsed = await parseJsonBody(request, deleteTransactionSchema);
   if (!parsed.ok) return parsed.response;
-  const transactionId = parsed.data.transactionId;
 
-  const admin = supabaseAdmin();
-  const existingRes = await admin
-    .from("transactions")
-    .select("id,family_id,bank_account_id,amount,type,category_id,description,date")
-    .eq("id", transactionId)
-    .maybeSingle();
-
-  if (existingRes.error || !existingRes.data) {
-    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Transaction not found." });
-  }
-
-  const existingGoalMove = extractGoalMove(existingRes.data.description as string | null | undefined);
-
-  const membership = await ensureFamilyMember(existingRes.data.family_id as string, user.id);
-  if (!membership.ok) {
-    return NextResponse.json({ error: membership.error }, { status: membership.status });
-  }
-
-  const access = await getAccessibleAccountIds(existingRes.data.family_id as string, user.id);
-  if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
-  }
-  if (!access.accountIds.includes(existingRes.data.bank_account_id as string)) {
-    return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
-  }
-
-  if (existingGoalMove) {
-    if (existingGoalMove.moveType === "spend") {
-      return NextResponse.json(
-        { error: "Goal spend movements are not deletable from Activity yet." },
-        { status: 400 }
-      );
-    }
-
-    const goalRes = await getGoal(existingGoalMove.goalId, existingRes.data.family_id as string);
-    if (goalRes.error || !goalRes.data) {
-      return NextResponse.json({ error: goalRes.error ?? "Goal not found." }, { status: 404 });
-    }
-
-    const amount = asNumber(existingRes.data.amount);
-    const currentGoalAmount = asNumber(goalRes.data.current_amount);
-    const nextGoalCurrent = currentGoalAmount + goalMovementReserveDelta(existingGoalMove.moveType, amount, 0);
-    if (nextGoalCurrent < 0) {
-      return NextResponse.json({ error: "O goal não tem saldo suficiente para apagar este movimento." }, { status: 400 });
-    }
-
-    const del = await admin.from("transactions").delete().eq("id", transactionId);
-    if (del.error) {
-      return toErrorResponse(del.error, { status: 400 });
-    }
-
-    const balanceUpdate = await tryApplyAccountBalanceDelta(
-      existingRes.data.bank_account_id as string,
-      -goalMovementAccountImpact(existingGoalMove.moveType, amount)
-    );
-    if (!balanceUpdate.ok) {
-      return NextResponse.json({ error: balanceUpdate.error }, { status: deltaFailureStatus(balanceUpdate) });
-    }
-
-    const goalUpdate = await updateGoalRecord(existingGoalMove.goalId, { current_amount: nextGoalCurrent });
-    if (goalUpdate.error) {
-      return NextResponse.json({ error: goalUpdate.error }, { status: 400 });
-    }
-
+  try {
+    // Atomic (SQL 18): balance / loan / goal reversals and the deletes in one DB transaction.
+    await deleteTransaction(parsed.data.transactionId, { userId: user.id });
     return NextResponse.json({ success: true });
+  } catch (error) {
+    if (error instanceof DeleteTransactionError) {
+      if (error.cause) return toErrorResponse(error.cause, { status: error.status, publicMessage: error.message });
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    return toErrorResponse(error, { status: 500 });
   }
-
-  const existingType = normalizeType(existingRes.data.type);
-  if (existingType === "transfer") {
-    const taggedTransfer = extractTransferTag((existingRes.data.description as string | null) ?? null);
-    const transfer =
-      taggedTransfer?.id
-        ? await getTransfer(taggedTransfer.id)
-        : await findLegacyTransfer({
-            familyId: existingRes.data.family_id as string,
-            sourceAccountId: existingRes.data.bank_account_id as string,
-            amount: asNumber(existingRes.data.amount),
-            date: (existingRes.data.date as string | null) ?? null,
-          });
-
-    if (transfer.error || !transfer.data) {
-      return NextResponse.json({ error: transfer.error ?? "Transfer metadata not found." }, { status: 404 });
-    }
-    if (transfer.data.family_id !== (existingRes.data.family_id as string)) {
-      return NextResponse.json({ error: "Transfer does not belong to this family." }, { status: 400 });
-    }
-    if (
-      !access.accountIds.includes(transfer.data.source_account_id) ||
-      !access.accountIds.includes(transfer.data.dest_account_id)
-    ) {
-      return NextResponse.json({ error: "You do not have access to one of the transfer accounts." }, { status: 403 });
-    }
-
-    const amount = asNumber(transfer.data.amount, asNumber(existingRes.data.amount));
-    const sourceUndo = await tryApplyAccountBalanceDelta(transfer.data.source_account_id, amount);
-    if (!sourceUndo.ok) {
-      return NextResponse.json({ error: sourceUndo.error }, { status: deltaFailureStatus(sourceUndo) });
-    }
-    const destinationUndo = await tryApplyAccountBalanceDelta(transfer.data.dest_account_id, -amount);
-    if (!destinationUndo.ok) {
-      return NextResponse.json({ error: destinationUndo.error }, { status: deltaFailureStatus(destinationUndo) });
-    }
-
-    const linkedTxRes = await getLinkedTransferTransactions(existingRes.data.family_id as string, transfer.data.id);
-    if (linkedTxRes.error || !linkedTxRes.data) {
-      return NextResponse.json({ error: linkedTxRes.error ?? "Failed to load linked transfer transactions." }, { status: 400 });
-    }
-
-    const transferDelete = await admin.from("transfers").delete().eq("id", transfer.data.id);
-    if (transferDelete.error) {
-      return toErrorResponse(transferDelete.error, { status: 400 });
-    }
-
-    const linkedIds = Array.from(new Set(linkedTxRes.data.map((row) => row.id)));
-    const transferTxnDelete = linkedIds.length
-      ? await admin.from("transactions").delete().in("id", linkedIds)
-      : await admin.from("transactions").delete().eq("id", transactionId);
-    if (transferTxnDelete.error) {
-      return toErrorResponse(transferTxnDelete.error, { status: 400 });
-    }
-
-    return NextResponse.json({ success: true });
-  }
-
-  const del = await admin.from("transactions").delete().eq("id", transactionId);
-  if (del.error) {
-    return toErrorResponse(del.error, { status: 400 });
-  }
-
-  const impact = accountImpact(existingType, asNumber(existingRes.data.amount));
-  const balanceUpdate = await tryApplyAccountBalanceDelta(existingRes.data.bank_account_id as string, -impact);
-  if (!balanceUpdate.ok) {
-    return NextResponse.json({ error: balanceUpdate.error }, { status: deltaFailureStatus(balanceUpdate) });
-  }
-
-  const existingCategoryId = (existingRes.data.category_id as string | null) ?? null;
-  const existingLoanId = extractLoanId((existingRes.data.description as string | null) ?? null);
-  if (existingCategoryId && existingLoanId && existingType === "expense") {
-    const category = await getCategory(existingCategoryId);
-    if (!category.error && category.data && category.data.affects_loan) {
-      const loanUpdate = await tryApplyLoanRemainingDelta(existingLoanId, asNumber(existingRes.data.amount));
-      if (!loanUpdate.ok) {
-        return NextResponse.json({ error: loanUpdate.error }, { status: deltaFailureStatus(loanUpdate) });
-      }
-    }
-  }
-
-  return NextResponse.json({ success: true });
 }
