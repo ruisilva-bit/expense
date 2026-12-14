@@ -1,3 +1,4 @@
+import { stripReservedTags } from "@/lib/reserved-tags";
 import { NextRequest, NextResponse } from "next/server";
 import {
   asNumber,
@@ -681,7 +682,7 @@ export async function POST(request: Request) {
   );
   const categoryId = (payload.category_id ?? "").trim();
   const loanId = (payload.loan_id ?? "").trim();
-  const description = payload.description?.trim() || null;
+  const description = stripReservedTags(payload.description) || null;
   const amount = Math.abs(asNumber(payload.amount));
   const type = normalizeType(payload.type);
   const date = (payload.date ?? todayIsoDate()).slice(0, 10);
@@ -1026,7 +1027,7 @@ export async function PATCH(request: Request) {
         ? `Transferência para goal: ${goalName}`
         : `Transferência do goal: ${goalName}`;
     const visibleDescription =
-      payload.description !== undefined ? payload.description?.trim() || null : stripSystemTags(existing.description);
+      payload.description !== undefined ? stripReservedTags(payload.description) || null : stripSystemTags(existing.description);
     const nextDate = payload.date !== undefined ? payload.date.slice(0, 10) : existing.date ?? todayIsoDate();
     const nextDescription = withGoalMoveTags(
       visibleDescription || fallbackDescription,
@@ -1094,7 +1095,7 @@ export async function PATCH(request: Request) {
   const requestedLoanId =
     payload.loan_id !== undefined ? payload.loan_id?.trim() || null : oldLoanId;
   const visibleDescription =
-    payload.description !== undefined ? payload.description?.trim() || null : stripSystemTags(existing.description);
+    payload.description !== undefined ? stripReservedTags(payload.description) || null : stripSystemTags(existing.description);
   const descriptionWithMembers = withMemberIdsTag(
     visibleDescription,
     nextMemberIds.length ? nextMemberIds : nextAssignedMember ? [nextAssignedMember] : []

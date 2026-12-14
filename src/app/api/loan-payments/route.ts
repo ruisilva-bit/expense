@@ -1,3 +1,4 @@
+import { stripReservedTags } from "@/lib/reserved-tags";
 import { NextResponse } from "next/server";
 import {
   asNumber,
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
   const paidAt = (payload.paidAt ?? todayIsoDate()).slice(0, 10);
   const bankAccountId = (payload.bank_account_id ?? "").trim();
   const categoryId = (payload.category_id ?? "").trim();
-  const description = payload.description?.trim() || null;
+  const description = stripReservedTags(payload.description) || null;
   let categoryName: string | null = null;
 
   if (!loanId || !amount) {

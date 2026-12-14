@@ -1,3 +1,4 @@
+import { stripReservedTags } from "@/lib/reserved-tags";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import {
@@ -700,7 +701,7 @@ export async function POST(request: Request) {
   const categoryId = (payload.category_id ?? "").trim();
   const frequency = normalizeFrequency(payload.frequency);
   const nextExecutionDate = (payload.next_execution_date ?? todayIsoDate()).slice(0, 10);
-  const description = payload.description?.trim() || null;
+  const description = stripReservedTags(payload.description) || null;
 
   if (!familyId || !bankAccountId || !amount) {
     return NextResponse.json(
@@ -914,7 +915,7 @@ export async function PATCH(request: Request) {
     updatePayload.next_execution_date = payload.next_execution_date.slice(0, 10);
   }
   const baseDescription =
-    payload.description !== undefined ? payload.description?.trim() || null : stripMemberTag(existing.description);
+    payload.description !== undefined ? stripReservedTags(payload.description) || null : stripMemberTag(existing.description);
   updatePayload.description = withMemberIdsTag(
     baseDescription,
     nextMemberIds.length ? nextMemberIds : nextAssignedMember ? [nextAssignedMember] : []

@@ -1,3 +1,4 @@
+import { stripReservedTags } from "@/lib/reserved-tags";
 import { NextRequest, NextResponse } from "next/server";
 import {
   asNumber,
@@ -151,7 +152,7 @@ async function registerGoalMovement(input: {
     p_move_type: input.moveType,
     p_amount_cents: toMoneyCents(input.amount),
     p_movement_date: (input.date ?? todayIsoDate()).slice(0, 10),
-    p_description: input.description?.trim() || null,
+    p_description: stripReservedTags(input.description) || null,
     p_category_id: input.categoryId?.trim() || null,
     p_loan_id: input.loanId?.trim() || null,
     p_requested_assigned_to: input.assignedTo?.trim() || null,
