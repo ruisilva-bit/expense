@@ -31,8 +31,8 @@ describe("toErrorResponse", () => {
   });
 
   it("generates a unique requestId per call", async () => {
-    const a = await toErrorResponse(null).json();
-    const b = await toErrorResponse(null).json();
+    const a = await toErrorResponse({ message: "a" }).json();
+    const b = await toErrorResponse({ message: "b" }).json();
     assert.notEqual(a.requestId, b.requestId);
   });
 
@@ -42,8 +42,22 @@ describe("toErrorResponse", () => {
     assert.equal(toErrorResponse({ code: "P0002", message: "x" }).status, 404);
   });
 
-  it("explicit status wins over code mapping", () => {
-    assert.equal(toErrorResponse({ code: "23505", message: "x" }, { status: 400 }).status, 400);
+  it("known Postgres code wins over caller status and message", async () => {
+    const res = toErrorResponse({ code: "23505", message: "x" }, { status: 400, publicMessage: "Falhou." });
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).error, "Já existe um registo igual.");
+  });
+
+  it("unknown code keeps the caller status", () => {
+    assert.equal(toErrorResponse({ code: "XX000", message: "x" }, { status: 400 }).status, 400);
+  });
+
+  it("null error returns only the message, without logging or requestId", async () => {
+    const res = toErrorResponse(null, { status: 404, publicMessage: "Não encontrado." });
+    const body = await res.json();
+    assert.equal(res.status, 404);
+    assert.deepEqual(body, { error: "Não encontrado." });
+    assert.equal((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls.length, 0);
   });
 });
 
@@ -54,5 +68,16 @@ describe("toPublicError", () => {
     const out = toPublicError({ message: "duplicate key value" }, "Falhou.");
     assert.match(out, /^Falhou\. \(ref: /);
     assert.ok(!out.includes("duplicate"));
+  });
+
+  it("returns only the message for a null error, without logging", () => {
+    const m = mock.method(console, "error", () => {});
+    assert.equal(toPublicError(null, "Goal not found."), "Goal not found.");
+    assert.equal(m.mock.calls.length, 0);
+  });
+
+  it("maps known Postgres codes to a PT-PT message", () => {
+    mock.method(console, "error", () => {});
+    assert.match(toPublicError({ code: "23505" }, "Falhou."), /^Já existe um registo igual\. \(ref: /);
   });
 });

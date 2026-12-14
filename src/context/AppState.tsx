@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import useSWR from "swr";
+import useSWR, { mutate as globalMutate } from "swr";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
@@ -245,7 +245,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const runReconciliation = async () => {
       try {
         const headers = await getAuthHeaders();
-        await fetch("/api/recurring-transactions", {
+        const res = await fetch("/api/recurring-transactions", {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -255,6 +255,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           credentials: "same-origin",
           body: JSON.stringify({ familyId: activeFamilyId, action: "recalculate" }),
         });
+        if (res.ok) {
+          const matchesFamily = (k: unknown) =>
+            typeof k === "string" &&
+            (k === `recurring:${activeFamilyId}` ||
+              k === `accounts:${activeFamilyId}` ||
+              k === `account-transactions:${activeFamilyId}` ||
+              k.startsWith("transactions:") ||
+              k.startsWith("dashboard:"));
+          void globalMutate(matchesFamily);
+        }
         if (!cancelled) {
           window.localStorage.setItem(key, String(Date.now()));
         }

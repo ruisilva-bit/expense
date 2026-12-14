@@ -205,7 +205,8 @@ export async function PATCH(request: Request) {
       account.data.family_id,
       user.id,
       accountId,
-      "Only account owners can change the account balance."
+      "Only account owners can change the account balance.",
+      { allowSystem: false }
     );
     if (!balanceCheck.ok) {
       return NextResponse.json({ error: balanceCheck.error }, { status: balanceCheck.status });
@@ -397,7 +398,8 @@ export async function DELETE(request: Request) {
     account.data.family_id,
     user.id,
     accountId,
-    "Only account owners can delete this account."
+    "Only account owners can delete this account.",
+    { allowSystem: false }
   );
   if (!ownerCheck.ok) {
     return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });

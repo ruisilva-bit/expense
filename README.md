@@ -51,7 +51,8 @@ Schedule `recurring-runner` via Supabase cron to run daily.
 **Autenticação do runner (T110).** O `recurring-runner` responde `401` a qualquer pedido sem o header `x-cron-secret` correto; se `CRON_SECRET` não estiver definido, recusa tudo (falha fechada).
 - Ação humana: definir o segredo no Supabase (não em `.env`): `supabase secrets set CRON_SECRET=<valor longo aleatório>`.
 - Ação humana: configurar o agendador externo para enviar `x-cron-secret: <mesmo valor>` em cada chamada à função. Fazer isto **antes** do deploy: um agendador sem o header deixa o runner de correr.
-- Teste manual: `curl -i -X POST -H "x-cron-secret: <valor>" https://<projeto>.supabase.co/functions/v1/recurring-runner` (sem o header deve devolver `401`).
+- As Edge Functions verificam o JWT por omissão (`verify_jwt`), por isso o agendador/curl precisa também de `Authorization: Bearer <chave>` (anon ou service role) além de `x-cron-secret`; em alternativa, a função tem de ser implantada com `supabase functions deploy recurring-runner --no-verify-jwt` (decisão humana: nesse caso o `x-cron-secret` passa a ser a única proteção).
+- Teste manual: `curl -i -X POST -H "Authorization: Bearer <chave>" -H "x-cron-secret: <valor>" https://<projeto>.supabase.co/functions/v1/recurring-runner` (sem `x-cron-secret` correto deve devolver `401`; com `--no-verify-jwt` o header `Authorization` é dispensável).
 
 ## Notable features
 - Family model with real/fictitious members, bank accounts, categories, recurring transactions

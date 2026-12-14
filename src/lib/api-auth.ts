@@ -266,8 +266,10 @@ export async function ensureAccountOwner(
   familyId: string,
   userId: string,
   accountId: string,
-  deniedMessage = "Only account owners can change account visibility."
+  deniedMessage = "Only account owners can change account visibility.",
+  options: { allowSystem?: boolean } = {}
 ) {
+  const allowSystem = options.allowSystem ?? true;
   const familyMembership = await getFamilyMembership(familyId, userId);
   if (familyMembership.error) {
     return { ok: false as const, status: 400, error: familyMembership.error };
@@ -278,7 +280,7 @@ export async function ensureAccountOwner(
   const membershipKind = familyMembership.data.kind === "system" ? "system" : "human";
   const authUserKind = await getAuthUserKindById(userId);
   if (membershipKind === "system" || authUserKind === "system") {
-    if (familyMembership.data.role === "owner") {
+    if (allowSystem && familyMembership.data.role === "owner") {
       return { ok: true as const };
     }
     return { ok: false as const, status: 403, error: deniedMessage };
@@ -294,7 +296,7 @@ export async function ensureAccountOwner(
   }
 
   const rows = memberships.map.get(accountId) ?? [];
-  if (!rows.length) {
+  if (!rows.some((row) => row.role === "owner")) {
     return ensureFamilyOwner(familyId, userId);
   }
 

@@ -24,6 +24,7 @@ type FamilyUser = {
   user_id: string | null;
   name: string;
   role: "owner" | "member" | null;
+  kind?: "human" | "system" | null;
 };
 
 type Account = {
@@ -99,7 +100,7 @@ export default function AccountsPage() {
         accountOwnerIds: editingAccount.owner_user_ids ?? [],
         accountVisibleIds: editingAccount.visible_user_ids ?? [],
         userId: user?.id ?? "",
-        kind: null,
+        kind: realUsers.find((member) => member.user_id === user?.id)?.kind ?? null,
       })
     : false;
 
@@ -346,7 +347,7 @@ export default function AccountsPage() {
               accountOwnerIds: ownerUserIds,
               accountVisibleIds: visibleUserIds,
               userId: user?.id ?? "",
-              kind: null,
+              kind: realUsers.find((member) => member.user_id === user?.id)?.kind ?? null,
             };
             const canAdjustBalance = canEditAccountBalance(policyInput);
             const canDelete = canDeleteAccount(policyInput);
