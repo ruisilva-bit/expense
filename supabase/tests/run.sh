@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Runs the SQL harness on a LOCAL, DISPOSABLE PostgreSQL (see supabase/tests/README.md).
+# NEVER point PGURL at Supabase (staging or production): this script creates and drops databases.
+#
+#   PGURL='postgresql://postgres@localhost:5432/postgres' supabase/tests/run.sh
+#   PGURL='host=/path/to/socket port=55432 user=postgres dbname=postgres' supabase/tests/run.sh
+#
+# PGURL is the maintenance connection (a superuser on a throwaway server). A temporary database
+# homefund_test_<pid>_<epoch> is created, used and dropped (KEEP_DB=1 keeps it for debugging).
+set -euo pipefail
+
+if [[ -z "${PGURL:-}" ]]; then
+  echo "run.sh: PGURL is not set. Point it at a LOCAL, disposable PostgreSQL (never Supabase)." >&2
+  exit 2
+fi
+case "$PGURL" in
+  *supabase.co*|*supabase.com*|*pooler.supabase*)
+    echo "run.sh: PGURL points at Supabase. Refusing: this harness is for a local, disposable PostgreSQL only." >&2
+    exit 2 ;;
+esac
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SQL="$ROOT/supabase/sql"
+TESTS="$ROOT/supabase/tests"
+PSQL=(psql "$PGURL" -X -q -v ON_ERROR_STOP=1)
+
+# Local server only: Unix socket (inet_server_addr() is NULL) or a loopback address.
+SERVER_ADDR="$("${PSQL[@]}" -At -c "select coalesce(host(inet_server_addr()), 'socket')")"
+case "$SERVER_ADDR" in
+  socket|127.*|::1) ;;
+  *)
+    echo "run.sh: server address is $SERVER_ADDR, not local. Refusing (local, disposable PostgreSQL only)." >&2
+    exit 2 ;;
+esac
+if [[ "$("${PSQL[@]}" -At -c "select rolsuper from pg_roles where rolname = current_user")" != "t" ]]; then
+  echo "run.sh: the PGURL user must be a superuser of the disposable server (it creates roles and schema auth)." >&2
+  exit 2
+fi
+
+DB="homefund_test_$$_$(date +%s)"
+cleanup() {
+  if [[ "${KEEP_DB:-}" == "1" ]]; then
+    echo "KEEP_DB=1: database $DB kept."
+  else
+    "${PSQL[@]}" -c "drop database if exists $DB" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+"${PSQL[@]}" -c "create database $DB" >/dev/null
+echo "== database $DB on $SERVER_ADDR"
+
+# psql connected to the temporary database (\connect reuses the PGURL parameters).
+in_db() { "${PSQL[@]}" -c "\\connect $DB" "$@"; }
+# One file in ONE transaction (as the Supabase SQL Editor runs it); fails the run on error.
+apply_tx() {
+  local out rc=0
+  out="$(in_db -c "begin" -f "$1" -c "commit" 2>&1)" || rc=$?
+  grep -v 'NOTICE:' <<<"$out" | grep -v '^$' || true
+  return "$rc"
+}
+
+FAILED=0
+step() { echo; echo "== $*"; }
+
+step "shim (supabase/tests/00_supabase_shim.sql)"
+in_db -f "$TESTS/00_supabase_shim.sql" >/dev/null
+
+step "legacy SQL 01–14 (statement by statement; errors are reported, not fatal)"
+LEGACY_ERRORS=0
+for f in "$SQL"/[01][0-9]_*.sql; do
+  n="$(basename "$f")"; num="${n%%_*}"
+  (( 10#$num < 15 )) || continue
+  out="$("${PSQL[@]}" -v ON_ERROR_STOP=0 -c "\\connect $DB" -f "$f" 2>&1 || true)"
+  errs="$(grep -E 'ERROR:' <<<"$out" || true)"
+  if [[ -n "$errs" ]]; then
+    LEGACY_ERRORS=$((LEGACY_ERRORS + $(grep -c 'ERROR:' <<<"$errs")))
+    echo "   $n:"; sed 's/^/      /' <<<"$errs"
+  else
+    echo "   $n: ok"
+  fi
+done
+echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
+
+MIGRATIONS=(15 16 17 18 19 20)
+apply_migrations() {
+  for num in "${MIGRATIONS[@]}"; do
+    f="$(ls "$SQL"/${num}_*.sql)"
+    if out="$(apply_tx "$f")"; then
+      echo "   $(basename "$f"): ok"
+    else
+      echo "   $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+    fi
+  done
+}
+
+step "migrations 15–20 (pass 1)"
+apply_migrations
+step "migrations 15–20 (pass 2: idempotency)"
+apply_migrations
+[[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
+
+run_test() {
+  local f="$1"
+  if out="$(in_db -f "$f" 2>&1)"; then
+    grep -oE 'NOTICE:  ok .*|[0-9a-z_]+: all assertions passed' <<<"$out" | sed -E 's/^NOTICE:  /   /; s/^([^ ])/   \1/'
+  else
+    echo "$out" | sed 's/^/   /'; echo "   $(basename "$f"): FAILED"; FAILED=1
+  fi
+}
+
+for t in "$TESTS"/[1-8][0-9]_*.sql; do
+  step "test $(basename "$t")"
+  run_test "$t"
+done
+
+step "rollbacks 20 → 15 (twice: idempotency)"
+for pass in 1 2; do
+  for num in 20 19 18 17 16 15; do
+    f="$(ls "$SQL"/rollback/${num}_*.sql)"
+    if out="$(apply_tx "$f")"; then
+      echo "   pass $pass $(basename "$f"): ok"
+    else
+      echo "   pass $pass $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+    fi
+  done
+done
+step "test 90_rollback_check.sql"
+run_test "$TESTS/90_rollback_check.sql"
+
+step "re-apply 15–20 after the rollbacks"
+apply_migrations
+
+echo
+if [[ $FAILED == 0 ]]; then
+  echo "RESULT: OK"
+else
+  echo "RESULT: FAILED"; exit 1
+fi
