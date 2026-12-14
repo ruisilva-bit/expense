@@ -7,7 +7,6 @@ import { stripReservedTags } from "@/lib/reserved-tags";
 import { NextRequest, NextResponse } from "next/server";
 import {
   asNumber,
-  ensureAccountAccess,
   ensureLegacyAccountForBankAccount,
   ensureFamilyMember,
   getAccountMembershipMap,
@@ -32,6 +31,8 @@ import {
   withGoalMoveTags,
 } from "@/lib/goal-moves";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { createTransaction, CreateTransactionError } from "@/server/transactions/create";
+import { formatLoanTag, formatTransferTag } from "@/server/transactions/payload";
 import { goalAccountId, goalBelongsToFamily } from "@/lib/goal-scope";
 import {
   BALANCE_TIMELINE_REUSE_LIMIT,
@@ -180,12 +181,13 @@ const stripSystemTags = (description: string | null | undefined) =>
 const withLoanTag = (description: string | null, loanId: string | null) => {
   const base = stripLoanTag(description);
   if (!loanId) return base;
-  return base ? `${base} [loan:${loanId}]` : `[loan:${loanId}]`;
+  const tag = formatLoanTag(loanId);
+  return base ? `${base} ${tag}` : tag;
 };
 
 const withTransferTag = (description: string | null, transferId: string, side?: TransferSide) => {
   const base = stripTransferTag(description);
-  const tag = side ? `[transfer:${transferId}:${side}]` : `[transfer:${transferId}]`;
+  const tag = formatTransferTag(transferId, side);
   return base ? `${base} ${tag}` : tag;
 };
 
@@ -636,251 +638,18 @@ export async function POST(request: Request) {
 
   const parsed = await parseJsonBody(request, createTransactionSchema);
   if (!parsed.ok) return parsed.response;
-  const payload = parsed.data;
 
-  const familyId = (payload.familyId ?? "").trim();
-  const bankAccountId = (payload.bank_account_id ?? "").trim();
-  const toBankAccountId = (payload.to_bank_account_id ?? "").trim();
-  const assignedTo = (payload.assigned_to ?? "").trim();
-  const memberIds = Array.from(
-    new Set((payload.member_ids ?? []).map((value) => String(value).trim()).filter(Boolean))
-  );
-  const categoryId = (payload.category_id ?? "").trim();
-  const loanId = (payload.loan_id ?? "").trim();
-  const description = stripReservedTags(payload.description) || null;
-  const amount = Math.abs(asNumber(payload.amount));
-  const type = normalizeType(payload.type);
-  const date = (payload.date ?? todayIsoDate()).slice(0, 10);
-
-  if (!familyId || !bankAccountId || !amount) {
-    return NextResponse.json(
-      { error: "familyId, bank_account_id and amount are required." },
-      { status: 400 }
-    );
-  }
-
-  const membership = await ensureFamilyMember(familyId, user.id);
-  if (!membership.ok) {
-    return NextResponse.json({ error: membership.error }, { status: membership.status });
-  }
-
-  const sourceAccess = await ensureAccountAccess(familyId, user.id, bankAccountId);
-  if (!sourceAccess.ok) {
-    return NextResponse.json({ error: sourceAccess.error }, { status: sourceAccess.status });
-  }
-
-  const sourceAccount = await getAccount(bankAccountId);
-  if (sourceAccount.error || !sourceAccount.data) {
-    return NextResponse.json({ error: sourceAccount.error ?? "Source account not found." }, { status: 404 });
-  }
-  if (sourceAccount.data.family_id !== familyId) {
-    return NextResponse.json({ error: "Source account is not in selected family." }, { status: 400 });
-  }
-
-  if (assignedTo) {
-    const assignedCheck = await ensureAssignedMember(familyId, assignedTo);
-    if (!assignedCheck.ok) return NextResponse.json({ error: assignedCheck.error }, { status: 400 });
-  }
-  for (const memberId of memberIds) {
-    const assignedCheck = await ensureAssignedMember(familyId, memberId);
-    if (!assignedCheck.ok) return NextResponse.json({ error: assignedCheck.error }, { status: 400 });
-  }
-  const effectiveAssignedTo = assignedTo || memberIds[0] || null;
-  const taggedDescription = withMemberIdsTag(description, memberIds.length ? memberIds : effectiveAssignedTo ? [effectiveAssignedTo] : []);
-  if (type === "expense" && !effectiveAssignedTo) {
-    return NextResponse.json({ error: "Expense requires at least one member assignment." }, { status: 400 });
-  }
-
-  let affectsLoan = false;
-  let categoryName: string | null = null;
-  if (categoryId) {
-    const category = await getCategory(categoryId);
-    if (category.error || !category.data) {
-      return NextResponse.json({ error: category.error ?? "Category not found." }, { status: 404 });
+  try {
+    // Atomic (SQL 17): validation, inserts and balance/loan deltas in one DB transaction.
+    const created = await createTransaction(parsed.data, { userId: user.id, familyId: parsed.data.familyId });
+    return NextResponse.json(created, { status: 201 });
+  } catch (error) {
+    if (error instanceof CreateTransactionError) {
+      if (error.cause) return toErrorResponse(error.cause, { status: error.status, publicMessage: error.message });
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    if (category.data.family_id !== familyId) {
-      return NextResponse.json({ error: "Category is not in selected family." }, { status: 400 });
-    }
-    affectsLoan = Boolean(category.data.affects_loan);
-    categoryName = category.data.name;
+    return toErrorResponse(error, { status: 500 });
   }
-
-  const legacySource = await ensureLegacyAccountForBankAccount(bankAccountId);
-  if (!legacySource.ok) {
-    return NextResponse.json({ error: legacySource.error }, { status: 400 });
-  }
-
-  if (type === "expense" && affectsLoan && !loanId) {
-    return NextResponse.json(
-      { error: "This category affects loan balance. Please select which loan to apply." },
-      { status: 400 }
-    );
-  }
-
-  if (loanId) {
-    const loan = await getLoan(loanId);
-    if (loan.error || !loan.data) {
-      return NextResponse.json({ error: loan.error ?? "Loan not found." }, { status: 404 });
-    }
-    if (loan.data.family_id !== familyId) {
-      return NextResponse.json({ error: "Loan is not in selected family." }, { status: 400 });
-    }
-  }
-
-  const admin = supabaseAdmin();
-
-  if (type === "transfer") {
-    if (!toBankAccountId) {
-      return NextResponse.json({ error: "to_bank_account_id is required for transfers." }, { status: 400 });
-    }
-    const destinationAccess = await ensureAccountAccess(familyId, user.id, toBankAccountId);
-    if (!destinationAccess.ok) {
-      return NextResponse.json({ error: destinationAccess.error }, { status: destinationAccess.status });
-    }
-    if (toBankAccountId === bankAccountId) {
-      return NextResponse.json({ error: "Transfer accounts must be different." }, { status: 400 });
-    }
-
-    const destinationAccount = await getAccount(toBankAccountId);
-    if (destinationAccount.error || !destinationAccount.data) {
-      return NextResponse.json(
-        { error: destinationAccount.error ?? "Destination account not found." },
-        { status: 404 }
-      );
-    }
-    if (destinationAccount.data.family_id !== familyId) {
-      return NextResponse.json({ error: "Destination account is not in selected family." }, { status: 400 });
-    }
-    const legacyDestination = await ensureLegacyAccountForBankAccount(toBankAccountId);
-    if (!legacyDestination.ok) {
-      return NextResponse.json({ error: legacyDestination.error }, { status: 400 });
-    }
-
-    const transferInsert = await admin
-      .from("transfers")
-      .insert({
-        family_id: familyId,
-        source_account_id: bankAccountId,
-        dest_account_id: toBankAccountId,
-        amount,
-        created_by: user.id,
-        description: description ?? null,
-        date,
-      })
-      .select("id")
-      .single();
-
-    if (transferInsert.error || !transferInsert.data) {
-      return toErrorResponse(transferInsert.error, { status: 400, publicMessage: "Failed to create transfer." });
-    }
-
-    const transferId = transferInsert.data.id as string;
-    const sourceDescription = withTransferTag(
-      taggedDescription ?? `Transfer to ${destinationAccount.data.name}`,
-      transferId,
-      "source"
-    );
-    const destinationDescription = withTransferTag(
-      taggedDescription ?? `Transfer from ${sourceAccount.data.name}`,
-      transferId,
-      "dest"
-    );
-
-    const insert = await admin
-      .from("transactions")
-      .insert([
-        {
-          family_id: familyId,
-          bank_account_id: bankAccountId,
-          account_id: bankAccountId,
-          created_by: user.id,
-          user_id: user.id,
-          assigned_to: effectiveAssignedTo,
-          amount,
-          type: "transfer",
-          category_id: categoryId || null,
-          category: categoryName ?? "Transfer",
-          description: sourceDescription,
-          date,
-        },
-        {
-          family_id: familyId,
-          bank_account_id: toBankAccountId,
-          account_id: toBankAccountId,
-          created_by: user.id,
-          user_id: user.id,
-          assigned_to: effectiveAssignedTo,
-          amount,
-          type: "transfer",
-          category_id: categoryId || null,
-          category: categoryName ?? "Transfer",
-          description: destinationDescription,
-          date,
-        },
-      ])
-      .select("id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at");
-
-    if (insert.error || !insert.data || insert.data.length < 2) {
-      await admin.from("transfers").delete().eq("id", transferId);
-      return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create transfer transactions." });
-    }
-
-    const sourceBalanceUpdate = await tryApplyAccountBalanceDelta(bankAccountId, -amount);
-    if (!sourceBalanceUpdate.ok) {
-      return NextResponse.json({ error: sourceBalanceUpdate.error }, { status: deltaFailureStatus(sourceBalanceUpdate) });
-    }
-    const destinationBalanceUpdate = await tryApplyAccountBalanceDelta(toBankAccountId, amount);
-    if (!destinationBalanceUpdate.ok) {
-      return NextResponse.json({ error: destinationBalanceUpdate.error }, { status: deltaFailureStatus(destinationBalanceUpdate) });
-    }
-
-    const transactions = (insert.data as TransactionRow[]).sort((a, b) =>
-      a.bank_account_id === bankAccountId ? -1 : b.bank_account_id === bankAccountId ? 1 : 0
-    );
-
-    return NextResponse.json(
-      { transaction: transactions[0], transactions, transfer_id: transferId },
-      { status: 201 }
-    );
-  }
-
-  const insert = await admin
-    .from("transactions")
-    .insert({
-      family_id: familyId,
-      bank_account_id: bankAccountId,
-      account_id: bankAccountId,
-      created_by: user.id,
-      user_id: user.id,
-      assigned_to: effectiveAssignedTo,
-      amount,
-      type,
-      category_id: categoryId || null,
-      category: categoryName ?? "Other",
-      description: withLoanTag(taggedDescription, type === "expense" && affectsLoan ? loanId : null),
-      date,
-    })
-    .select("id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at")
-    .single();
-
-  if (insert.error || !insert.data) {
-    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create transaction." });
-  }
-
-  const delta = accountImpact(type, amount);
-  const balanceUpdate = await tryApplyAccountBalanceDelta(bankAccountId, delta);
-  if (!balanceUpdate.ok) {
-    return NextResponse.json({ error: balanceUpdate.error }, { status: deltaFailureStatus(balanceUpdate) });
-  }
-
-  if (type === "expense" && affectsLoan && loanId) {
-    const loanUpdate = await tryApplyLoanRemainingDelta(loanId, -amount);
-    if (!loanUpdate.ok) {
-      return NextResponse.json({ error: loanUpdate.error }, { status: deltaFailureStatus(loanUpdate) });
-    }
-  }
-
-  return NextResponse.json({ transaction: insert.data }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
