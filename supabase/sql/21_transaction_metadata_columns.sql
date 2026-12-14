@@ -3,7 +3,7 @@
 --
 -- PART A ONLY (this file): columns + checks + indexes + backfill. The RPC functions of SQL 17-20
 -- are NOT touched here. Making them (and the API routes) write the columns is T402; if that needs
--- SQL it goes in its own file (e.g. 21b_transaction_metadata_rpc.sql), applied after this one.
+-- SQL it goes in its own file (21b_rpc_dual_write.sql), applied after this one.
 --
 -- Columns (all NULL, no NOT NULL, NO foreign keys in this phase - decide FKs after CP3):
 --   goal_id uuid                       <- [goal:<uuid>]                         (src/lib/goal-moves.ts)

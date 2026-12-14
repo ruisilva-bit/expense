@@ -49,6 +49,29 @@ const withRecurringTag = (description: string | null | undefined, recurringId: s
   return clean ? `${clean} ${tag}` : tag;
 };
 
+// T402: SQL 21 metadata columns written together with the tags (dual write). Inline copy of
+// metaColumnsFromDescription / buildTransactionMeta (src/server/transactions/meta.ts; Deno cannot
+// import it): recurring_id/recurring_occurrence_date from the data, goal/transfer/loan columns from
+// the tags the rule's description already carries (first match wins, strict UUID as SQL 21).
+const META_UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const META_GOAL_TAG = new RegExp(`\\[goal:(${META_UUID})\\]`);
+const META_GOAL_MOVE_TAG = /\[goal-move:(allocate|release|spend)\]/;
+const META_TRANSFER_TAG = new RegExp(`\\[transfer:(${META_UUID})(?::(source|dest))?\\]`);
+const META_LOAN_TAG = new RegExp(`\\[loan:(${META_UUID})\\]`);
+
+const recurringMetaColumns = (taggedDescription: string, recurringId: string, occurrenceDate: string) => {
+  const transfer = taggedDescription.match(META_TRANSFER_TAG);
+  return {
+    goal_id: taggedDescription.match(META_GOAL_TAG)?.[1] ?? null,
+    goal_move_type: taggedDescription.match(META_GOAL_MOVE_TAG)?.[1] ?? null,
+    transfer_id: transfer?.[1] ?? null,
+    transfer_side: transfer?.[2] ?? null,
+    loan_id: taggedDescription.match(META_LOAN_TAG)?.[1] ?? null,
+    recurring_id: recurringId,
+    recurring_occurrence_date: occurrenceDate,
+  };
+};
+
 // T110: o runner só corre para chamadores que enviem o segredo em `x-cron-secret`.
 // Falha fechada: sem CRON_SECRET configurado, nenhum pedido é aceite.
 const encoder = new TextEncoder();
@@ -165,6 +188,7 @@ serve(async (req) => {
           category_id: r.category_id,
           category: categoryLabel,
           description: taggedDescription,
+          ...recurringMetaColumns(taggedDescription, r.id, occurrenceDate),
           date: occurrenceDate,
           created_by: r.created_by,
           user_id: r.created_by,

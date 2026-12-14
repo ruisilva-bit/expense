@@ -4,7 +4,8 @@
 --
 -- ONLY SAFE WHILE NO CODE USES THE COLUMNS. Once T402/T403 are deployed (they write/read
 -- goal_id, transfer_id, ... and the SQL of T402 references them), first `git revert` those PRs
--- (and roll back any later SQL that depends on them, e.g. 22 unique index), THEN run this file.
+-- (and roll back any later SQL that depends on them: rollback/21b_rpc_dual_write.sql FIRST — its
+-- function bodies reference these columns — and e.g. 22 unique index), THEN run this file.
 
 drop index if exists public.transactions_transfer_id_idx;
 drop index if exists public.transactions_goal_id_idx;

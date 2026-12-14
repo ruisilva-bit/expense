@@ -5,7 +5,7 @@
 > schema `auth`. Recusa correr sem `PGURL`, com um URL do Supabase, com um servidor que não esteja em
 > socket Unix/loopback, ou com um utilizador que não seja superuser.
 
-Valida a sério os ficheiros `supabase/sql/15`–`21` (T207, T301–T305, T401): aplica-os, chama as funções
+Valida a sério os ficheiros `supabase/sql/15`–`21b` (T207, T301–T305, T401, T402): aplica-os, chama as funções
 diretamente e confirma saldos, `remaining_amount`, metas e linhas com `ASSERT`.
 
 ## Como correr
@@ -29,7 +29,8 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    do Supabase em `public` — tudo concedido a `anon`/`authenticated`/`service_role`, para que os
    `REVOKE` dos ficheiros sejam realmente testados).
 2. Aplica os SQL legados `01`–`14` instrução a instrução e **reporta** os erros sem parar (ver abaixo).
-3. Aplica `15`–`21`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
+3. Aplica `15`–`21` e `21b`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
+   Antes do primeiro `21b` guarda o `md5` de `pg_get_functiondef` + ACL das 5 funções que o `21b` redefine.
 4. Corre os testes `NN_*.sql` (10–89) por ordem:
    - `10_finance_rpc_test.sql` — `apply_account_balance_delta_v1`, `apply_loan_remaining_delta_v1`,
      `create_transaction_v1` (normal, despesa com empréstimo, transferência), `update_transaction_v1`
@@ -49,12 +50,19 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
      (goal, goal-move, transfer com/sem lado, loan, recurring, hex maiúsculo, tags mal formadas, nomes de tag
      em maiúsculas, sem tag), volta a aplicar o 21 e confirma as colunas; 2.ª execução reescreve 0 linhas;
      não sobrescreve colunas existentes; checks, índices (recurring não único), relatório de duplicados e cobertura.
+   - `41_rpc_dual_write_test.sql` — SQL 21b (T402): cada RPC preenche as colunas certas e as descrições/tags
+     ficam iguais (`create_transaction_v1` normal/empréstimo/transferência, tags com outro id → 400;
+     `update_transaction_v1` normal — `loan_id` segue a tag, as outras colunas mantêm-se —, transferência e
+     meta; `apply_goal_movement_v1` allocate/spend com e sem empréstimo; `record_loan_payment_v1` sem `loan_id`);
+     `delete_transaction_v1`/`delete_loan_payment_v1` leem primeiro as colunas e só depois as tags; no fim,
+     coluna ⇔ tag em todas as linhas escritas.
 5. T306: `balance-concurrency.sh` — 20 sessões `psql` em paralelo chamam
    `apply_account_balance_delta_v1(+1)` no mesmo instante (depois 20 × ±1) e o saldo final tem de
    ser exato; corre também o antigo *read-modify-write* como controlo (perde atualizações; só
    informativo) e repõe o saldo. A versão para staging é `scripts/check-balance-concurrency.ts`.
-6. Corre os rollbacks `21` → `15` duas vezes e verifica-os (`90_rollback_check.sql`).
-7. Volta a aplicar `15`–`21` depois dos rollbacks.
+6. Corre o rollback `21b` duas vezes e confirma que as 5 definições voltam a ser exatamente as de 14/17–20;
+   depois os rollbacks `21` → `15` duas vezes e verifica-os (`90_rollback_check.sql`).
+7. Volta a aplicar `15`–`21b` depois dos rollbacks.
 
 ## Problemas conhecidos nos SQL legados (01–14)
 

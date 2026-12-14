@@ -18,6 +18,7 @@ import {
 } from "@/lib/member-tags";
 import { tryApplyAccountBalanceDelta, tryApplyLoanRemainingDelta } from "@/server/finance/balance";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { buildTransactionMeta } from "@/server/transactions/meta";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
 import { deleteRecurringSchema, postRecurringSchema, updateRecurringSchema } from "@/lib/validation/recurring";
@@ -50,7 +51,6 @@ const isMissingColorColumnError = (message: string) => {
 
 const GOAL_TAG_REGEX = /\[goal:([0-9a-fA-F-]{36})\]/;
 const LOAN_TAG_REGEX = /\[loan:([0-9a-fA-F-]{36})\]/;
-const RECURRING_TAG_REGEX = /\s*\[recurring:([0-9a-fA-F-]{36}):(\d{4}-\d{2}-\d{2})\]\s*$/;
 const RECURRING_MARKER_REGEX = /\[recurring:([0-9a-fA-F-]{36}):(\d{4}-\d{2}-\d{2})\]/;
 
 const isDuplicateKeyError = (message: string | undefined) => {
@@ -119,12 +119,6 @@ const nextDateFromFrequency = (startDate: string, frequency: string | null | und
   if (unit === "month") next.setUTCMonth(next.getUTCMonth() + interval);
   if (unit === "year") next.setUTCFullYear(next.getUTCFullYear() + interval);
   return next.toISOString().slice(0, 10);
-};
-
-const withRecurringTag = (description: string | null, recurringId: string, occurrenceDate: string) => {
-  const clean = (description ?? "").replace(RECURRING_TAG_REGEX, "").trim();
-  const tag = `[recurring:${recurringId}:${occurrenceDate}]`;
-  return clean ? `${clean} ${tag}` : tag;
 };
 
 const normalizeRow = (row: RecurringRow) => ({
@@ -197,7 +191,11 @@ async function materializeRecurringBackfill(input: {
     }
 
     const marker = `[recurring:${input.recurringId}:${occurrenceDate}]`;
-    const description = withRecurringTag(input.description, input.recurringId, occurrenceDate);
+    // T402: [recurring:] tag + recurring_id/recurring_occurrence_date (and goal_id/loan_id/... when the
+    // rule's description carries those tags), written together.
+    const meta = buildTransactionMeta(input.description, {
+      recurring: { recurringId: input.recurringId, occurrenceDate },
+    });
     const existingQuery = admin
       .from("transactions")
       .select("id")
@@ -228,7 +226,8 @@ async function materializeRecurringBackfill(input: {
         type: txnType,
         category_id: input.categoryId,
         category: categoryLabel,
-        description,
+        description: meta.description,
+        ...meta.columns,
         date: occurrenceDate,
         created_by: input.createdBy,
         user_id: input.createdBy,
