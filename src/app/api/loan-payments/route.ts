@@ -1,41 +1,16 @@
 import { NextResponse } from "next/server";
-import {
-  asNumber,
-  ensureAccountAccess,
-  ensureLegacyAccountForBankAccount,
-  ensureFamilyMember,
-  getAccessibleAccountIds,
-  getAccount,
-  getCategory,
-  getRequestUser,
-  todayIsoDate,
-} from "@/lib/api-auth";
-import { tryApplyAccountBalanceDelta, tryApplyLoanRemainingDelta } from "@/server/finance/balance";
-import { supabaseAdmin } from "@/lib/supabase-admin";
-import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { getRequestUser } from "@/lib/api-auth";
+import { toErrorResponse } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
 import { createLoanPaymentSchema, deleteLoanPaymentSchema } from "@/lib/validation/loan-payments";
+import { deleteLoanPayment, LoanPaymentError, recordLoanPayment } from "@/server/loans/payments";
 
-type LoanAccountRef = { account_id?: string | null; bank_account_id?: string | null } | null;
-
-const isMissingLoanBankAccountColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  return lower.includes("bank_account_id") && lower.includes("does not exist");
-};
-
-async function getLoanAccountRef(loanId: string) {
-  const admin = supabaseAdmin();
-  const res = await admin.from("loans").select("account_id,bank_account_id").eq("id", loanId).maybeSingle();
-  if (res.error && isMissingLoanBankAccountColumnError(res.error.message)) {
-    const fallback = await admin.from("loans").select("account_id").eq("id", loanId).maybeSingle();
-    return {
-      data: (fallback.data as { account_id?: string | null } | null)
-        ? { account_id: (fallback.data as { account_id?: string | null }).account_id ?? null, bank_account_id: null }
-        : null,
-      error: fallback.error,
-    };
+function errorResponse(error: unknown) {
+  if (error instanceof LoanPaymentError) {
+    if (error.cause) return toErrorResponse(error.cause, { status: error.status, publicMessage: error.message });
+    return NextResponse.json({ error: error.message }, { status: error.status });
   }
-  return { data: res.data as LoanAccountRef, error: res.error };
+  return toErrorResponse(error, { status: 500 });
 }
 
 export async function POST(request: Request) {
@@ -44,125 +19,14 @@ export async function POST(request: Request) {
 
   const parsed = await parseJsonBody(request, createLoanPaymentSchema);
   if (!parsed.ok) return parsed.response;
-  const { loanId, amount, description } = parsed.data;
-  const paidAt = parsed.data.paidAt ?? todayIsoDate();
-  const bankAccountId = parsed.data.bank_account_id ?? "";
-  const categoryId = parsed.data.category_id ?? "";
-  let categoryName: string | null = null;
 
-  const admin = supabaseAdmin();
-  const loanRes = await admin
-    .from("loans")
-    .select("id,family_id,remaining_amount,total_amount")
-    .eq("id", loanId)
-    .maybeSingle();
-
-  if (loanRes.error || !loanRes.data) {
-    return toErrorResponse(loanRes.error, { status: 404, publicMessage: "Loan not found." });
+  try {
+    // Atomic (SQL 20): payment, remaining_amount, transaction and balance in one DB transaction.
+    const payment = await recordLoanPayment(parsed.data, { userId: user.id });
+    return NextResponse.json({ payment }, { status: 201 });
+  } catch (error) {
+    return errorResponse(error);
   }
-
-  const familyId = (loanRes.data.family_id as string | null) ?? null;
-  if (!familyId) return NextResponse.json({ error: "Loan is missing family_id." }, { status: 400 });
-
-  const membership = await ensureFamilyMember(familyId, user.id);
-  if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
-
-  const access = await getAccessibleAccountIds(familyId, user.id);
-  if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
-  }
-  const loanAccountRes = await getLoanAccountRef(loanId);
-  if (loanAccountRes.error) {
-    return toErrorResponse(loanAccountRes.error, { status: 400 });
-  }
-  const loanAccountId =
-    ((loanAccountRes.data as { account_id?: string | null; bank_account_id?: string | null } | null)?.account_id ??
-      (loanAccountRes.data as { account_id?: string | null; bank_account_id?: string | null } | null)?.bank_account_id ??
-      "")
-      .trim();
-  if (loanAccountId && !access.accountIds.includes(loanAccountId)) {
-    return NextResponse.json({ error: "You do not have access to this loan account." }, { status: 403 });
-  }
-
-  if (bankAccountId) {
-    const accountAccess = await ensureAccountAccess(familyId, user.id, bankAccountId);
-    if (!accountAccess.ok) {
-      return NextResponse.json({ error: accountAccess.error }, { status: accountAccess.status });
-    }
-
-    const account = await getAccount(bankAccountId);
-    if (account.error || !account.data) {
-      return NextResponse.json({ error: account.error ?? "Bank account not found." }, { status: 404 });
-    }
-    if (account.data.family_id !== familyId) {
-      return NextResponse.json({ error: "Bank account does not belong to this family." }, { status: 400 });
-    }
-  }
-
-  if (categoryId) {
-    const category = await getCategory(categoryId);
-    if (category.error || !category.data) {
-      return NextResponse.json({ error: category.error ?? "Category not found." }, { status: 404 });
-    }
-    if (category.data.family_id !== familyId) {
-      return NextResponse.json({ error: "Category does not belong to this family." }, { status: 400 });
-    }
-    categoryName = category.data.name;
-  }
-
-  const insert = await admin
-    .from("loan_payments")
-    .insert({
-      loan_id: loanId,
-      amount,
-      paid_at: paidAt,
-    })
-    .select("id,loan_id,amount,paid_at")
-    .single();
-
-  if (insert.error || !insert.data) {
-    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to save payment." });
-  }
-
-  await tryApplyLoanRemainingDelta(loanId, -amount);
-
-  if (bankAccountId) {
-    const legacyAccount = await ensureLegacyAccountForBankAccount(bankAccountId);
-    if (!legacyAccount.ok) {
-      return NextResponse.json({ error: legacyAccount.error }, { status: 400 });
-    }
-    const transactionInsert = await admin.from("transactions").insert({
-      family_id: familyId,
-      bank_account_id: bankAccountId,
-      account_id: bankAccountId,
-      created_by: user.id,
-      user_id: user.id,
-      assigned_to: null,
-      amount,
-      type: "expense",
-      category_id: categoryId || null,
-      category: categoryName ?? "Loan payment",
-      description: description || "Loan payment",
-      date: paidAt,
-    });
-
-    if (transactionInsert.error) {
-      return NextResponse.json(
-        { error: `Payment saved but transaction failed: ${toPublicError(transactionInsert.error)}` },
-        { status: 400 }
-      );
-    }
-
-    const balanceUpdate = await tryApplyAccountBalanceDelta(bankAccountId, -amount);
-    if (!balanceUpdate.ok) {
-      return NextResponse.json(
-        { error: `Payment saved but account balance update failed: ${balanceUpdate.error}` },
-        { status: 400 }
-      );
-    }
-  }
-
-  return NextResponse.json({ payment: insert.data }, { status: 201 });
 }
 
 export async function DELETE(request: Request) {
@@ -171,55 +35,12 @@ export async function DELETE(request: Request) {
 
   const parsed = await parseJsonBody(request, deleteLoanPaymentSchema);
   if (!parsed.ok) return parsed.response;
-  const { paymentId } = parsed.data;
 
-  const admin = supabaseAdmin();
-  const paymentRes = await admin
-    .from("loan_payments")
-    .select("id,loan_id,amount")
-    .eq("id", paymentId)
-    .maybeSingle();
-  if (paymentRes.error || !paymentRes.data) {
-    return toErrorResponse(paymentRes.error, { status: 404, publicMessage: "Payment not found." });
+  try {
+    // Atomic (SQL 20): payment (+ linked transaction and balance) and remaining_amount together.
+    await deleteLoanPayment(parsed.data.paymentId, { userId: user.id });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    return errorResponse(error);
   }
-
-  const payment = paymentRes.data as { id: string; loan_id: string; amount: number | string | null };
-
-  const loanRes = await admin
-    .from("loans")
-    .select("id,family_id,remaining_amount")
-    .eq("id", payment.loan_id)
-    .maybeSingle();
-  if (loanRes.error || !loanRes.data) {
-    return toErrorResponse(loanRes.error, { status: 404, publicMessage: "Loan not found." });
-  }
-
-  const familyId = (loanRes.data.family_id as string | null) ?? null;
-  if (!familyId) return NextResponse.json({ error: "Loan is missing family_id." }, { status: 400 });
-
-  const membership = await ensureFamilyMember(familyId, user.id);
-  if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
-
-  const loanAccountRes = await getLoanAccountRef(payment.loan_id);
-  if (loanAccountRes.error) {
-    return toErrorResponse(loanAccountRes.error, { status: 400 });
-  }
-  const accountId =
-    ((loanAccountRes.data as { account_id?: string | null; bank_account_id?: string | null } | null)?.account_id ??
-      (loanAccountRes.data as { account_id?: string | null; bank_account_id?: string | null } | null)?.bank_account_id ??
-      "")
-      .trim();
-  if (accountId) {
-    const accountAccess = await ensureAccountAccess(familyId, user.id, accountId);
-    if (!accountAccess.ok) {
-      return NextResponse.json({ error: accountAccess.error }, { status: accountAccess.status });
-    }
-  }
-
-  const del = await admin.from("loan_payments").delete().eq("id", paymentId);
-  if (del.error) return toErrorResponse(del.error, { status: 400 });
-
-  await tryApplyLoanRemainingDelta(payment.loan_id, asNumber(payment.amount));
-
-  return NextResponse.json({ success: true });
 }

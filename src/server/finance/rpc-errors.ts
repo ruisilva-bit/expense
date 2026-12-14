@@ -188,3 +188,52 @@ export function mapUpdateTransactionRpcError(error: RpcErrorLike, fallbackMessag
     fallbackMessage,
   });
 }
+
+// ---------------------------------------------------------------------------
+// record_loan_payment_v1 / delete_loan_payment_v1 (SQL 20): same SQLSTATE convention.
+
+/** Public messages per key: the texts POST /api/loan-payments returned before T305 (+ new rule). */
+const RECORD_LOAN_PAYMENT_MESSAGES: Record<string, string> = {
+  not_family_member: "Forbidden",
+  loan_not_found: "Loan not found.",
+  loan_wrong_family: "Loan does not belong to this family.",
+  account_not_found: "Bank account not found.",
+  account_wrong_family: "Bank account does not belong to this family.",
+  category_not_found: "Category not found.",
+  category_wrong_family: "Category does not belong to this family.",
+  amount_exceeds_remaining: "O pagamento excede o valor em dívida do empréstimo.",
+  invalid_payload: "Dados do pagamento inválidos.",
+};
+
+/** Maps a record_loan_payment_v1 error to an HTTP status + public message. */
+export function mapRecordLoanPaymentRpcError(error: RpcErrorLike): MappedRpcError {
+  return mapHfRpcError(error, {
+    fn: "record_loan_payment_v1",
+    messages: RECORD_LOAN_PAYMENT_MESSAGES,
+    missingMessage: "O registo atómico de pagamentos ainda não está instalado. Nenhum valor foi alterado.",
+    fallbackMessage: "Failed to save payment.",
+  });
+}
+
+/** Public messages per key: the texts DELETE /api/loan-payments returned before T305 (+ HF409). */
+const DELETE_LOAN_PAYMENT_MESSAGES: Record<string, string> = {
+  not_family_member: "Forbidden",
+  payment_not_found: "Payment not found.",
+  payment_changed: "Os dados do pagamento mudaram. Atualize a página e tente novamente.",
+  payment_transaction_changed:
+    "A transação deste pagamento foi alterada e não pode ser revertida aqui. Apague-a primeiro na Atividade.",
+  account_not_found: "Conta bancária não encontrada.",
+  loan_not_found: "Loan not found.",
+  loan_wrong_family: "Loan does not belong to this family.",
+  invalid_payload: "Dados do pagamento inválidos.",
+};
+
+/** Maps a delete_loan_payment_v1 error to an HTTP status + public message. */
+export function mapDeleteLoanPaymentRpcError(error: RpcErrorLike): MappedRpcError {
+  return mapHfRpcError(error, {
+    fn: "delete_loan_payment_v1",
+    messages: DELETE_LOAN_PAYMENT_MESSAGES,
+    missingMessage: "A eliminação atómica de pagamentos ainda não está instalada. Nenhum valor foi alterado.",
+    fallbackMessage: "Failed to delete payment.",
+  });
+}

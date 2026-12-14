@@ -5,7 +5,7 @@ import { dateField, optionalId, requiredId, taggedTextField } from "./fields";
 const MAX_DESCRIPTION = 500;
 
 /**
- * Payment as the API has always received it. `amount <= remaining` is NOT checked here (T305).
+ * Payment as the API has always received it. `amount <= remaining` is checked in SQL (record_loan_payment_v1, T305).
  * `bank_account_id` / `category_id` may be null, "" or missing (no transaction / no category).
  */
 export const createLoanPaymentSchema = z.object({
