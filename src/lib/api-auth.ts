@@ -1,5 +1,5 @@
 import type { User } from "@supabase/supabase-js";
-import { getAuthUserKindById, type FamilyMemberKind } from "@/lib/member-kind";
+import { resolveStoredMemberKind } from "@/lib/member-kind-resolve";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { supabaseServer } from "@/lib/supabase-server";
 import { toPublicError } from "@/lib/http/errors";
@@ -17,9 +17,17 @@ type LoanRow = {
 };
 type VerifiedAccountAccessContext = {
   membership?: FamilyMembershipRow | null;
-  authUserKind?: FamilyMemberKind | null;
   familyAccountIds?: string[] | null;
 };
+
+// Kind comes from family_members.kind (no Auth lookup). Null is treated as "human" and logged.
+function membershipKindOf(membership: FamilyMembershipRow, familyId: string, userId: string) {
+  const { kind, missing } = resolveStoredMemberKind(membership.kind);
+  if (missing) {
+    console.warn(`family_members.kind is null; treating as "human" (family ${familyId}, user ${userId}).`);
+  }
+  return kind;
+}
 
 const isMissingAccountsTable = (message: string) => {
   const lower = message.toLowerCase();
@@ -228,9 +236,7 @@ export async function getAccessibleAccountIds(
   if (!accountIds.length) {
     return { accountIds: [] as string[], error: null };
   }
-  const membershipKind = verifiedMembership.kind === "system" ? "system" : "human";
-  const authUserKind = verifiedContext?.authUserKind ?? await getAuthUserKindById(userId);
-  if (membershipKind === "system" || authUserKind === "system") {
+  if (membershipKindOf(verifiedMembership, familyId, userId) === "system") {
     return { accountIds, error: null };
   }
 
@@ -277,9 +283,7 @@ export async function ensureAccountOwner(
   if (!familyMembership.data) {
     return { ok: false as const, status: 403, error: "Forbidden" };
   }
-  const membershipKind = familyMembership.data.kind === "system" ? "system" : "human";
-  const authUserKind = await getAuthUserKindById(userId);
-  if (membershipKind === "system" || authUserKind === "system") {
+  if (membershipKindOf(familyMembership.data, familyId, userId) === "system") {
     if (allowSystem && familyMembership.data.role === "owner") {
       return { ok: true as const };
     }

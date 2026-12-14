@@ -13,3 +13,14 @@ export function resolveMemberKind(appMetadata: unknown): FamilyMemberKind {
   }
   return "human";
 }
+
+/**
+ * Reads the kind stored in `family_members.kind`. Anything other than "system" (including null,
+ * for rows not yet backfilled by SQL 15) is treated as "human", the restrictive value.
+ * `missing` is true when the stored value was null/unknown so callers can log it.
+ */
+export function resolveStoredMemberKind(value: unknown): { kind: FamilyMemberKind; missing: boolean } {
+  if (value === "system") return { kind: "system", missing: false };
+  if (value === "human") return { kind: "human", missing: false };
+  return { kind: "human", missing: true };
+}

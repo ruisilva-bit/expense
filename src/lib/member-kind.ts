@@ -47,16 +47,6 @@ export async function getAuthUsersByIds(userIds: string[]) {
   return byUserId;
 }
 
-export async function getAuthUserKindById(userId: string | null | undefined): Promise<FamilyMemberKind> {
-  if (!userId) return "human";
-  const admin = supabaseAdmin();
-  const userRes = await admin.auth.admin.getUserById(userId);
-  if (userRes.error || !userRes.data.user) {
-    return "human";
-  }
-  return getMemberKindFromAuthUser(userRes.data.user);
-}
-
 export async function filterHumanMembers<T extends { user_id: string | null }>(members: T[]) {
   const authUsers = await getAuthUsersByIds(
     members.map((member) => member.user_id).filter((userId): userId is string => Boolean(userId))
