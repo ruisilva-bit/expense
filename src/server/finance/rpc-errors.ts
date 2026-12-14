@@ -44,7 +44,7 @@ export async function callDeltaRpc(
 // ---------------------------------------------------------------------------
 // create_transaction_v1 (SQL 17): SQLSTATE HF400/HF403/HF404 with a stable key as message.
 
-export const RPC_ERROR_STATUS: Record<string, number> = { HF400: 400, HF403: 403, HF404: 404 };
+export const RPC_ERROR_STATUS: Record<string, number> = { HF400: 400, HF403: 403, HF404: 404, HF409: 409 };
 
 /** Public messages per key: the same texts POST /api/transactions returned before T302. */
 const CREATE_TRANSACTION_MESSAGES: Record<string, string> = {
@@ -70,12 +70,13 @@ const GENERIC_BY_STATUS: Record<number, string> = {
   400: "Dados da transação inválidos.",
   403: "Forbidden",
   404: "Registo não encontrado.",
+  409: "Os dados mudaram. Atualize a página e tente novamente.",
 };
 
 export type MappedRpcError =
   /** Expected business error: show `message` as is. */
   | { kind: "known"; status: number; message: string }
-  /** The function is not installed yet (SQL 17 not applied). */
+  /** The function is not installed yet (its SQL file was not applied). */
   | { kind: "missing_function"; status: 503; message: string }
   /** Anything else: log it and answer with a generic message (toErrorResponse). */
   | { kind: "unexpected"; status: number; message: string };
@@ -137,5 +138,53 @@ export function mapDeleteTransactionRpcError(error: RpcErrorLike): MappedRpcErro
     messages: DELETE_TRANSACTION_MESSAGES,
     missingMessage: "A eliminação atómica de transações ainda não está instalada. Nenhum valor foi alterado.",
     fallbackMessage: "Failed to delete transaction.",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// update_transaction_v1 (SQL 19): same SQLSTATE convention (+ HF409 for concurrent changes).
+
+/** Public messages per key: the same texts PATCH /api/transactions returned before T304. */
+const UPDATE_TRANSACTION_MESSAGES: Record<string, string> = {
+  not_family_member: "Forbidden",
+  transaction_not_found: "Transaction not found.",
+  transaction_changed: "Os dados da transação mudaram. Atualize a página e tente novamente.",
+  old_account_not_found: "Conta bancária não encontrada.",
+  account_not_found: "Bank account not found.",
+  account_wrong_family: "Bank account does not belong to this family.",
+  goal_spend_not_editable: "Goal spend movements are not editable from Activity yet.",
+  goal_not_found: "Goal not found.",
+  goal_amount_required: "Amount is required.",
+  goal_insufficient_funds: "O goal não tem saldo suficiente para essa alteração.",
+  assigned_member_not_in_family: "Assigned member does not belong to this family.",
+  assigned_member_is_system: "System API users cannot be assigned to expenses or income entries.",
+  expense_requires_member: "Expense requires at least one member assignment.",
+  transfer_type_change: "Changing a transfer into another type is not supported. Delete and recreate it.",
+  transfer_not_found: "Transfer metadata not found.",
+  transfer_wrong_family: "Transfer does not belong to this family.",
+  transfer_mismatch: "Os dados da transferência mudaram. Atualize a página e tente novamente.",
+  transfer_destination_required: "Destination account is required for transfer.",
+  transfer_same_account: "Transfer accounts must be different.",
+  source_account_not_found: "Source account not found.",
+  destination_account_not_found: "Destination account not found.",
+  transfer_accounts_wrong_family: "Transfer accounts must belong to the same family.",
+  category_not_found: "Category not found.",
+  category_wrong_family: "Category does not belong to this family.",
+  loan_required: "This category affects loan balance. Please select which loan to apply.",
+  loan_not_found: "Loan not found.",
+  loan_wrong_family: "Loan does not belong to this family.",
+  invalid_payload: "Dados da transação inválidos.",
+};
+
+/**
+ * Maps an update_transaction_v1 error to an HTTP status + public message.
+ * `fallbackMessage` is the generic text for unexpected errors ("Failed to update transaction.").
+ */
+export function mapUpdateTransactionRpcError(error: RpcErrorLike, fallbackMessage: string): MappedRpcError {
+  return mapHfRpcError(error, {
+    fn: "update_transaction_v1",
+    messages: UPDATE_TRANSACTION_MESSAGES,
+    missingMessage: "A edição atómica de transações ainda não está instalada. Nenhum valor foi alterado.",
+    fallbackMessage,
   });
 }

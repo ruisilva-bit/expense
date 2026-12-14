@@ -27,8 +27,8 @@ const rpc: RpcCaller = (fn, args) => (supabaseAdmin() as unknown as { rpc: RpcCa
 
 const TRANSFER_COLUMNS = "id,family_id,source_account_id,dest_account_id";
 
-/** The transfers row for this transaction: by its [transfer:<id>] tag, else the legacy match. */
-async function resolveTransfer(row: DeletableTransactionRow, taggedTransferId: string | null) {
+/** The transfers row for this transaction: by its [transfer:<id>] tag, else the legacy match (also used by PATCH). */
+export async function resolveTransfer(row: DeletableTransactionRow, taggedTransferId: string | null) {
   const admin = supabaseAdmin();
   if (taggedTransferId) {
     return admin.from("transfers").select(TRANSFER_COLUMNS).eq("id", taggedTransferId).maybeSingle();
