@@ -14,6 +14,7 @@ import { type GoalMoveType } from "@/lib/goal-moves";
 import { IDEMPOTENCY_KEY_HEADER, normalizeIdempotencyKey } from "@/lib/goal-movement-idempotency";
 import { toMoneyCents } from "@/lib/goal-movement-state";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 type GoalRow = {
   id: string;
@@ -49,7 +50,7 @@ async function listGoalsForAccounts(accountIds: string[]) {
     .in("bank_account_id", accountIds)
     .order("current_amount", { ascending: false })
     .order("name", { ascending: true });
-  if (goalsRes.error) return { goals: null, error: goalsRes.error.message };
+  if (goalsRes.error) return { goals: null, error: toPublicError(goalsRes.error) };
   return { goals: ((goalsRes.data ?? []) as GoalRow[]).map(normalizeGoal), error: null };
 }
 
@@ -57,7 +58,7 @@ async function resolveFamilyForGoal(goalId: string) {
   const admin = supabaseAdmin();
   const goalRes = await admin.from("goals").select("*").eq("id", goalId).maybeSingle();
   if (goalRes.error || !goalRes.data) {
-    return { goal: null, familyId: null, error: goalRes.error?.message ?? "Goal not found." };
+    return { goal: null, familyId: null, error: toPublicError(goalRes.error, "Goal not found.") };
   }
 
   const goalData = goalRes.data as GoalRow;
@@ -296,7 +297,7 @@ export async function POST(request: Request) {
   }
 
   if (insert.error || !insert.data) {
-    return NextResponse.json({ error: insert.error?.message ?? "Failed to create goal." }, { status: 400 });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create goal." });
   }
 
   return NextResponse.json({ goal: normalizeGoal(insert.data as GoalRow) }, { status: 201 });
@@ -469,7 +470,7 @@ export async function PATCH(request: Request) {
   }
 
   if (update.error || !update.data) {
-    return NextResponse.json({ error: update.error?.message ?? "Failed to update goal." }, { status: 400 });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update goal." });
   }
 
   return NextResponse.json({ goal: normalizeGoal(update.data as GoalRow) });
@@ -502,7 +503,7 @@ export async function DELETE(request: Request) {
 
   const admin = supabaseAdmin();
   const del = await admin.from("goals").delete().eq("id", goalId);
-  if (del.error) return NextResponse.json({ error: del.error.message }, { status: 400 });
+  if (del.error) return toErrorResponse(del.error, { status: 400 });
 
   return NextResponse.json({ success: true });
 }

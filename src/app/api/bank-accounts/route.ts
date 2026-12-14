@@ -10,6 +10,7 @@ import {
   getRequestUser,
 } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 type FamilyUserRow = { id: string; user_id: string | null; role: "owner" | "member" | null; name: string | null };
 type AccountPayload = { id: string; name: string; balance: number; visible_user_ids: string[]; owner_user_ids: string[] };
@@ -42,10 +43,10 @@ export async function GET(request: NextRequest) {
   ]);
 
   if (accountsRes.error) {
-    return NextResponse.json({ error: accountsRes.error.message }, { status: 400 });
+    return toErrorResponse(accountsRes.error, { status: 400 });
   }
   if (familyUsersRes.error) {
-    return NextResponse.json({ error: familyUsersRes.error.message }, { status: 400 });
+    return toErrorResponse(familyUsersRes.error, { status: 400 });
   }
 
   const accountRows = (accountsRes.data ?? []) as Array<{ id: string; name: string; balance: number | string | null }>;
@@ -130,7 +131,7 @@ export async function POST(request: Request) {
     .single();
 
   if (insert.error || !insert.data) {
-    return NextResponse.json({ error: insert.error?.message ?? "Failed to create account." }, { status: 400 });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create account." });
   }
   const createdAccount = insert.data as AccountUpdateRow;
 
@@ -152,7 +153,7 @@ export async function POST(request: Request) {
     await admin.from("bank_accounts").delete().eq("id", createdAccount.id);
     await admin.from("accounts").delete().eq("id", createdAccount.id);
     return NextResponse.json(
-      { error: `Account created but owner visibility bootstrap failed: ${ownerInsert.error.message}` },
+      { error: `Account created but owner visibility bootstrap failed: ${toPublicError(ownerInsert.error)}` },
       { status: 400 }
     );
   }
@@ -245,10 +246,10 @@ export async function PATCH(request: Request) {
       admin.from("account_members").select("user_id,role").eq("account_id", accountId),
     ]);
     if (familyUsersRes.error) {
-      return NextResponse.json({ error: familyUsersRes.error.message }, { status: 400 });
+      return toErrorResponse(familyUsersRes.error, { status: 400 });
     }
     if (currentMembersRes.error) {
-      return NextResponse.json({ error: currentMembersRes.error.message }, { status: 400 });
+      return toErrorResponse(currentMembersRes.error, { status: 400 });
     }
 
     const currentVisibleUserIds = Array.from(
@@ -304,7 +305,7 @@ export async function PATCH(request: Request) {
 
     const removeRes = await admin.from("account_members").delete().eq("account_id", accountId);
     if (removeRes.error) {
-      return NextResponse.json({ error: removeRes.error.message }, { status: 400 });
+      return toErrorResponse(removeRes.error, { status: 400 });
     }
 
     const ownerSet = new Set(ownerUserIds);
@@ -315,7 +316,7 @@ export async function PATCH(request: Request) {
     }));
     const insertRes = await admin.from("account_members").insert(insertRows);
     if (insertRes.error) {
-      return NextResponse.json({ error: insertRes.error.message }, { status: 400 });
+      return toErrorResponse(insertRes.error, { status: 400 });
     }
   }
 
@@ -329,7 +330,7 @@ export async function PATCH(request: Request) {
       .single();
 
     if (update.error || !update.data) {
-      return NextResponse.json({ error: update.error?.message ?? "Failed to update account." }, { status: 400 });
+      return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update account." });
     }
     updatedAccount = update.data as AccountUpdateRow;
   }
@@ -343,10 +344,10 @@ export async function PATCH(request: Request) {
     admin.from("account_members").select("user_id,role").eq("account_id", accountId),
   ]);
   if (familyUsersRes.error) {
-    return NextResponse.json({ error: familyUsersRes.error.message }, { status: 400 });
+    return toErrorResponse(familyUsersRes.error, { status: 400 });
   }
   if (accountMembersRes.error) {
-    return NextResponse.json({ error: accountMembersRes.error.message }, { status: 400 });
+    return toErrorResponse(accountMembersRes.error, { status: 400 });
   }
   const fallbackVisibleIds = Array.from(new Set((familyUsersRes.data ?? []).map((row) => row.user_id as string)));
   const accountRows = (accountMembersRes.data ?? []).filter((row) => Boolean(row.user_id));
@@ -405,7 +406,7 @@ export async function DELETE(request: Request) {
   const admin = supabaseAdmin();
   const del = await admin.from("bank_accounts").delete().eq("id", accountId);
   if (del.error) {
-    return NextResponse.json({ error: del.error.message }, { status: 400 });
+    return toErrorResponse(del.error, { status: 400 });
   }
 
   return NextResponse.json({ success: true });

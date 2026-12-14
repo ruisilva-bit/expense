@@ -12,6 +12,7 @@ import {
   todayIsoDate,
 } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 type LoanAccountRef = { account_id?: string | null; bank_account_id?: string | null } | null;
 
@@ -46,7 +47,7 @@ async function applyAccountDelta(accountId: string, delta: number) {
   const admin = supabaseAdmin();
   const nextBalance = asNumber(account.data.balance) + delta;
   const update = await admin.from("bank_accounts").update({ balance: nextBalance }).eq("id", accountId);
-  if (update.error) return { ok: false as const, error: update.error.message };
+  if (update.error) return { ok: false as const, error: toPublicError(update.error) };
 
   return { ok: true as const };
 }
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   if (loanRes.error || !loanRes.data) {
-    return NextResponse.json({ error: loanRes.error?.message ?? "Loan not found." }, { status: 404 });
+    return toErrorResponse(loanRes.error, { status: 404, publicMessage: "Loan not found." });
   }
 
   const familyId = (loanRes.data.family_id as string | null) ?? null;
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
   }
   const loanAccountRes = await getLoanAccountRef(loanId);
   if (loanAccountRes.error) {
-    return NextResponse.json({ error: loanAccountRes.error.message }, { status: 400 });
+    return toErrorResponse(loanAccountRes.error, { status: 400 });
   }
   const loanAccountId =
     ((loanAccountRes.data as { account_id?: string | null; bank_account_id?: string | null } | null)?.account_id ??
@@ -147,7 +148,7 @@ export async function POST(request: Request) {
     .single();
 
   if (insert.error || !insert.data) {
-    return NextResponse.json({ error: insert.error?.message ?? "Failed to save payment." }, { status: 400 });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to save payment." });
   }
 
   const currentRemaining = loanRes.data.remaining_amount ?? loanRes.data.total_amount;
@@ -176,7 +177,7 @@ export async function POST(request: Request) {
 
     if (transactionInsert.error) {
       return NextResponse.json(
-        { error: `Payment saved but transaction failed: ${transactionInsert.error.message}` },
+        { error: `Payment saved but transaction failed: ${toPublicError(transactionInsert.error)}` },
         { status: 400 }
       );
     }
@@ -208,7 +209,7 @@ export async function DELETE(request: Request) {
     .eq("id", paymentId)
     .maybeSingle();
   if (paymentRes.error || !paymentRes.data) {
-    return NextResponse.json({ error: paymentRes.error?.message ?? "Payment not found." }, { status: 404 });
+    return toErrorResponse(paymentRes.error, { status: 404, publicMessage: "Payment not found." });
   }
 
   const payment = paymentRes.data as { id: string; loan_id: string; amount: number | string | null };
@@ -219,7 +220,7 @@ export async function DELETE(request: Request) {
     .eq("id", payment.loan_id)
     .maybeSingle();
   if (loanRes.error || !loanRes.data) {
-    return NextResponse.json({ error: loanRes.error?.message ?? "Loan not found." }, { status: 404 });
+    return toErrorResponse(loanRes.error, { status: 404, publicMessage: "Loan not found." });
   }
 
   const familyId = (loanRes.data.family_id as string | null) ?? null;
@@ -230,7 +231,7 @@ export async function DELETE(request: Request) {
 
   const loanAccountRes = await getLoanAccountRef(payment.loan_id);
   if (loanAccountRes.error) {
-    return NextResponse.json({ error: loanAccountRes.error.message }, { status: 400 });
+    return toErrorResponse(loanAccountRes.error, { status: 400 });
   }
   const accountId =
     ((loanAccountRes.data as { account_id?: string | null; bank_account_id?: string | null } | null)?.account_id ??
@@ -245,7 +246,7 @@ export async function DELETE(request: Request) {
   }
 
   const del = await admin.from("loan_payments").delete().eq("id", paymentId);
-  if (del.error) return NextResponse.json({ error: del.error.message }, { status: 400 });
+  if (del.error) return toErrorResponse(del.error, { status: 400 });
 
   const currentRemaining = asNumber(loanRes.data.remaining_amount);
   const nextRemaining = Math.max(0, currentRemaining + asNumber(payment.amount));

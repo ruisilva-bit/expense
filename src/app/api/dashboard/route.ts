@@ -17,6 +17,7 @@ import {
   type BalanceTimelineRow,
   type TransferLookupRow,
 } from "@/lib/transaction-balance";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 const LOAN_TAG_REGEX = /\[loan:([0-9a-fA-F-]{36})\]/;
 const LOAN_TAG_STRIP_REGEX = /\s*\[loan:[0-9a-fA-F-]{36}\]\s*/g;
@@ -244,7 +245,7 @@ async function getUserFromAuthHeader(request: Request) {
   if (!token) return { user: null, error: "Missing bearer token." };
 
   const { data, error } = await admin.auth.getUser(token);
-  if (error || !data.user) return { user: null, error: error?.message ?? "Invalid token." };
+  if (error || !data.user) return { user: null, error: toPublicError(error, "Invalid token.") };
   return { user: data.user, error: null };
 }
 
@@ -296,8 +297,8 @@ export async function GET(request: NextRequest) {
         .eq("family_id", familyId)) as CategoryQueryResult;
     }
 
-    if (membersRes.error) return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
-    if (categoriesRes.error) return NextResponse.json({ error: categoriesRes.error.message }, { status: 400 });
+    if (membersRes.error) return toErrorResponse(membersRes.error, { status: 400 });
+    if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
 
     const visibleMembers = await filterHumanMembers((membersRes.data ?? []) as FamilyMemberRow[]);
 
@@ -383,12 +384,12 @@ export async function GET(request: NextRequest) {
 
   const { categoriesRes, includeColor } = categoriesBundle;
 
-  if (membersRes.error) return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
-  if (accountsRes.error) return NextResponse.json({ error: accountsRes.error.message }, { status: 400 });
-  if (categoriesRes.error) return NextResponse.json({ error: categoriesRes.error.message }, { status: 400 });
-  if (loansBundle.loansRes.error) return NextResponse.json({ error: loansBundle.loansRes.error.message }, { status: 400 });
-  if (txnsRes.error) return NextResponse.json({ error: txnsRes.error.message }, { status: 400 });
-  if (usageRes.error) return NextResponse.json({ error: usageRes.error.message }, { status: 400 });
+  if (membersRes.error) return toErrorResponse(membersRes.error, { status: 400 });
+  if (accountsRes.error) return toErrorResponse(accountsRes.error, { status: 400 });
+  if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
+  if (loansBundle.loansRes.error) return toErrorResponse(loansBundle.loansRes.error, { status: 400 });
+  if (txnsRes.error) return toErrorResponse(txnsRes.error, { status: 400 });
+  if (usageRes.error) return toErrorResponse(usageRes.error, { status: 400 });
 
   const categories = (categoriesRes.data ?? []) as CategoryRow[];
   const familyMembers = await filterHumanMembers((membersRes.data ?? []) as FamilyMemberRow[]);
@@ -464,8 +465,8 @@ export async function GET(request: NextRequest) {
     .in("bank_account_id", scopedAccountIds);
 
   const [recurringPaidRes, recurringScheduleRes] = await Promise.all([recurringPaidQuery, recurringScheduleQuery]);
-  if (recurringPaidRes.error) return NextResponse.json({ error: recurringPaidRes.error.message }, { status: 400 });
-  if (recurringScheduleRes.error) return NextResponse.json({ error: recurringScheduleRes.error.message }, { status: 400 });
+  if (recurringPaidRes.error) return toErrorResponse(recurringPaidRes.error, { status: 400 });
+  if (recurringScheduleRes.error) return toErrorResponse(recurringScheduleRes.error, { status: 400 });
 
   const recurringMonthPaid = (recurringPaidRes.data ?? []).reduce((sum, row) => {
     const recurringRow = row as { amount?: number | string | null; assigned_to?: string | null; description?: string | null };
@@ -508,7 +509,7 @@ export async function GET(request: NextRequest) {
       .select("id,source_account_id,dest_account_id")
       .in("id", transferIds);
     if (transferRes.error) {
-      return NextResponse.json({ error: transferRes.error.message }, { status: 400 });
+      return toErrorResponse(transferRes.error, { status: 400 });
     }
     transferById = buildTransferLookupMap((transferRes.data ?? []) as TransferLookupRow[]);
   }
@@ -563,7 +564,7 @@ export async function GET(request: NextRequest) {
 
   const goalsRes = await admin.from("goals").select("current_amount,bank_account_id,account_id");
   if (goalsRes.error) {
-    return NextResponse.json({ error: goalsRes.error.message }, { status: 400 });
+    return toErrorResponse(goalsRes.error, { status: 400 });
   }
   const reservedGoalAmount = ((goalsRes.data ?? []) as Array<GoalRow>).reduce((sum, goal) => {
     const accountId = goal.bank_account_id ?? goal.account_id ?? null;

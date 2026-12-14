@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ensureFamilyOwner, getRequestUser } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 type FamilyRow = { id: string; name: string; created_at?: string | null };
 type MemberRow = { family_id: string; role: "owner" | "member" | null };
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     .eq("user_id", user.id);
 
   if (membersRes.error) {
-    return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
+    return toErrorResponse(membersRes.error, { status: 400 });
   }
 
   const memberships = ((membersRes.data ?? []) as MemberRow[]).filter((row) => row.family_id);
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false });
 
   if (familiesRes.error) {
-    return NextResponse.json({ error: familiesRes.error.message }, { status: 400 });
+    return toErrorResponse(familiesRes.error, { status: 400 });
   }
 
   const byId = new Map(
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
   const admin = supabaseAdmin();
   const familyInsert = await admin.from("families").insert({ name }).select("id,name").single();
   if (familyInsert.error || !familyInsert.data) {
-    return NextResponse.json({ error: familyInsert.error?.message ?? "Failed to create family." }, { status: 400 });
+    return toErrorResponse(familyInsert.error, { status: 400, publicMessage: "Failed to create family." });
   }
 
   const memberInsert = await admin.from("family_members").insert({
@@ -101,7 +102,7 @@ export async function POST(request: Request) {
           name: familyInsert.data.name,
           role: "owner",
         },
-        warning: `Family created but membership bootstrap failed: ${memberInsert.error.message}`,
+        warning: `Family created but membership bootstrap failed: ${toPublicError(memberInsert.error)}`,
       },
       { status: 201 }
     );
@@ -146,7 +147,7 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (update.error || !update.data) {
-    return NextResponse.json({ error: update.error?.message ?? "Failed to update family." }, { status: 400 });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update family." });
   }
 
   return NextResponse.json({ family: update.data });
@@ -172,7 +173,7 @@ export async function DELETE(request: Request) {
   const admin = supabaseAdmin();
   const del = await admin.from("families").delete().eq("id", familyId);
   if (del.error) {
-    return NextResponse.json({ error: del.error.message }, { status: 400 });
+    return toErrorResponse(del.error, { status: 400 });
   }
 
   return NextResponse.json({ success: true });

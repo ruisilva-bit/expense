@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureFamilyMember, ensureFamilyOwner, getRequestUser } from "@/lib/api-auth";
 import { getAuthUsersByIds, getMemberKindFromAuthUser, type FamilyMemberKind } from "@/lib/member-kind";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 type FamilyMemberRow = {
   id: string;
@@ -22,7 +23,7 @@ async function findUserByEmail(email: string) {
   while (true) {
     const candidates = await admin.auth.admin.listUsers({ page, perPage });
     if (candidates.error) {
-      return { user: null, error: candidates.error.message };
+      return { user: null, error: toPublicError(candidates.error) };
     }
 
     const users = candidates.data.users ?? [];
@@ -122,7 +123,7 @@ export async function GET(request: NextRequest) {
     .order("created_at", { ascending: true });
 
   if (membersRes.error) {
-    return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
+    return toErrorResponse(membersRes.error, { status: 400 });
   }
 
   const members = (membersRes.data ?? []) as FamilyMemberRow[];
@@ -203,10 +204,7 @@ export async function POST(request: Request) {
 
     const createdUser = await createSystemUser({ email, password, displayName: name });
     if (createdUser.error || !createdUser.data.user) {
-      return NextResponse.json(
-        { error: createdUser.error?.message ?? "Failed to create system auth user." },
-        { status: 400 }
-      );
+      return toErrorResponse(createdUser.error, { status: 400, publicMessage: "Failed to create system auth user." });
     }
 
     createdSystemUserId = createdUser.data.user.id;
@@ -247,7 +245,7 @@ export async function POST(request: Request) {
     if (createdSystemUserId) {
       await admin.auth.admin.deleteUser(createdSystemUserId).catch(() => undefined);
     }
-    return NextResponse.json({ error: insert.error?.message ?? "Failed to add member." }, { status: 400 });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to add member." });
   }
 
   return NextResponse.json(
@@ -301,7 +299,7 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (existing.error || !existing.data) {
-    return NextResponse.json({ error: existing.error?.message ?? "Member not found." }, { status: 404 });
+    return toErrorResponse(existing.error, { status: 404, publicMessage: "Member not found." });
   }
 
   const ownerCheck = await ensureFamilyOwner(existing.data.family_id as string, user.id);
@@ -316,7 +314,7 @@ export async function PATCH(request: Request) {
       .eq("family_id", existing.data.family_id as string)
       .eq("role", "owner");
     if (ownersRes.error) {
-      return NextResponse.json({ error: ownersRes.error.message }, { status: 400 });
+      return toErrorResponse(ownersRes.error, { status: 400 });
     }
     if ((ownersRes.data?.length ?? 0) <= 1) {
       return NextResponse.json({ error: "A family must have at least one owner." }, { status: 400 });
@@ -343,7 +341,7 @@ export async function PATCH(request: Request) {
         displayName: name,
       });
       if (updatedUser.error) {
-        return NextResponse.json({ error: updatedUser.error.message }, { status: 400 });
+        return toErrorResponse(updatedUser.error, { status: 400 });
       }
       linkedEmail = updatedUser.data.user.email?.toLowerCase() ?? (hasEmailUpdate ? nextEmail : null);
     }
@@ -375,7 +373,7 @@ export async function PATCH(request: Request) {
     .single();
 
   if (update.error || !update.data) {
-    return NextResponse.json({ error: update.error?.message ?? "Failed to update member." }, { status: 400 });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update member." });
   }
 
   if (!linkedEmail && update.data.user_id) {
@@ -412,7 +410,7 @@ export async function DELETE(request: Request) {
     .maybeSingle();
 
   if (existing.error || !existing.data) {
-    return NextResponse.json({ error: existing.error?.message ?? "Member not found." }, { status: 404 });
+    return toErrorResponse(existing.error, { status: 404, publicMessage: "Member not found." });
   }
 
   const ownerCheck = await ensureFamilyOwner(existing.data.family_id as string, user.id);
@@ -427,7 +425,7 @@ export async function DELETE(request: Request) {
       .eq("family_id", existing.data.family_id as string)
       .eq("role", "owner");
     if (ownersRes.error) {
-      return NextResponse.json({ error: ownersRes.error.message }, { status: 400 });
+      return toErrorResponse(ownersRes.error, { status: 400 });
     }
     if ((ownersRes.data?.length ?? 0) <= 1) {
       return NextResponse.json({ error: "A family must have at least one owner." }, { status: 400 });
@@ -437,7 +435,7 @@ export async function DELETE(request: Request) {
   const kind = await getMemberKind((existing.data.user_id as string | null) ?? null, (existing.data.kind as FamilyMemberKind | null) ?? null);
   const del = await admin.from("family_members").delete().eq("id", memberId);
   if (del.error) {
-    return NextResponse.json({ error: del.error.message }, { status: 400 });
+    return toErrorResponse(del.error, { status: 400 });
   }
 
   if (kind === "system" && existing.data.user_id) {

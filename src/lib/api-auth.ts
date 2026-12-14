@@ -2,6 +2,7 @@ import type { User } from "@supabase/supabase-js";
 import { getAuthUserKindById, type FamilyMemberKind } from "@/lib/member-kind";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { supabaseServer } from "@/lib/supabase-server";
+import { toPublicError } from "@/lib/http/errors";
 
 type FamilyMembershipRow = { id: string; role: "owner" | "member" | null; kind?: "human" | "system" | null };
 type AccountRow = { id: string; family_id: string; name: string; balance: number | string | null };
@@ -44,7 +45,7 @@ export async function getRequestUser(request: Request): Promise<{
     const token = header.slice(7).trim();
     if (!token) return { user: null, error: "Missing bearer token." };
     const { data, error } = await admin.auth.getUser(token);
-    if (error || !data.user) return { user: null, error: error?.message ?? "Invalid token." };
+    if (error || !data.user) return { user: null, error: toPublicError(error, "Invalid token.") };
     return { user: data.user, error: null };
   }
 
@@ -70,7 +71,7 @@ export async function getFamilyMembership(familyId: string, userId: string) {
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (res.error) return { data: null, error: res.error.message };
+  if (res.error) return { data: null, error: toPublicError(res.error) };
   return {
     data: (res.data as FamilyMembershipRow | null) ?? null,
     error: null,
@@ -96,7 +97,7 @@ export async function ensureFamilyOwner(familyId: string, userId: string) {
 export async function getAccount(accountId: string) {
   const admin = supabaseAdmin();
   const res = await admin.from("bank_accounts").select("id,family_id,name,balance").eq("id", accountId).maybeSingle();
-  if (res.error) return { data: null, error: res.error.message };
+  if (res.error) return { data: null, error: toPublicError(res.error) };
   return { data: (res.data as AccountRow | null) ?? null, error: null };
 }
 
@@ -107,7 +108,7 @@ export async function getCategory(categoryId: string) {
     .select("id,family_id,name,type,affects_loan")
     .eq("id", categoryId)
     .maybeSingle();
-  if (res.error) return { data: null, error: res.error.message };
+  if (res.error) return { data: null, error: toPublicError(res.error) };
   return { data: (res.data as CategoryRow | null) ?? null, error: null };
 }
 
@@ -118,7 +119,7 @@ export async function getLoan(loanId: string) {
     .select("id,family_id,name,remaining_amount,total_amount")
     .eq("id", loanId)
     .maybeSingle();
-  if (res.error) return { data: null, error: res.error.message };
+  if (res.error) return { data: null, error: toPublicError(res.error) };
   return { data: (res.data as LoanRow | null) ?? null, error: null };
 }
 
@@ -149,7 +150,7 @@ export async function getAccountMembershipMap(accountIds: string[]) {
     return {
       map: new Map<string, Array<{ user_id: string; role: "owner" | "member" }>>(),
       missingTable: false,
-      error: res.error.message,
+      error: toPublicError(res.error),
     };
   }
 
@@ -219,7 +220,7 @@ export async function getAccessibleAccountIds(
     const admin = supabaseAdmin();
     const accountsRes = await admin.from("bank_accounts").select("id").eq("family_id", familyId);
     if (accountsRes.error) {
-      return { accountIds: null, error: accountsRes.error.message };
+      return { accountIds: null, error: toPublicError(accountsRes.error) };
     }
     accountIds = (accountsRes.data ?? []).map((account) => account.id as string).filter(Boolean);
   }
@@ -315,7 +316,7 @@ export async function ensureLegacyAccountForBankAccount(bankAccountId: string) {
   const existing = await admin.from("accounts").select("id").eq("id", bankAccountId).maybeSingle();
   if (existing.error) {
     if (isMissingAccountsTable(existing.error.message)) return { ok: true as const };
-    return { ok: false as const, error: existing.error.message };
+    return { ok: false as const, error: toPublicError(existing.error) };
   }
   if (existing.data) return { ok: true as const };
 
@@ -333,7 +334,7 @@ export async function ensureLegacyAccountForBankAccount(bankAccountId: string) {
     if (insert.error) {
       if (isMissingAccountsTable(insert.error.message)) return { ok: true as const };
       if (insert.error.message.toLowerCase().includes("duplicate key")) return { ok: true as const };
-      return { ok: false as const, error: insert.error.message };
+      return { ok: false as const, error: toPublicError(insert.error) };
     }
   }
 

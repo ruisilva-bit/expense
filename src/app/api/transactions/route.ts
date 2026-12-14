@@ -38,6 +38,7 @@ import {
   type BalanceTimelineRow,
   type TransferLookupRow,
 } from "@/lib/transaction-balance";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 type TxnType = "income" | "expense" | "transfer";
 
@@ -232,7 +233,7 @@ async function ensureAssignedMember(familyId: string, memberId: string) {
     .eq("id", memberId)
     .eq("family_id", familyId)
     .maybeSingle();
-  if (memberRes.error) return { ok: false as const, error: memberRes.error.message };
+  if (memberRes.error) return { ok: false as const, error: toPublicError(memberRes.error) };
   if (!memberRes.data) return { ok: false as const, error: "Assigned member does not belong to this family." };
   if ((memberRes.data.kind ?? "human") === "system") {
     return { ok: false as const, error: "System API users cannot be assigned to expenses or income entries." };
@@ -251,7 +252,7 @@ async function applyBalanceDelta(accountId: string, delta: number) {
   const nextBalance = asNumber(account.data.balance) + delta;
   const update = await admin.from("bank_accounts").update({ balance: nextBalance }).eq("id", accountId);
   if (update.error) {
-    return { ok: false as const, error: update.error.message };
+    return { ok: false as const, error: toPublicError(update.error) };
   }
 
   return { ok: true as const };
@@ -271,7 +272,7 @@ async function applyLoanRemainingDelta(loanId: string, delta: number) {
   const admin = supabaseAdmin();
   const update = await admin.from("loans").update({ remaining_amount: nextRemaining }).eq("id", loanId);
   if (update.error) {
-    return { ok: false as const, error: update.error.message };
+    return { ok: false as const, error: toPublicError(update.error) };
   }
 
   return { ok: true as const };
@@ -280,14 +281,14 @@ async function applyLoanRemainingDelta(loanId: string, delta: number) {
 async function getGoal(goalId: string, familyId: string) {
   const admin = supabaseAdmin();
   const goal = await admin.from("goals").select("id,name,current_amount,bank_account_id,account_id").eq("id", goalId).maybeSingle();
-  if (goal.error) return { data: null, error: goal.error.message };
+  if (goal.error) return { data: null, error: toPublicError(goal.error) };
   const row = (goal.data as GoalRow | null) ?? null;
   if (!row) return { data: null, error: null };
   // goals has no family_id: resolve family via bank_account_id (or legacy account_id).
   const accountId = goalAccountId(row);
   if (!accountId) return { data: null, error: null };
   const account = await admin.from("bank_accounts").select("family_id").eq("id", accountId).maybeSingle();
-  if (account.error) return { data: null, error: account.error.message };
+  if (account.error) return { data: null, error: toPublicError(account.error) };
   const accountFamilyId = (account.data as { family_id: string | null } | null)?.family_id ?? null;
   if (!goalBelongsToFamily(row, accountFamilyId, familyId)) return { data: null, error: null };
   return { data: row, error: null };
@@ -305,7 +306,7 @@ async function updateGoalRecord(goalId: string, payload: Record<string, unknown>
     update = await admin.from("goals").update(fallbackPayload).eq("id", goalId).select("id,name,current_amount,bank_account_id,account_id").single();
   }
   if (update.error || !update.data) {
-    return { data: null, error: update.error?.message ?? "Failed to update goal." };
+    return { data: null, error: toPublicError(update.error, "Failed to update goal.") };
   }
   return { data: update.data as GoalRow, error: null };
 }
@@ -317,7 +318,7 @@ async function getTransfer(transferId: string) {
     .select("id,family_id,source_account_id,dest_account_id,amount,description,date")
     .eq("id", transferId)
     .maybeSingle();
-  if (transfer.error) return { data: null, error: transfer.error.message };
+  if (transfer.error) return { data: null, error: toPublicError(transfer.error) };
   return { data: (transfer.data as TransferRow | null) ?? null, error: null };
 }
 
@@ -339,7 +340,7 @@ async function findLegacyTransfer(input: {
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (transfer.error) return { data: null, error: transfer.error.message };
+  if (transfer.error) return { data: null, error: toPublicError(transfer.error) };
   return { data: (transfer.data as TransferRow | null) ?? null, error: null };
 }
 
@@ -350,7 +351,7 @@ async function getLinkedTransferTransactions(familyId: string, transferId: strin
     .select("id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at")
     .eq("family_id", familyId)
     .ilike("description", `%[transfer:${transferId}%`);
-  if (rows.error) return { data: null, error: rows.error.message };
+  if (rows.error) return { data: null, error: toPublicError(rows.error) };
   return { data: (rows.data as TransactionRow[] | null) ?? [], error: null };
 }
 
@@ -468,15 +469,15 @@ export async function GET(request: NextRequest) {
   ]);
 
   if (txRes.error) {
-    return NextResponse.json({ error: txRes.error.message }, { status: 400 });
+    return toErrorResponse(txRes.error, { status: 400 });
   }
 
   const { categoriesRes, includeColor } = categoriesBundle;
 
-  if (accountsRes.error) return NextResponse.json({ error: accountsRes.error.message }, { status: 400 });
-  if (categoriesRes.error) return NextResponse.json({ error: categoriesRes.error.message }, { status: 400 });
-  if (membersRes.error) return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
-  if (loansBundle.loansRes.error) return NextResponse.json({ error: loansBundle.loansRes.error.message }, { status: 400 });
+  if (accountsRes.error) return toErrorResponse(accountsRes.error, { status: 400 });
+  if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
+  if (membersRes.error) return toErrorResponse(membersRes.error, { status: 400 });
+  if (loansBundle.loansRes.error) return toErrorResponse(loansBundle.loansRes.error, { status: 400 });
 
   const familyMembers = (membersRes.data ?? []) as MemberRow[];
   const memberById = new Map(
@@ -545,7 +546,7 @@ export async function GET(request: NextRequest) {
       .select("id,source_account_id,dest_account_id")
       .in("id", transferIds);
     if (transferRes.error) {
-      return NextResponse.json({ error: transferRes.error.message }, { status: 400 });
+      return toErrorResponse(transferRes.error, { status: 400 });
     }
     transferById = buildTransferLookupMap((transferRes.data ?? []) as TransferLookupRow[]);
   }
@@ -806,7 +807,7 @@ export async function POST(request: Request) {
       .single();
 
     if (transferInsert.error || !transferInsert.data) {
-      return NextResponse.json({ error: transferInsert.error?.message ?? "Failed to create transfer." }, { status: 400 });
+      return toErrorResponse(transferInsert.error, { status: 400, publicMessage: "Failed to create transfer." });
     }
 
     const transferId = transferInsert.data.id as string;
@@ -857,10 +858,7 @@ export async function POST(request: Request) {
 
     if (insert.error || !insert.data || insert.data.length < 2) {
       await admin.from("transfers").delete().eq("id", transferId);
-      return NextResponse.json(
-        { error: insert.error?.message ?? "Failed to create transfer transactions." },
-        { status: 400 }
-      );
+      return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create transfer transactions." });
     }
 
     const sourceBalanceUpdate = await applyBalanceDelta(bankAccountId, -amount);
@@ -902,7 +900,7 @@ export async function POST(request: Request) {
     .single();
 
   if (insert.error || !insert.data) {
-    return NextResponse.json({ error: insert.error?.message ?? "Failed to create transaction." }, { status: 400 });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create transaction." });
   }
 
   const delta = accountImpact(type, amount);
@@ -952,7 +950,7 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (existingRes.error || !existingRes.data) {
-    return NextResponse.json({ error: existingRes.error?.message ?? "Transaction not found." }, { status: 404 });
+    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Transaction not found." });
   }
   const existing = existingRes.data as TransactionRow;
   const existingGoalMove = extractGoalMove(existing.description);
@@ -1049,7 +1047,7 @@ export async function PATCH(request: Request) {
       .single();
 
     if (update.error || !update.data) {
-      return NextResponse.json({ error: update.error?.message ?? "Failed to update goal movement." }, { status: 400 });
+      return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update goal movement." });
     }
 
     const oldImpact = goalMovementAccountImpact(existingGoalMove.moveType, asNumber(existing.amount));
@@ -1259,7 +1257,7 @@ export async function PATCH(request: Request) {
       })
       .eq("id", transferId);
     if (transferUpdate.error) {
-      return NextResponse.json({ error: transferUpdate.error.message }, { status: 400 });
+      return toErrorResponse(transferUpdate.error, { status: 400 });
     }
 
     const redundantIds = linkedTxRes.data
@@ -1268,7 +1266,7 @@ export async function PATCH(request: Request) {
     if (redundantIds.length) {
       const cleanup = await admin.from("transactions").delete().in("id", redundantIds);
       if (cleanup.error) {
-        return NextResponse.json({ error: cleanup.error.message }, { status: 400 });
+        return toErrorResponse(cleanup.error, { status: 400 });
       }
     }
 
@@ -1298,7 +1296,7 @@ export async function PATCH(request: Request) {
         .select("id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at")
         .single();
       if (sourceUpdate.error || !sourceUpdate.data) {
-        return NextResponse.json({ error: sourceUpdate.error?.message ?? "Failed to update source transfer transaction." }, { status: 400 });
+        return toErrorResponse(sourceUpdate.error, { status: 400, publicMessage: "Failed to update source transfer transaction." });
       }
       updatedSource = sourceUpdate.data as TransactionRow;
     } else {
@@ -1313,7 +1311,7 @@ export async function PATCH(request: Request) {
         .select("id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at")
         .single();
       if (sourceInsert.error || !sourceInsert.data) {
-        return NextResponse.json({ error: sourceInsert.error?.message ?? "Failed to create source transfer transaction." }, { status: 400 });
+        return toErrorResponse(sourceInsert.error, { status: 400, publicMessage: "Failed to create source transfer transaction." });
       }
       updatedSource = sourceInsert.data as TransactionRow;
     }
@@ -1332,7 +1330,7 @@ export async function PATCH(request: Request) {
         .select("id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at")
         .single();
       if (destinationUpdate.error || !destinationUpdate.data) {
-        return NextResponse.json({ error: destinationUpdate.error?.message ?? "Failed to update destination transfer transaction." }, { status: 400 });
+        return toErrorResponse(destinationUpdate.error, { status: 400, publicMessage: "Failed to update destination transfer transaction." });
       }
       updatedDestination = destinationUpdate.data as TransactionRow;
     } else {
@@ -1347,7 +1345,7 @@ export async function PATCH(request: Request) {
         .select("id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at")
         .single();
       if (destinationInsert.error || !destinationInsert.data) {
-        return NextResponse.json({ error: destinationInsert.error?.message ?? "Failed to create destination transfer transaction." }, { status: 400 });
+        return toErrorResponse(destinationInsert.error, { status: 400, publicMessage: "Failed to create destination transfer transaction." });
       }
       updatedDestination = destinationInsert.data as TransactionRow;
     }
@@ -1448,7 +1446,7 @@ export async function PATCH(request: Request) {
     .single();
 
   if (update.error || !update.data) {
-    return NextResponse.json({ error: update.error?.message ?? "Failed to update transaction." }, { status: 400 });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update transaction." });
   }
 
   const oldImpact = accountImpact(existingType, asNumber(existing.amount));
@@ -1506,7 +1504,7 @@ export async function DELETE(request: Request) {
     .maybeSingle();
 
   if (existingRes.error || !existingRes.data) {
-    return NextResponse.json({ error: existingRes.error?.message ?? "Transaction not found." }, { status: 404 });
+    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Transaction not found." });
   }
 
   const existingGoalMove = extractGoalMove(existingRes.data.description as string | null | undefined);
@@ -1546,7 +1544,7 @@ export async function DELETE(request: Request) {
 
     const del = await admin.from("transactions").delete().eq("id", transactionId);
     if (del.error) {
-      return NextResponse.json({ error: del.error.message }, { status: 400 });
+      return toErrorResponse(del.error, { status: 400 });
     }
 
     const balanceUpdate = await applyBalanceDelta(
@@ -1608,7 +1606,7 @@ export async function DELETE(request: Request) {
 
     const transferDelete = await admin.from("transfers").delete().eq("id", transfer.data.id);
     if (transferDelete.error) {
-      return NextResponse.json({ error: transferDelete.error.message }, { status: 400 });
+      return toErrorResponse(transferDelete.error, { status: 400 });
     }
 
     const linkedIds = Array.from(new Set(linkedTxRes.data.map((row) => row.id)));
@@ -1616,7 +1614,7 @@ export async function DELETE(request: Request) {
       ? await admin.from("transactions").delete().in("id", linkedIds)
       : await admin.from("transactions").delete().eq("id", transactionId);
     if (transferTxnDelete.error) {
-      return NextResponse.json({ error: transferTxnDelete.error.message }, { status: 400 });
+      return toErrorResponse(transferTxnDelete.error, { status: 400 });
     }
 
     return NextResponse.json({ success: true });
@@ -1624,7 +1622,7 @@ export async function DELETE(request: Request) {
 
   const del = await admin.from("transactions").delete().eq("id", transactionId);
   if (del.error) {
-    return NextResponse.json({ error: del.error.message }, { status: 400 });
+    return toErrorResponse(del.error, { status: 400 });
   }
 
   const impact = accountImpact(existingType, asNumber(existingRes.data.amount));

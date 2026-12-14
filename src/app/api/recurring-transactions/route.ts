@@ -18,6 +18,7 @@ import {
   withMemberIdsTag,
 } from "@/lib/member-tags";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 type RecurringRow = {
   id: string;
@@ -145,7 +146,7 @@ async function memberBelongsToFamily(memberId: string, familyId: string) {
     .eq("id", memberId)
     .eq("family_id", familyId)
     .maybeSingle();
-  if (member.error) return { ok: false as const, error: member.error.message };
+  if (member.error) return { ok: false as const, error: toPublicError(member.error) };
   if (!member.data) return { ok: false as const, error: "Member does not belong to this family." };
   return { ok: true as const };
 }
@@ -206,7 +207,7 @@ async function materializeRecurringBackfill(input: {
 
     const existingTxn = await existingQuery.maybeSingle();
     if (existingTxn.error) {
-      return { nextExecutionDate: occurrenceDate, insertedCount, error: existingTxn.error.message };
+      return { nextExecutionDate: occurrenceDate, insertedCount, error: toPublicError(existingTxn.error) };
     }
 
     if (!existingTxn.data) {
@@ -236,7 +237,7 @@ async function materializeRecurringBackfill(input: {
           occurrenceDate = nextDateFromFrequency(occurrenceDate, input.frequency);
           continue;
         }
-        return { nextExecutionDate: occurrenceDate, insertedCount, error: insert.error.message };
+        return { nextExecutionDate: occurrenceDate, insertedCount, error: toPublicError(insert.error) };
       }
 
       runningBalance += txnType === "income" ? input.amount : -input.amount;
@@ -281,7 +282,7 @@ async function materializeRecurringBackfill(input: {
       .update({ balance: runningBalance })
       .eq("id", input.bankAccountId);
     if (balanceUpdate.error) {
-      return { nextExecutionDate: occurrenceDate, insertedCount, error: balanceUpdate.error.message };
+      return { nextExecutionDate: occurrenceDate, insertedCount, error: toPublicError(balanceUpdate.error) };
     }
   }
 
@@ -312,7 +313,7 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
     .ilike("description", "%[recurring:%");
 
   if (taggedTxRes.error) {
-    return { removedCount: 0, fixedGroups: 0, errors: [taggedTxRes.error.message] };
+    return { removedCount: 0, fixedGroups: 0, errors: [toPublicError(taggedTxRes.error)] };
   }
 
   const categoriesRes = await admin
@@ -364,7 +365,7 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
       .in("id", chunk)
       .select("id,bank_account_id,amount,type,category_id,description,created_at");
     if (deletion.error) {
-      errors.push(deletion.error.message);
+      errors.push(toPublicError(deletion.error));
       continue;
     }
     deletedRows.push(...((deletion.data ?? []) as RecurringTaggedTxnRow[]));
@@ -403,19 +404,19 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
     }
     const nextBalance = asNumber(account.data.balance) + delta;
     const update = await admin.from("bank_accounts").update({ balance: nextBalance }).eq("id", accountId);
-    if (update.error) errors.push(update.error.message);
+    if (update.error) errors.push(toPublicError(update.error));
   }
 
   for (const [goalId, delta] of goalDeltas.entries()) {
     if (!delta) continue;
     const goal = await admin.from("goals").select("id,current_amount").eq("id", goalId).maybeSingle();
     if (goal.error || !goal.data) {
-      errors.push(goal.error?.message ?? `Could not load goal ${goalId} while fixing duplicates.`);
+      errors.push(toPublicError(goal.error, `Could not load goal ${goalId} while fixing duplicates.`));
       continue;
     }
     const nextAmount = Math.max(0, asNumber(goal.data.current_amount) + delta);
     const update = await admin.from("goals").update({ current_amount: nextAmount }).eq("id", goalId);
-    if (update.error) errors.push(update.error.message);
+    if (update.error) errors.push(toPublicError(update.error));
   }
 
   for (const [loanId, delta] of loanDeltas.entries()) {
@@ -426,13 +427,13 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
       .eq("id", loanId)
       .maybeSingle();
     if (loan.error || !loan.data) {
-      errors.push(loan.error?.message ?? `Could not load loan ${loanId} while fixing duplicates.`);
+      errors.push(toPublicError(loan.error, `Could not load loan ${loanId} while fixing duplicates.`));
       continue;
     }
     const currentRemaining = asNumber(loan.data.remaining_amount, asNumber(loan.data.total_amount));
     const nextRemaining = Math.max(0, currentRemaining + delta);
     const update = await admin.from("loans").update({ remaining_amount: nextRemaining }).eq("id", loanId);
-    if (update.error) errors.push(update.error.message);
+    if (update.error) errors.push(toPublicError(update.error));
   }
 
   return { removedCount: deletedRows.length, fixedGroups, errors };
@@ -480,7 +481,7 @@ async function reconcileRecurringRows(recurringRows: RecurringRow[], fallbackUse
         .single();
 
       if (update.error || !update.data) {
-        errors.push(`${row.id}: ${update.error?.message ?? "Failed to update next execution date."}`);
+        errors.push(`${row.id}: ${toPublicError(update.error, "Failed to update next execution date.")}`);
         continue;
       }
 
@@ -532,7 +533,7 @@ export async function GET(request: NextRequest) {
     .order("next_execution_date", { ascending: true });
 
   if (recurringRes.error) {
-    return NextResponse.json({ error: recurringRes.error.message }, { status: 400 });
+    return toErrorResponse(recurringRes.error, { status: 400 });
   }
 
   // GET is read-only: materialization and duplicate cleanup only happen via POST action "recalculate".
@@ -551,9 +552,9 @@ export async function GET(request: NextRequest) {
     admin.from("bank_accounts").select("id,name").eq("family_id", familyId).in("id", accessibleAccountIds),
   ]);
 
-  if (membersRes.error) return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
-  if (accountsRes.error) return NextResponse.json({ error: accountsRes.error.message }, { status: 400 });
-  if (categoriesRes.error) return NextResponse.json({ error: categoriesRes.error.message }, { status: 400 });
+  if (membersRes.error) return toErrorResponse(membersRes.error, { status: 400 });
+  if (accountsRes.error) return toErrorResponse(accountsRes.error, { status: 400 });
+  if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
 
   const familyMembers = (membersRes.data ?? []) as FamilyMemberRow[];
   const membersById = new Map(familyMembers.map((member) => [member.id, member.name]));
@@ -673,7 +674,7 @@ export async function POST(request: Request) {
       .order("next_execution_date", { ascending: true });
 
     if (recurringRes.error) {
-      return NextResponse.json({ error: recurringRes.error.message }, { status: 400 });
+      return toErrorResponse(recurringRes.error, { status: 400 });
     }
 
     const dedupe = await cleanupRecurringDuplicates(familyId, access.accountIds);
@@ -769,10 +770,7 @@ export async function POST(request: Request) {
     .single();
 
   if (insert.error || !insert.data) {
-    return NextResponse.json(
-      { error: insert.error?.message ?? "Failed to create recurring transaction." },
-      { status: 400 }
-    );
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create recurring transaction." });
   }
 
   let recurringRow = insert.data as RecurringRow;
@@ -801,10 +799,7 @@ export async function POST(request: Request) {
       .select("*")
       .single();
     if (nextExecutionUpdate.error || !nextExecutionUpdate.data) {
-      return NextResponse.json(
-        { error: nextExecutionUpdate.error?.message ?? "Failed to update recurring schedule." },
-        { status: 400 }
-      );
+      return toErrorResponse(nextExecutionUpdate.error, { status: 400, publicMessage: "Failed to update recurring schedule." });
     }
     recurringRow = nextExecutionUpdate.data as RecurringRow;
   }
@@ -837,7 +832,7 @@ export async function PATCH(request: Request) {
   const admin = supabaseAdmin();
   const existingRes = await admin.from("recurring_transactions").select("*").eq("id", recurringId).maybeSingle();
   if (existingRes.error || !existingRes.data) {
-    return NextResponse.json({ error: existingRes.error?.message ?? "Recurring transaction not found." }, { status: 404 });
+    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Recurring transaction not found." });
   }
 
   const existing = existingRes.data as RecurringRow;
@@ -927,10 +922,7 @@ export async function PATCH(request: Request) {
     .single();
 
   if (update.error || !update.data) {
-    return NextResponse.json(
-      { error: update.error?.message ?? "Failed to update recurring transaction." },
-      { status: 400 }
-    );
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update recurring transaction." });
   }
 
   return NextResponse.json({ recurring: normalizeRow(update.data as RecurringRow) });
@@ -951,7 +943,7 @@ export async function DELETE(request: Request) {
     .eq("id", recurringId)
     .maybeSingle();
   if (existingRes.error || !existingRes.data) {
-    return NextResponse.json({ error: existingRes.error?.message ?? "Recurring transaction not found." }, { status: 404 });
+    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Recurring transaction not found." });
   }
 
   const membership = await ensureFamilyMember(existingRes.data.family_id as string, user.id);
@@ -968,14 +960,14 @@ export async function DELETE(request: Request) {
     .eq("id", recurringId)
     .maybeSingle();
   if (accountLookup.error || !accountLookup.data) {
-    return NextResponse.json({ error: accountLookup.error?.message ?? "Recurring transaction not found." }, { status: 404 });
+    return toErrorResponse(accountLookup.error, { status: 404, publicMessage: "Recurring transaction not found." });
   }
   if (!access.accountIds.includes((accountLookup.data.bank_account_id as string) ?? "")) {
     return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
   }
 
   const del = await admin.from("recurring_transactions").delete().eq("id", recurringId);
-  if (del.error) return NextResponse.json({ error: del.error.message }, { status: 400 });
+  if (del.error) return toErrorResponse(del.error, { status: 400 });
 
   return NextResponse.json({ success: true });
 }

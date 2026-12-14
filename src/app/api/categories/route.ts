@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureFamilyMember, getCategory, getRequestUser } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse } from "@/lib/http/errors";
 
 type CategoryType = "income" | "expense" | "transfer";
 type CategoryRecord = {
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (rows.error) {
-    return NextResponse.json({ error: rows.error.message }, { status: 400 });
+    return toErrorResponse(rows.error, { status: 400 });
   }
 
   const categories = (rows.data ?? []).map((category) => ({
@@ -149,7 +150,7 @@ export async function POST(request: Request) {
   }
 
   if (insert.error || !insert.data) {
-    return NextResponse.json({ error: insert.error?.message ?? "Failed to create category." }, { status: 400 });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create category." });
   }
 
   const categoryData = insert.data;
@@ -251,7 +252,7 @@ export async function PATCH(request: Request) {
   }
 
   if (update.error || !update.data) {
-    return NextResponse.json({ error: update.error?.message ?? "Failed to update category." }, { status: 400 });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update category." });
   }
 
   const updatedCategory = update.data;
@@ -293,7 +294,7 @@ export async function DELETE(request: Request) {
   const admin = supabaseAdmin();
   const del = await admin.from("categories").delete().eq("id", categoryId);
   if (del.error) {
-    return NextResponse.json({ error: del.error.message }, { status: 400 });
+    return toErrorResponse(del.error, { status: 400 });
   }
 
   return NextResponse.json({ success: true });

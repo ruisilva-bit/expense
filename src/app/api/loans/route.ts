@@ -9,6 +9,7 @@ import {
   getRequestUser,
 } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
 type LoanRow = {
   id: string;
@@ -66,7 +67,7 @@ async function loadFamilyLoanBundle(familyId: string) {
   let loansRes = await admin.from("loans").select("*").eq("family_id", familyId).order("created_at", { ascending: false });
   if (loansRes.error) {
     loansRes = await admin.from("loans").select("*");
-    if (loansRes.error) return { loans: null, payments: null, error: loansRes.error.message };
+    if (loansRes.error) return { loans: null, payments: null, error: toPublicError(loansRes.error) };
   }
 
   const loans = ((loansRes.data ?? []) as LoanRow[]).filter((loan) => {
@@ -84,7 +85,7 @@ async function loadFamilyLoanBundle(familyId: string) {
     .select("id,loan_id,amount,paid_at")
     .in("loan_id", loanIds)
     .order("paid_at", { ascending: false });
-  if (paymentsRes.error) return { loans: null, payments: null, error: paymentsRes.error.message };
+  if (paymentsRes.error) return { loans: null, payments: null, error: toPublicError(paymentsRes.error) };
 
   const payments: LoanPayment[] = ((paymentsRes.data ?? []) as LoanPaymentRow[]).map((payment) => ({
     id: payment.id,
@@ -232,7 +233,7 @@ export async function POST(request: Request) {
       insertError = null;
       break;
     }
-    insertError = attempt.error?.message ?? "Failed to create loan.";
+    insertError = toPublicError(attempt.error, "Failed to create loan.");
   }
 
   if (!inserted) {
@@ -262,7 +263,7 @@ export async function PATCH(request: Request) {
   const admin = supabaseAdmin();
   const existing = await admin.from("loans").select("*").eq("id", loanId).maybeSingle();
   if (existing.error || !existing.data) {
-    return NextResponse.json({ error: existing.error?.message ?? "Loan not found." }, { status: 404 });
+    return toErrorResponse(existing.error, { status: 404, publicMessage: "Loan not found." });
   }
 
   const existingLoan = existing.data as LoanRow;
@@ -318,7 +319,7 @@ export async function PATCH(request: Request) {
 
   const update = await admin.from("loans").update(updatePayload).eq("id", loanId).select("*").single();
   if (update.error || !update.data) {
-    return NextResponse.json({ error: update.error?.message ?? "Failed to update loan." }, { status: 400 });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update loan." });
   }
 
   return NextResponse.json({ loan: normalizeLoan(update.data as LoanRow) });
@@ -335,7 +336,7 @@ export async function DELETE(request: Request) {
   const admin = supabaseAdmin();
   const existing = await admin.from("loans").select("id,family_id").eq("id", loanId).maybeSingle();
   if (existing.error || !existing.data) {
-    return NextResponse.json({ error: existing.error?.message ?? "Loan not found." }, { status: 404 });
+    return toErrorResponse(existing.error, { status: 404, publicMessage: "Loan not found." });
   }
 
   const existingLoan = existing.data as { id: string; family_id: string | null };
@@ -347,7 +348,7 @@ export async function DELETE(request: Request) {
 
   const loanDetails = await getLoanAccountRef(loanId);
   if (loanDetails.error || !loanDetails.data) {
-    return NextResponse.json({ error: loanDetails.error?.message ?? "Loan not found." }, { status: 404 });
+    return toErrorResponse(loanDetails.error, { status: 404, publicMessage: "Loan not found." });
   }
   const currentLoanAccountId =
     ((loanDetails.data as { account_id?: string | null; bank_account_id?: string | null }).account_id ??
@@ -362,7 +363,7 @@ export async function DELETE(request: Request) {
   }
 
   const del = await admin.from("loans").delete().eq("id", loanId);
-  if (del.error) return NextResponse.json({ error: del.error.message }, { status: 400 });
+  if (del.error) return toErrorResponse(del.error, { status: 400 });
 
   return NextResponse.json({ success: true });
 }
