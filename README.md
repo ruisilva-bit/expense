@@ -24,6 +24,27 @@ npm test
 npm run build
 ```
 
+### SQL (local, descartável)
+`supabase/tests/run.sh` aplica `supabase/sql/*` e testa os RPC financeiros (SQL 15–20) num
+PostgreSQL **local e descartável** — nunca em produção nem no Supabase. Ver
+[`supabase/tests/README.md`](supabase/tests/README.md).
+
+### Concorrência de saldos (T306, manual)
+Prova que 20 deltas de saldo em paralelo (`apply_account_balance_delta_v1`, SQL 16) não se perdem.
+**Só em staging e com uma conta bancária de teste dedicada** (o saldo muda durante a execução e é
+reposto no fim com um único delta). `CONFIRM_TARGET` tem de repetir o URL — trava contra correr em
+produção por engano:
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://<staging>.supabase.co \
+SUPABASE_SERVICE_ROLE_KEY=<chave service role de staging> \
+ACCOUNT_ID=<uuid da conta de teste> \
+CONFIRM_TARGET=https://<staging>.supabase.co \
+npx tsx scripts/check-balance-concurrency.ts
+```
+Termina com `0` (saldo exato e reposto) ou `1`. A versão local (sem Supabase) corre dentro de
+`supabase/tests/run.sh` (`balance-concurrency.sh`, que também mostra que o antigo
+*read-modify-write* perde atualizações).
+
 ## Setup
 1. Install deps
 ```bash

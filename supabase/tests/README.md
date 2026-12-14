@@ -45,8 +45,12 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
      com `search_path` fixo.
    - `30_family_members_kind_test.sql` — SQL 15 com dados: backfill de `kind` (só `app_metadata`),
      índice único só sem duplicados, `CHECK` fica `NOT VALID` com valores inválidos.
-5. Corre os rollbacks `20` → `15` duas vezes e verifica-os (`90_rollback_check.sql`).
-6. Volta a aplicar `15`–`20` depois dos rollbacks.
+5. T306: `balance-concurrency.sh` — 20 sessões `psql` em paralelo chamam
+   `apply_account_balance_delta_v1(+1)` no mesmo instante (depois 20 × ±1) e o saldo final tem de
+   ser exato; corre também o antigo *read-modify-write* como controlo (perde atualizações; só
+   informativo) e repõe o saldo. A versão para staging é `scripts/check-balance-concurrency.ts`.
+6. Corre os rollbacks `20` → `15` duas vezes e verifica-os (`90_rollback_check.sql`).
+7. Volta a aplicar `15`–`20` depois dos rollbacks.
 
 ## Problemas conhecidos nos SQL legados (01–14)
 

@@ -113,6 +113,11 @@ for t in "$TESTS"/[1-8][0-9]_*.sql; do
   run_test "$t"
 done
 
+step "T306: parallel balance deltas (balance-concurrency.sh)"
+if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/balance-concurrency.sh"; then
+  echo "   balance-concurrency.sh: FAILED"; FAILED=1
+fi
+
 step "rollbacks 20 → 15 (twice: idempotency)"
 for pass in 1 2; do
   for num in 20 19 18 17 16 15; do
