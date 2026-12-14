@@ -46,7 +46,6 @@ async function createSystemUser(input: { email: string; password: string; displa
     email_confirm: true,
     user_metadata: {
       display_name: input.displayName,
-      homefund_member_kind: "system",
     },
     app_metadata: {
       homefund_member_kind: "system",
@@ -61,6 +60,7 @@ async function updateSystemUser(userId: string, input: { email?: string; passwor
     password?: string;
     email_confirm?: boolean;
     user_metadata?: Record<string, string>;
+    app_metadata?: Record<string, unknown>;
   } = {};
 
   if (input.email) {
@@ -73,11 +73,20 @@ async function updateSystemUser(userId: string, input: { email?: string; passwor
   if (input.displayName) {
     payload.user_metadata = {
       display_name: input.displayName,
-      homefund_member_kind: "system",
     };
   }
 
   const admin = supabaseAdmin();
+  const existingUser = await admin.auth.admin.getUserById(userId);
+  if (existingUser.error || !existingUser.data.user) {
+    return { data: { user: null }, error: existingUser.error ?? new Error("User not found.") } as Awaited<
+      ReturnType<typeof admin.auth.admin.updateUserById>
+    >;
+  }
+  payload.app_metadata = {
+    ...(existingUser.data.user.app_metadata ?? {}),
+    homefund_member_kind: "system",
+  };
   return admin.auth.admin.updateUserById(userId, payload);
 }
 
