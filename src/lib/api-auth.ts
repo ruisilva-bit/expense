@@ -261,7 +261,12 @@ export async function ensureAccountAccess(familyId: string, userId: string, acco
   return { ok: true as const };
 }
 
-export async function ensureAccountOwner(familyId: string, userId: string, accountId: string) {
+export async function ensureAccountOwner(
+  familyId: string,
+  userId: string,
+  accountId: string,
+  deniedMessage = "Only account owners can change account visibility."
+) {
   const familyMembership = await getFamilyMembership(familyId, userId);
   if (familyMembership.error) {
     return { ok: false as const, status: 400, error: familyMembership.error };
@@ -275,7 +280,7 @@ export async function ensureAccountOwner(familyId: string, userId: string, accou
     if (familyMembership.data.role === "owner") {
       return { ok: true as const };
     }
-    return { ok: false as const, status: 403, error: "Only account owners can change account visibility." };
+    return { ok: false as const, status: 403, error: deniedMessage };
   }
 
   const memberships = await getAccountMembershipMap([accountId]);
@@ -294,7 +299,7 @@ export async function ensureAccountOwner(familyId: string, userId: string, accou
 
   const isOwner = rows.some((row) => row.user_id === userId && row.role === "owner");
   if (!isOwner) {
-    return { ok: false as const, status: 403, error: "Only account owners can change account visibility." };
+    return { ok: false as const, status: 403, error: deniedMessage };
   }
 
   return { ok: true as const };

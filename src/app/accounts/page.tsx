@@ -13,6 +13,7 @@ import {
   calculateTotalReceived,
   sumFinancialTransactions,
 } from "@/lib/financial-totals";
+import { canDeleteAccount, canEditAccountBalance, canRenameAccount } from "@/lib/authz-policy";
 import { formatEur } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
@@ -92,6 +93,16 @@ export default function AccountsPage() {
     [familyUsersData?.members]
   );
 
+  const editingCanAdjustBalance = editingAccount
+    ? canEditAccountBalance({
+        familyRole: realUsers.find((member) => member.user_id === user?.id)?.role === "owner" ? "owner" : "member",
+        accountOwnerIds: editingAccount.owner_user_ids ?? [],
+        accountVisibleIds: editingAccount.visible_user_ids ?? [],
+        userId: user?.id ?? "",
+        kind: null,
+      })
+    : false;
+
   const activeAccount = useMemo(
     () => (accounts.find((account) => account.id === activeAccountId) as Account | undefined) ?? null,
     [accounts, activeAccountId]
@@ -141,8 +152,8 @@ export default function AccountsPage() {
     }
   };
 
-  const editAccount = async (accountId: string, name: string, balance: number) => {
-    if (!name.trim() || !Number.isFinite(balance)) return;
+  const editAccount = async (accountId: string, name: string, balance: number | null) => {
+    if (!name.trim() || (balance !== null && !Number.isFinite(balance))) return;
     try {
       const {
         data: { session },
@@ -155,7 +166,7 @@ export default function AccountsPage() {
           "content-type": "application/json",
           ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ accountId, name: name.trim(), balance }),
+        body: JSON.stringify(balance === null ? { accountId, name: name.trim() } : { accountId, name: name.trim(), balance }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
@@ -330,6 +341,16 @@ export default function AccountsPage() {
                   .filter((userId): userId is string => Boolean(userId));
             const ownerUserIds = activeAccount.owner_user_ids?.length ? activeAccount.owner_user_ids : visibleUserIds.slice(0, 1);
             const canManageAccess = ownerUserIds.includes(user?.id ?? "");
+            const policyInput = {
+              familyRole: (realUsers.find((member) => member.user_id === user?.id)?.role ?? "member") as "owner" | "member",
+              accountOwnerIds: ownerUserIds,
+              accountVisibleIds: visibleUserIds,
+              userId: user?.id ?? "",
+              kind: null,
+            };
+            const canAdjustBalance = canEditAccountBalance(policyInput);
+            const canDelete = canDeleteAccount(policyInput);
+            const canRename = canRenameAccount(policyInput);
 
             return (
               <>
@@ -366,6 +387,7 @@ export default function AccountsPage() {
                     />
                     Main account
                   </label>
+                  {canAdjustBalance && (
                   <button
                     className="btn btn-ghost border border-slate-200"
                     type="button"
@@ -376,6 +398,8 @@ export default function AccountsPage() {
                   >
                     Adjust balance
                   </button>
+                  )}
+                  {canRename && (
                   <button
                     className="btn btn-ghost border border-slate-200"
                     type="button"
@@ -385,8 +409,10 @@ export default function AccountsPage() {
                       setEditingAccountBalance(String(Number(activeAccount.balance || 0)));
                     }}
                   >
-                    Edit name/balance
+                    {canAdjustBalance ? "Edit name/balance" : "Edit name"}
                   </button>
+                  )}
+                  {canDelete && (
                   <button
                     className="btn btn-ghost border border-red-200 text-red-600 hover:bg-red-50"
                     type="button"
@@ -396,6 +422,7 @@ export default function AccountsPage() {
                   >
                     Delete account
                   </button>
+                  )}
                 </section>
 
                 {realUsers.length > 1 && (
@@ -541,7 +568,11 @@ export default function AccountsPage() {
             event.preventDefault();
             if (!editingAccount) return;
             void (async () => {
-              await editAccount(editingAccount.id, editingAccountName, Number(editingAccountBalance));
+              await editAccount(
+                editingAccount.id,
+                editingAccountName,
+                editingCanAdjustBalance ? Number(editingAccountBalance) : null
+              );
               setEditingAccount(null);
             })();
           }}
@@ -556,6 +587,7 @@ export default function AccountsPage() {
               required
             />
           </label>
+          {editingCanAdjustBalance && (
           <label className="space-y-1">
             <span className="text-xs font-medium text-slate-600">Current balance</span>
             <input
@@ -567,6 +599,7 @@ export default function AccountsPage() {
               required
             />
           </label>
+          )}
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingAccount(null)}>
               Cancel

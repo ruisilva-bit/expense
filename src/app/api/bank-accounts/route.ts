@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  ensureAccountAccess,
   ensureAccountOwner,
   ensureFamilyMember,
   ensureLegacyAccountForBankAccount,
@@ -198,6 +199,24 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: membership.error }, { status: membership.status });
   }
 
+  if (balance !== undefined) {
+    const balanceCheck = await ensureAccountOwner(
+      account.data.family_id,
+      user.id,
+      accountId,
+      "Only account owners can change the account balance."
+    );
+    if (!balanceCheck.ok) {
+      return NextResponse.json({ error: balanceCheck.error }, { status: balanceCheck.status });
+    }
+  }
+  if (name) {
+    const accessCheck = await ensureAccountAccess(account.data.family_id, user.id, accountId);
+    if (!accessCheck.ok) {
+      return NextResponse.json({ error: accessCheck.error }, { status: accessCheck.status });
+    }
+  }
+
   const updatePayload: Record<string, unknown> = {};
   if (name) updatePayload.name = name;
   if (balance !== undefined) updatePayload.balance = Number(balance);
@@ -371,6 +390,16 @@ export async function DELETE(request: Request) {
   const membership = await ensureFamilyMember(account.data.family_id, user.id);
   if (!membership.ok) {
     return NextResponse.json({ error: membership.error }, { status: membership.status });
+  }
+
+  const ownerCheck = await ensureAccountOwner(
+    account.data.family_id,
+    user.id,
+    accountId,
+    "Only account owners can delete this account."
+  );
+  if (!ownerCheck.ok) {
+    return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
   }
 
   const admin = supabaseAdmin();
