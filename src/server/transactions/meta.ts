@@ -14,7 +14,11 @@
  * Pure (no "server-only") so it can be unit tested.
  */
 import { stripGoalTags, type GoalMoveType } from "../../lib/goal-moves";
+import { metaColumnsFromDescription, type TransactionMetaColumns } from "../../lib/tx-meta";
 import { formatLoanTag, formatTransferTag, type TransferSide } from "./payload";
+
+// T403: the parsing part lives in src/lib/tx-meta.ts (shared with the read paths); re-exported here.
+export { metaColumnsFromDescription, type TransactionMetaColumns };
 
 export type TransactionMeta = {
   loanId?: string | null;
@@ -22,24 +26,6 @@ export type TransactionMeta = {
   goal?: { goalId: string; moveType: GoalMoveType } | null;
   recurring?: { recurringId: string; occurrenceDate: string } | null;
 };
-
-export type TransactionMetaColumns = {
-  goal_id: string | null;
-  goal_move_type: GoalMoveType | null;
-  transfer_id: string | null;
-  transfer_side: TransferSide | null;
-  loan_id: string | null;
-  recurring_id: string | null;
-  recurring_occurrence_date: string | null;
-};
-
-// Same shapes as the SQL 21 backfill: strict UUID, so a value never fails the uuid cast.
-const UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-const GOAL_TAG = new RegExp(`\\[goal:(${UUID})\\]`);
-const GOAL_MOVE_TAG = /\[goal-move:(allocate|release|spend)\]/;
-const TRANSFER_TAG = new RegExp(`\\[transfer:(${UUID})(?::(source|dest))?\\]`);
-const LOAN_TAG = new RegExp(`\\[loan:(${UUID})\\]`);
-const RECURRING_TAG = new RegExp(`\\[recurring:(${UUID}):(\\d{4}-\\d{2}-\\d{2})\\]`);
 
 // Strip patterns of the code that wrote these tags until now (update-plan.ts, recurring route).
 const LOAN_TAG_STRIP = /\s*\[loan:[0-9a-fA-F-]{36}\]\s*/g;
@@ -50,32 +36,6 @@ const RECURRING_TAG_TRAILING = /\s*\[recurring:([0-9a-fA-F-]{36}):(\d{4}-\d{2}-\
 export const formatGoalTags = (goalId: string, moveType: GoalMoveType) => `[goal:${goalId}] [goal-move:${moveType}]`;
 export const formatRecurringTag = (recurringId: string, occurrenceDate: string) =>
   `[recurring:${recurringId}:${occurrenceDate}]`;
-
-/** A real calendar date (2026-02-30 is not), as the SQL 21 backfill requires. */
-const isCalendarDate = (value: string) => {
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-};
-
-/** Columns implied by the tags of a stored description (first match of each kind). */
-export function metaColumnsFromDescription(description: string | null | undefined): TransactionMetaColumns {
-  const text = description ?? "";
-  const goal = text.match(GOAL_TAG);
-  const move = text.match(GOAL_MOVE_TAG);
-  const transfer = text.match(TRANSFER_TAG);
-  const loan = text.match(LOAN_TAG);
-  const recurring = text.match(RECURRING_TAG);
-  const recurringOk = Boolean(recurring && isCalendarDate(recurring[2]));
-  return {
-    goal_id: goal?.[1] ?? null,
-    goal_move_type: (move?.[1] as GoalMoveType | undefined) ?? null,
-    transfer_id: transfer?.[1] ?? null,
-    transfer_side: (transfer?.[2] as TransferSide | undefined) ?? null,
-    loan_id: loan?.[1] ?? null,
-    recurring_id: recurringOk ? recurring![1] : null,
-    recurring_occurrence_date: recurringOk ? recurring![2] : null,
-  };
-}
 
 export function buildTransactionMeta(
   description: string | null | undefined,

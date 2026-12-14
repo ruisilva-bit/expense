@@ -1,6 +1,7 @@
 import "server-only";
 import { ensureFamilyMember, getAccessibleAccountIds, getAccount, todayIsoDate } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { TX_META_SELECT } from "@/lib/tx-meta";
 import type { UpdateTransactionInput } from "@/lib/validation/transactions";
 import type { RpcCaller } from "@/server/finance/rpc-errors";
 import { resolveTransfer } from "./delete";
@@ -35,7 +36,8 @@ export class UpdateTransactionError extends Error {
 
 const rpc: RpcCaller = (fn, args) => (supabaseAdmin() as unknown as { rpc: RpcCaller }).rpc(fn, args);
 
-const ROW_COLUMNS = "id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at";
+// T403: + the SQL 21 metadata columns (read before the tags).
+const ROW_COLUMNS = `id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at,${TX_META_SELECT}`;
 
 type AccountProblem = "not_found" | "wrong_family" | "forbidden";
 

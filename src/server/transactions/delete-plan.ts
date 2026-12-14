@@ -5,12 +5,12 @@
  * normal) so the route can do in TypeScript the checks that need account visibility before the
  * RPC: access to both transfer accounts and the transfer id resolution (tag or legacy lookup).
  */
-import { extractGoalMove } from "../../lib/goal-moves";
+import { effectiveTransactionMeta, type TransactionMetaSource } from "../../lib/tx-meta";
 import { mapDeleteTransactionRpcError, type RpcCaller } from "../finance/rpc-errors";
 
 const TRANSFER_TAG_REGEX = /\[transfer:([0-9a-fA-F-]{36})(?::(source|dest))?\]/;
 
-export type DeletableTransactionRow = {
+export type DeletableTransactionRow = TransactionMetaSource & {
   id: string;
   family_id: string;
   bank_account_id: string;
@@ -34,13 +34,17 @@ export const extractTransferTagId = (description: string | null | undefined) =>
   description?.match(TRANSFER_TAG_REGEX)?.[1] ?? null;
 
 /** Which branch DELETE takes for this row (same order as before T303 and as SQL 18). */
-export function planTransactionDelete(row: Pick<DeletableTransactionRow, "type" | "description">): DeletePlan {
-  const goalMove = extractGoalMove(row.description);
+export function planTransactionDelete(
+  row: Pick<DeletableTransactionRow, "type" | "description"> & TransactionMetaSource,
+): DeletePlan {
+  // T403: columns first, tags as fallback.
+  const meta = effectiveTransactionMeta(row);
+  const goalMove = meta.goalMove;
   if (goalMove) {
     if (goalMove.moveType === "spend") return { kind: "goal_spend", goalId: goalMove.goalId };
     return { kind: "goal_move", goalId: goalMove.goalId, moveType: goalMove.moveType };
   }
-  if (isTransferType(row.type)) return { kind: "transfer", taggedTransferId: extractTransferTagId(row.description) };
+  if (isTransferType(row.type)) return { kind: "transfer", taggedTransferId: meta.transferId };
   return { kind: "normal" };
 }
 

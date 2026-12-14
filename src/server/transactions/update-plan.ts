@@ -13,7 +13,8 @@
  * The *Deltas functions are the reference model of the balance / goal / loan arithmetic that
  * SQL 19 applies under lock (kept in sync with it; used by the tests and the characterization).
  */
-import { extractGoalMove, stripGoalTags, type GoalMoveType } from "../../lib/goal-moves";
+import { stripGoalTags, type GoalMoveType } from "../../lib/goal-moves";
+import { effectiveTransactionMeta, type TransactionMetaSource } from "../../lib/tx-meta";
 import { effectiveMemberIds, stripMemberTag, withMemberIdsTag } from "../../lib/member-tags";
 import { stripReservedTags } from "../../lib/reserved-tags";
 import type { UpdateTransactionInput } from "../../lib/validation/transactions";
@@ -29,7 +30,7 @@ import {
 } from "./payload";
 
 /** Same columns the PATCH has always read and returned. */
-export type ExistingTransactionRow = CreatedTransactionRow;
+export type ExistingTransactionRow = CreatedTransactionRow & TransactionMetaSource;
 
 /** Same response shapes as before: `{ transaction }` or `{ transaction, transactions, transfer_id }`. */
 export type UpdatedTransaction = CreatedTransaction;
@@ -91,10 +92,12 @@ export type UpdatePlan =
 
 /** Which branch PATCH takes (goal movement first, then transfer, then normal). */
 export function planTransactionUpdate(
-  existing: Pick<ExistingTransactionRow, "type" | "description">,
+  existing: Pick<ExistingTransactionRow, "type" | "description"> & TransactionMetaSource,
   input: Pick<UpdateTransactionInput, "type">,
 ): UpdatePlan {
-  const goalMove = extractGoalMove(existing.description);
+  // T403: metadata from the columns first, the tags only as fallback (same rule as SQL 21c).
+  const meta = effectiveTransactionMeta(existing);
+  const goalMove = meta.goalMove;
   if (goalMove) {
     if (goalMove.moveType === "spend") return { kind: "goal_spend" };
     return { kind: "goal_move", goalId: goalMove.goalId, moveType: goalMove.moveType };
@@ -103,7 +106,7 @@ export function planTransactionUpdate(
   const nextType = input.type ? normalizeTxnType(input.type) : existingType;
   if (existingType === "transfer" || nextType === "transfer") {
     if (existingType !== "transfer" || nextType !== "transfer") return { kind: "transfer_type_change" };
-    return { kind: "transfer", taggedTransfer: extractTransferTag(existing.description) };
+    return { kind: "transfer", taggedTransfer: meta.transferId ? { id: meta.transferId, side: meta.transferSide } : null };
   }
   return { kind: "normal" };
 }
@@ -328,7 +331,7 @@ export function buildNormalPatch(
   const type = (input.type ? normalizeTxnType(input.type) : normalizeTxnType(existing.type)) as "income" | "expense";
   const bankAccountId = (input.bank_account_id ?? existing.bank_account_id ?? "").trim();
   const members = nextMembersOf(existing, input);
-  const loanId = input.loan_id !== undefined ? input.loan_id?.trim() || null : extractLoanTagId(existing.description);
+  const loanId = input.loan_id !== undefined ? input.loan_id?.trim() || null : effectiveTransactionMeta(existing).loanId;
   return {
     ok: true,
     patch: {

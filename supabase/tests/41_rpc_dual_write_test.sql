@@ -99,7 +99,8 @@ select hf_test.expect_error('create: loan tag of another loan',
 
 -- ============================================================================ update_transaction_v1
 -- Normal: loan dropped → loan_id NULL with the tag; re-added → both back. recurring_* is kept
--- (never recalculated from the input), even though the visible description is rebuilt.
+-- (never recalculated from the input) and, since 21c (T403), its tag is written back at the end of
+-- the rebuilt description, so column and tag stay coherent.
 do $$
 declare
   v_tx uuid := (select id from public.transactions where description like 'T402 loan %');
@@ -116,7 +117,7 @@ begin
     'category_id', 'c0000000-0000-0000-0000-000000000001', 'loan_id', null, 'loan_tag', null,
     'tagged_description', 'T402 loan [members:a1000000-0000-0000-0000-000000000001]');
   perform public.update_transaction_v1('11111111-1111-1111-1111-111111111111', 'f1000000-0000-0000-0000-000000000001', v_tx, v_patch);
-  assert (select description from public.transactions where id = v_tx) = 'T402 loan [members:a1000000-0000-0000-0000-000000000001]';
+  assert (select description from public.transactions where id = v_tx) = 'T402 loan [members:a1000000-0000-0000-0000-000000000001] [recurring:c4020000-0000-0000-0000-000000000001:2026-03-01]';
   assert pg_temp.cols(v_tx) = '{"recurring_id": "c4020000-0000-0000-0000-000000000001", "recurring_occurrence_date": "2026-03-01"}'::jsonb,
     pg_temp.cols(v_tx)::text;
   assert hf_test.remaining('d0000000-0000-0000-0000-000000000001') = v_casa + 40;
@@ -126,7 +127,7 @@ begin
     'loan_id', 'd0000000-0000-0000-0000-000000000001', 'loan_tag', '[loan:d0000000-0000-0000-0000-000000000001]');
   perform public.update_transaction_v1('11111111-1111-1111-1111-111111111111', 'f1000000-0000-0000-0000-000000000001', v_tx, v_patch);
   assert (select description from public.transactions where id = v_tx)
-         = 'T402 loan [members:a1000000-0000-0000-0000-000000000001] [loan:d0000000-0000-0000-0000-000000000001]';
+         = 'T402 loan [members:a1000000-0000-0000-0000-000000000001] [loan:d0000000-0000-0000-0000-000000000001] [recurring:c4020000-0000-0000-0000-000000000001:2026-03-01]';
   assert pg_temp.cols(v_tx) = '{"loan_id": "d0000000-0000-0000-0000-000000000001", "recurring_id": "c4020000-0000-0000-0000-000000000001", "recurring_occurrence_date": "2026-03-01"}'::jsonb,
     pg_temp.cols(v_tx)::text;
   assert hf_test.remaining('d0000000-0000-0000-0000-000000000001') = v_casa;

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureFamilyMember, getAccessibleAccountIds, getAccountMembershipMap } from "@/lib/api-auth";
-import { extractGoalMove, stripGoalTags } from "@/lib/goal-moves";
+import { stripGoalTags } from "@/lib/goal-moves";
+import { effectiveTransactionMeta, metaPresentFilter, TX_META_SELECT, type TransactionMetaSource } from "@/lib/tx-meta";
 import { filterHumanMembers } from "@/lib/member-kind";
 import { matchesMemberFilter, stripMemberTag } from "@/lib/member-tags";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -19,25 +20,9 @@ import {
 } from "@/lib/transaction-balance";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 
-const LOAN_TAG_REGEX = /\[loan:([0-9a-fA-F-]{36})\]/;
 const LOAN_TAG_STRIP_REGEX = /\s*\[loan:[0-9a-fA-F-]{36}\]\s*/g;
-const TRANSFER_TAG_REGEX = /\[transfer:([0-9a-fA-F-]{36})(?::(source|dest))?\]/;
 const TRANSFER_TAG_STRIP_REGEX = /\s*\[transfer:[0-9a-fA-F-]{36}(?::(?:source|dest))?\]\s*/g;
 const RECURRING_TAG_STRIP_REGEX = /\s*\[recurring:[0-9a-fA-F-]{36}:\d{4}-\d{2}-\d{2}\]\s*/g;
-
-const extractLoanId = (description: string | null | undefined) => {
-  if (!description) return null;
-  const match = description.match(LOAN_TAG_REGEX);
-  return match?.[1] ?? null;
-};
-
-const extractTransferTag = (description: string | null | undefined) => {
-  if (!description) return null;
-  const match = description.match(TRANSFER_TAG_REGEX);
-  if (!match?.[1]) return null;
-  const side = match[2] === "source" || match[2] === "dest" ? match[2] : null;
-  return { id: match[1], side };
-};
 
 const stripLoanTag = (description: string | null | undefined) => {
   if (!description) return null;
@@ -76,7 +61,7 @@ type LoanRow = {
   account_id?: string | null;
   bank_account_id?: string | null;
 };
-type TxnRow = {
+type TxnRow = TransactionMetaSource & {
   id: string;
   amount: number | string | null;
   type: string | null;
@@ -190,7 +175,7 @@ async function computeBalanceAfterMap(input: {
   const admin = supabaseAdmin();
   let timelineQuery = admin
     .from("transactions")
-    .select("id,bank_account_id,amount,type,description,date,created_at")
+    .select(`id,bank_account_id,amount,type,description,date,created_at,${TX_META_SELECT}`)
     .eq("family_id", familyId)
     .in("bank_account_id", accountIds);
 
@@ -357,7 +342,7 @@ export async function GET(request: NextRequest) {
 
   let txnsQuery = admin
     .from("transactions")
-    .select("id,amount,type,date,description,assigned_to,category_id,bank_account_id,created_at")
+    .select(`id,amount,type,date,description,assigned_to,category_id,bank_account_id,created_at,${TX_META_SELECT}`)
     .eq("family_id", familyId)
     .in("bank_account_id", accessibleAccountIds)
     .order("date", { ascending: false })
@@ -456,7 +441,8 @@ export async function GET(request: NextRequest) {
     .eq("type", "expense")
     .gte("date", monthStart)
     .lte("date", monthEnd)
-    .ilike("description", "%[recurring:%");
+    // T403: recurring_id column (+ the legacy tag while the fallback flag is on).
+    .or(metaPresentFilter("recurring"));
 
   const recurringScheduleQuery = admin
     .from("recurring_transactions")
@@ -515,9 +501,10 @@ export async function GET(request: NextRequest) {
   }
 
   const txns = rawTxns.map((txn) => {
-    const loanId = extractLoanId(txn.description as string | null | undefined);
-    const transferTag = extractTransferTag(txn.description as string | null | undefined);
-    const goalMove = extractGoalMove(txn.description as string | null | undefined);
+    const meta = effectiveTransactionMeta(txn);
+    const loanId = meta.loanId;
+    const transferTag = meta.transferId ? { id: meta.transferId, side: meta.transferSide } : null;
+    const goalMove = meta.goalMove;
     const normalizedType = goalMove && goalMove.moveType !== "spend"
       ? "transfer"
       : normalizeTransactionType(txn.type as string | null | undefined);

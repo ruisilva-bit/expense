@@ -1,6 +1,7 @@
 import "server-only";
 import { asNumber, ensureFamilyMember, getAccessibleAccountIds } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { TX_META_SELECT } from "@/lib/tx-meta";
 import type { RpcCaller } from "@/server/finance/rpc-errors";
 import {
   callDeleteTransactionRpc,
@@ -61,7 +62,7 @@ export async function deleteTransaction(transactionId: string, ctx: { userId: st
 
   const existingRes = await admin
     .from("transactions")
-    .select("id,family_id,bank_account_id,amount,type,description,date")
+    .select(`id,family_id,bank_account_id,amount,type,description,date,${TX_META_SELECT}`)
     .eq("id", transactionId)
     .maybeSingle();
   if (existingRes.error || !existingRes.data) {

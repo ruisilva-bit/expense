@@ -81,7 +81,7 @@ for f in "$SQL"/[01][0-9]_*.sql; do
 done
 echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
 
-MIGRATIONS=(15 16 17 18 19 20 21 21b)
+MIGRATIONS=(15 16 17 18 19 20 21 21b 21c)
 # T402: md5 of pg_get_functiondef + ACL of the functions 21b redefines. Taken just before the first
 # 21b; rollback/21b must give exactly the same definitions back (it re-creates the 14/17–20 bodies).
 DUAL_WRITE_FNS="'apply_goal_movement_v1','create_transaction_v1','delete_transaction_v1','update_transaction_v1','delete_loan_payment_v1'"
@@ -90,10 +90,17 @@ fn_defs() {
                   from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($DUAL_WRITE_FNS)"
 }
 DEFS_BEFORE_21B=""
+# T403: same for update_transaction_v1 just before the first 21c (rollback/21c must restore the 21b body).
+upd_def() {
+  in_db -At -c "select md5(pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '')) from pg_proc p
+                 where p.pronamespace = 'public'::regnamespace and p.proname = 'update_transaction_v1'"
+}
+UPD_BEFORE_21C=""
 apply_migrations() {
   for num in "${MIGRATIONS[@]}"; do
     f="$(ls "$SQL"/${num}_*.sql)"
     if [[ $num == 21b && -z "$DEFS_BEFORE_21B" ]]; then DEFS_BEFORE_21B="$(fn_defs)"; fi
+    if [[ $num == 21c && -z "$UPD_BEFORE_21C" ]]; then UPD_BEFORE_21C="$(upd_def)"; fi
     if out="$(apply_tx "$f")"; then
       echo "   $(basename "$f"): ok"
     else
@@ -102,9 +109,9 @@ apply_migrations() {
   done
 }
 
-step "migrations 15–21b (pass 1)"
+step "migrations 15–21c (pass 1)"
 apply_migrations
-step "migrations 15–21b (pass 2: idempotency)"
+step "migrations 15–21c (pass 2: idempotency)"
 apply_migrations
 [[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
 if [[ "$(fn_defs)" == "$DEFS_BEFORE_21B" || $(wc -w <<<"$DEFS_BEFORE_21B") != 5 ]]; then
@@ -129,6 +136,21 @@ step "T306: parallel balance deltas (balance-concurrency.sh)"
 if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/balance-concurrency.sh"; then
   echo "   balance-concurrency.sh: FAILED"; FAILED=1
 fi
+
+step "rollback 21c (twice: idempotency) restores the update_transaction_v1 body of 21b"
+for pass in 1 2; do
+  f="$SQL/rollback/21c_rpc_read_columns.sql"
+  if out="$(apply_tx "$f")"; then
+    echo "   pass $pass $(basename "$f"): ok"
+  else
+    echo "   pass $pass $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
+  if [[ "$(upd_def)" == "$UPD_BEFORE_21C" ]]; then
+    echo "   pass $pass: update_transaction_v1 identical to the 21b one"
+  else
+    echo "   pass $pass: update_transaction_v1 differs from the 21b one: FAILED"; FAILED=1
+  fi
+done
 
 step "rollback 21b (twice: idempotency) restores the SQL 14/17–20 function definitions"
 for pass in 1 2; do
@@ -159,7 +181,7 @@ done
 step "test 90_rollback_check.sql"
 run_test "$TESTS/90_rollback_check.sql"
 
-step "re-apply 15–21b after the rollbacks"
+step "re-apply 15–21c after the rollbacks"
 apply_migrations
 
 echo

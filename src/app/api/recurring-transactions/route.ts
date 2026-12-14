@@ -19,6 +19,13 @@ import {
 import { tryApplyAccountBalanceDelta, tryApplyLoanRemainingDelta } from "@/server/finance/balance";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { buildTransactionMeta } from "@/server/transactions/meta";
+import {
+  effectiveTransactionMeta,
+  metaPresentFilter,
+  TX_META_SELECT,
+  txMetaFallbackEnabled,
+  type TransactionMetaSource,
+} from "@/lib/tx-meta";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
 import { deleteRecurringSchema, postRecurringSchema, updateRecurringSchema } from "@/lib/validation/recurring";
@@ -51,7 +58,6 @@ const isMissingColorColumnError = (message: string) => {
 
 const GOAL_TAG_REGEX = /\[goal:([0-9a-fA-F-]{36})\]/;
 const LOAN_TAG_REGEX = /\[loan:([0-9a-fA-F-]{36})\]/;
-const RECURRING_MARKER_REGEX = /\[recurring:([0-9a-fA-F-]{36}):(\d{4}-\d{2}-\d{2})\]/;
 
 const isDuplicateKeyError = (message: string | undefined) => {
   const lower = (message ?? "").toLowerCase();
@@ -202,7 +208,12 @@ async function materializeRecurringBackfill(input: {
       .eq("family_id", input.familyId)
       .eq("bank_account_id", input.bankAccountId)
       .eq("date", occurrenceDate)
-      .ilike("description", `%${marker}%`)
+      // T403: the occurrence is found by recurring_id + date; the legacy tag only as fallback.
+      .or(
+        txMetaFallbackEnabled()
+          ? `and(recurring_id.eq.${input.recurringId},recurring_occurrence_date.eq.${occurrenceDate}),description.ilike.%${marker}%`
+          : `and(recurring_id.eq.${input.recurringId},recurring_occurrence_date.eq.${occurrenceDate})`
+      )
       .limit(1);
 
     const existingTxn = await existingQuery.maybeSingle();
@@ -276,7 +287,7 @@ async function materializeRecurringBackfill(input: {
   return { nextExecutionDate: occurrenceDate, insertedCount, error: null };
 }
 
-type RecurringTaggedTxnRow = {
+type RecurringTaggedTxnRow = TransactionMetaSource & {
   id: string;
   bank_account_id: string;
   amount: number | string | null;
@@ -294,10 +305,11 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
   const admin = supabaseAdmin();
   const taggedTxRes = await admin
     .from("transactions")
-    .select("id,bank_account_id,amount,type,category_id,description,created_at")
+    .select(`id,bank_account_id,amount,type,category_id,description,created_at,${TX_META_SELECT}`)
     .eq("family_id", familyId)
     .in("bank_account_id", accountIds)
-    .ilike("description", "%[recurring:%");
+    // T403: recurring_id column (+ the legacy tag while the fallback flag is on).
+    .or(metaPresentFilter("recurring"));
 
   if (taggedTxRes.error) {
     return { removedCount: 0, fixedGroups: 0, errors: [toPublicError(taggedTxRes.error)] };
@@ -313,8 +325,9 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
 
   const grouped = new Map<string, RecurringTaggedTxnRow[]>();
   ((taggedTxRes.data ?? []) as RecurringTaggedTxnRow[]).forEach((row) => {
-    const marker = row.description?.match(RECURRING_MARKER_REGEX)?.[0];
-    if (!marker) return;
+    const meta = effectiveTransactionMeta(row);
+    if (!meta.recurringId || !meta.recurringOccurrenceDate) return;
+    const marker = `[recurring:${meta.recurringId}:${meta.recurringOccurrenceDate}]`;
     const key = `${row.bank_account_id}:${marker}`;
     const list = grouped.get(key) ?? [];
     list.push(row);
@@ -350,7 +363,7 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
       .from("transactions")
       .delete()
       .in("id", chunk)
-      .select("id,bank_account_id,amount,type,category_id,description,created_at");
+      .select(`id,bank_account_id,amount,type,category_id,description,created_at,${TX_META_SELECT}`);
     if (deletion.error) {
       errors.push(toPublicError(deletion.error));
       continue;
@@ -368,14 +381,13 @@ async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]
     if (type === "income") bankDeltas.set(row.bank_account_id, currentBankDelta - amount);
     if (type === "expense") bankDeltas.set(row.bank_account_id, currentBankDelta + amount);
 
-    const goalMatch = (row.description ?? "").match(GOAL_TAG_REGEX);
-    const goalId = goalMatch?.[1] ?? null;
+    const rowMeta = effectiveTransactionMeta(row);
+    const goalId = rowMeta.goalId;
     if (goalId && amount > 0) {
       goalDeltas.set(goalId, (goalDeltas.get(goalId) ?? 0) - amount);
     }
 
-    const loanMatch = (row.description ?? "").match(LOAN_TAG_REGEX);
-    const loanId = loanMatch?.[1] ?? null;
+    const loanId = rowMeta.loanId;
     const affectsLoan = row.category_id ? Boolean(categoryAffectsLoan.get(row.category_id)) : false;
     if (loanId && affectsLoan && type === "expense" && amount > 0) {
       loanDeltas.set(loanId, (loanDeltas.get(loanId) ?? 0) + amount);

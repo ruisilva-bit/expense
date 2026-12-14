@@ -11,11 +11,8 @@ import {
   matchesMemberFilter,
   stripMemberTag,
 } from "@/lib/member-tags";
-import {
-  extractGoalMove,
-  extractGoalTag,
-  stripGoalTags,
-} from "@/lib/goal-moves";
+import { stripGoalTags } from "@/lib/goal-moves";
+import { effectiveTransactionMeta, omitMetaColumns, TX_META_SELECT, type TransactionMetaSource } from "@/lib/tx-meta";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { createTransaction, CreateTransactionError } from "@/server/transactions/create";
 import { deleteTransaction, DeleteTransactionError } from "@/server/transactions/delete";
@@ -40,7 +37,7 @@ import {
 
 type TxnType = "income" | "expense" | "transfer";
 
-type TransactionRow = {
+type TransactionRow = TransactionMetaSource & {
   id: string;
   family_id: string;
   bank_account_id: string;
@@ -79,9 +76,7 @@ const isMissingLoanBankAccountColumnError = (message: string) => {
   return lower.includes("bank_account_id") && lower.includes("does not exist");
 };
 
-const LOAN_TAG_REGEX = /\[loan:([0-9a-fA-F-]{36})\]/;
 const LOAN_TAG_STRIP_REGEX = /\s*\[loan:[0-9a-fA-F-]{36}\]\s*/g;
-const TRANSFER_TAG_REGEX = /\[transfer:([0-9a-fA-F-]{36})(?::(source|dest))?\]/;
 const TRANSFER_TAG_STRIP_REGEX = /\s*\[transfer:[0-9a-fA-F-]{36}(?::(?:source|dest))?\]\s*/g;
 const RECURRING_TAG_STRIP_REGEX = /\s*\[recurring:[0-9a-fA-F-]{36}:\d{4}-\d{2}-\d{2}\]\s*/g;
 
@@ -96,20 +91,6 @@ const parseCsvList = (value: string | null) =>
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
-
-const extractLoanId = (description: string | null | undefined) => {
-  if (!description) return null;
-  const match = description.match(LOAN_TAG_REGEX);
-  return match?.[1] ?? null;
-};
-
-const extractTransferTag = (description: string | null | undefined) => {
-  if (!description) return null;
-  const match = description.match(TRANSFER_TAG_REGEX);
-  if (!match?.[1]) return null;
-  const side = match[2] === "source" || match[2] === "dest" ? match[2] : null;
-  return { id: match[1], side };
-};
 
 const stripLoanTag = (description: string | null | undefined) => {
   if (!description) return null;
@@ -145,7 +126,7 @@ async function computeBalanceAfterMap(input: {
   const admin = supabaseAdmin();
   let timelineQuery = admin
     .from("transactions")
-    .select("id,bank_account_id,amount,type,description,date,created_at")
+    .select(`id,bank_account_id,amount,type,description,date,created_at,${TX_META_SELECT}`)
     .eq("family_id", familyId)
     .in("bank_account_id", accountIds);
 
@@ -233,7 +214,7 @@ export async function GET(request: NextRequest) {
   const admin = supabaseAdmin();
   let query = admin
     .from("transactions")
-    .select("id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at")
+    .select(`id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at,${TX_META_SELECT}`)
     .eq("family_id", familyId)
     .in("bank_account_id", accessibleAccountIds)
     .order("date", { ascending: false })
@@ -375,12 +356,16 @@ export async function GET(request: NextRequest) {
     transferById = buildTransferLookupMap((transferRes.data ?? []) as TransferLookupRow[]);
   }
 
-  const transactions = rawTransactions.map((txn) => {
-    const goalMove = extractGoalMove(txn.description);
+  const transactions = rawTransactions.map((rawTxn) => {
+    // T403: the metadata columns are read first (tags only as fallback); they are not part of the
+    // response (it keeps the same shape as before), so they are taken out of the spread.
+    const txn = omitMetaColumns(rawTxn);
+    const meta = effectiveTransactionMeta(rawTxn);
+    const goalMove = meta.goalMove;
     const normalizedType = goalMove && goalMove.moveType !== "spend" ? "transfer" : normalizeType(txn.type);
     const category = txn.category_id ? categoryById.get(txn.category_id) : null;
-    const linkedLoanId = extractLoanId(txn.description);
-    const transferTag = extractTransferTag(txn.description);
+    const linkedLoanId = meta.loanId;
+    const transferTag = meta.transferId ? { id: meta.transferId, side: meta.transferSide } : null;
     let transferSide = transferSideFromType(txn.type) ?? transferTag?.side ?? null;
     if (!transferSide && transferTag?.id) {
       const transfer = transferById.get(transferTag.id);
@@ -419,7 +404,7 @@ export async function GET(request: NextRequest) {
       amount: asNumber(txn.amount),
       transfer_side: goalMove && goalMove.moveType !== "spend" ? null : transferSide,
       goal_move_type: goalMove?.moveType ?? null,
-      goal_id: extractGoalTag(txn.description),
+      goal_id: meta.goalId,
       category: goalCategoryName || category
         ? {
             id: category?.id ?? null,

@@ -198,3 +198,18 @@ Resposta: `200 { transaction }`.
   nele (em vez de falhar a meio com 404); igual à T303.
 - Quando há vários erros ao mesmo tempo, a ordem pode diferir (a visibilidade das contas é
   verificada em TS antes do RPC). As mensagens e os estados HTTP de cada erro mantêm-se.
+
+## T403 — leituras pelas colunas e ligação recorrente (SQL 21c)
+
+- A classificação do ramo (meta / transferência / normal), o empréstimo antigo e as linhas ligadas de uma
+  transferência leem primeiro as colunas SQL 21 (`goal_id`, `goal_move_type`, `transfer_id`, `transfer_side`,
+  `loan_id`) e só depois as tags (`coalesce(coluna, tag)`; TS: `effectiveTransactionMeta`, SQL: `21c`).
+- **Ocorrência recorrente editada** (`recurring_id`/`recurring_occurrence_date` na coluna ou `[recurring:id:data]`
+  na descrição): a ligação mantém-se. Antes, o TS tirava a tag e o SQL deixava as colunas, e a coluna e a tag
+  divergiam. Agora o SQL repõe `[recurring:id:data]` no fim da descrição (ramos normal e movimento de meta).
+  Linhas só com tag mantêm a tag (colunas ficam NULL até ao backfill).
+- **Colunas de meta no ramo normal**: o ramo normal sempre largou as tags `[goal:]`/`[goal-move:]`; agora
+  `goal_id`/`goal_move_type` passam a NULL no mesmo UPDATE, para coluna e tag ficarem coerentes e o
+  comportamento visível não mudar (uma recorrência com meta editada deixa de mostrar a meta).
+- Impacto visível: `recurringMonthPaid` (dashboard) conta as ocorrências editadas (antes saíam da soma ao perder a
+  tag); `cleanupRecurringDuplicates` passa a agrupar também ocorrências editadas.

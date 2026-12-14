@@ -5,7 +5,7 @@
 > schema `auth`. Recusa correr sem `PGURL`, com um URL do Supabase, com um servidor que não esteja em
 > socket Unix/loopback, ou com um utilizador que não seja superuser.
 
-Valida a sério os ficheiros `supabase/sql/15`–`21b` (T207, T301–T305, T401, T402): aplica-os, chama as funções
+Valida a sério os ficheiros `supabase/sql/15`–`21c` (T207, T301–T305, T401–T403): aplica-os, chama as funções
 diretamente e confirma saldos, `remaining_amount`, metas e linhas com `ASSERT`.
 
 ## Como correr
@@ -29,7 +29,7 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    do Supabase em `public` — tudo concedido a `anon`/`authenticated`/`service_role`, para que os
    `REVOKE` dos ficheiros sejam realmente testados).
 2. Aplica os SQL legados `01`–`14` instrução a instrução e **reporta** os erros sem parar (ver abaixo).
-3. Aplica `15`–`21` e `21b`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
+3. Aplica `15`–`21`, `21b` e `21c`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
    Antes do primeiro `21b` guarda o `md5` de `pg_get_functiondef` + ACL das 5 funções que o `21b` redefine.
 4. Corre os testes `NN_*.sql` (10–89) por ordem:
    - `10_finance_rpc_test.sql` — `apply_account_balance_delta_v1`, `apply_loan_remaining_delta_v1`,
@@ -56,6 +56,10 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
      meta; `apply_goal_movement_v1` allocate/spend com e sem empréstimo; `record_loan_payment_v1` sem `loan_id`);
      `delete_transaction_v1`/`delete_loan_payment_v1` leem primeiro as colunas e só depois as tags; no fim,
      coluna ⇔ tag em todas as linhas escritas.
+   - `42_rpc_read_columns_test.sql` — SQL 21c (T403): `update_transaction_v1` lê as colunas primeiro (linhas só com
+     coluna, só com tag, com ambas): meta, transferência (linhas ligadas por `transfer_id`/`transfer_side` sem tags),
+     empréstimo; editar uma ocorrência recorrente mantém `recurring_id`/data **e** repõe a tag `[recurring:]`
+     (normal e movimento de meta); no ramo normal `goal_id`/`goal_move_type` seguem a tag de meta removida.
 5. T306: `balance-concurrency.sh` — 20 sessões `psql` em paralelo chamam
    `apply_account_balance_delta_v1(+1)` no mesmo instante (depois 20 × ±1) e o saldo final tem de
    ser exato; corre também o antigo *read-modify-write* como controlo (perde atualizações; só
