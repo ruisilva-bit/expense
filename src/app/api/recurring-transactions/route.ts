@@ -535,9 +535,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: recurringRes.error.message }, { status: 400 });
   }
 
-  const dedupe = await cleanupRecurringDuplicates(familyId, accessibleAccountIds);
-  const reconciliation = await reconcileRecurringRows((recurringRes.data ?? []) as RecurringRow[], user.id);
-
+  // GET is read-only: materialization and duplicate cleanup only happen via POST action "recalculate".
   let categoriesRes = (await admin
     .from("categories")
     .select("id,name,color")
@@ -585,7 +583,7 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const recurring = (reconciliation.rows as RecurringRow[]).map((row) => {
+  const recurring = ((recurringRes.data ?? []) as RecurringRow[]).map((row) => {
     const normalized = normalizeRow(row);
     const memberIds = effectiveMemberIds(normalized.assigned_to, normalized.description);
     const memberNames = memberIds
@@ -615,11 +613,11 @@ export async function GET(request: NextRequest) {
       color: includeColor ? category.color ?? null : null,
     })),
     reconciliation: {
-      inserted_occurrences: reconciliation.insertedCount,
-      updated_schedules: reconciliation.updatedSchedules,
-      removed_duplicates: dedupe.removedCount,
-      fixed_duplicate_groups: dedupe.fixedGroups,
-      errors: [...dedupe.errors, ...reconciliation.errors],
+      inserted_occurrences: 0,
+      updated_schedules: 0,
+      removed_duplicates: 0,
+      fixed_duplicate_groups: 0,
+      errors: [] as string[],
     },
   });
 }
