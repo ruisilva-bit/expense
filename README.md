@@ -6,7 +6,7 @@ Multi-user expense tracking with families, bank accounts, and shared members. Us
 - Next.js App Router, TypeScript, RSC-first
 - Tailwind CSS v4
 - Supabase Auth, Postgres, RLS
-- Supabase Edge Functions (`create-transaction`, `recurring-runner`)
+- Supabase Edge Functions (`recurring-runner`)
 - Recharts for charts
 
 ## Arranque
@@ -43,7 +43,6 @@ npm ci
 ```
 4. Edge functions
 ```bash
-supabase functions deploy create-transaction
 supabase functions deploy recurring-runner
 ```
 Schedule `recurring-runner` via Supabase cron to run daily.
