@@ -29,7 +29,8 @@ npm run build
 ```bash
 npm ci
 ```
-2. Environment: ver `.env.example` (copiar para `.env.local`).
+2. Environment: ver `.env.example` (copiar para `.env.local`). Para aceder ao dev server a partir de outras origens (IP de LAN, túnel), definir `NEXT_ALLOWED_DEV_ORIGINS` (hostnames separados por vírgulas).
+   Os headers de segurança (CSP em modo report-only, HSTS só em produção) estão em `next.config.ts`.
 3. Database migrations (run in order)
 ```
 01_schema.sql
