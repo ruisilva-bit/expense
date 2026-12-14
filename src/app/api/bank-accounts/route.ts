@@ -11,6 +11,8 @@ import {
 } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { createAccountSchema, deleteAccountSchema, updateAccountSchema } from "@/lib/validation/accounts";
 
 type FamilyUserRow = { id: string; user_id: string | null; role: "owner" | "member" | null; name: string | null };
 type AccountPayload = { id: string; name: string; balance: number; visible_user_ids: string[]; owner_user_ids: string[] };
@@ -104,19 +106,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    familyId?: string;
-    name?: string;
-    balance?: number;
-  };
-
-  const familyId = (payload.familyId ?? "").trim();
-  const name = (payload.name ?? "").trim();
-  const balance = Number(payload.balance ?? 0);
-
-  if (!familyId || !name) {
-    return NextResponse.json({ error: "familyId and name are required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, createAccountSchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId, name, balance } = parsed.data;
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) {
@@ -167,28 +159,12 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    accountId?: string;
-    name?: string;
-    balance?: number;
-    visible_user_ids?: string[];
-    owner_user_ids?: string[];
-  };
-
-  const accountId = (payload.accountId ?? "").trim();
-  const name = payload.name?.trim();
-  const balance = payload.balance;
-  const visibleUserIdsRaw = payload.visible_user_ids;
-  const ownerUserIdsRaw = payload.owner_user_ids;
-  const hasVisibilityUpdate = Array.isArray(visibleUserIdsRaw);
-  const hasOwnerUpdate = Array.isArray(ownerUserIdsRaw);
+  const parsed = await parseJsonBody(request, updateAccountSchema);
+  if (!parsed.ok) return parsed.response;
+  const { accountId, name, balance, visible_user_ids: visibleUserIdsRaw, owner_user_ids: ownerUserIdsRaw } = parsed.data;
+  const hasVisibilityUpdate = visibleUserIdsRaw !== undefined;
+  const hasOwnerUpdate = ownerUserIdsRaw !== undefined;
   const hasAccessUpdate = hasVisibilityUpdate || hasOwnerUpdate;
-  if (!accountId) {
-    return NextResponse.json({ error: "accountId is required." }, { status: 400 });
-  }
-  if (!name && balance === undefined && !hasAccessUpdate) {
-    return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
-  }
 
   const account = await getAccount(accountId);
   if (account.error || !account.data) {
@@ -378,11 +354,9 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as { accountId?: string };
-  const accountId = (payload.accountId ?? "").trim();
-  if (!accountId) {
-    return NextResponse.json({ error: "accountId is required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, deleteAccountSchema);
+  if (!parsed.ok) return parsed.response;
+  const { accountId } = parsed.data;
 
   const account = await getAccount(accountId);
   if (account.error || !account.data) {

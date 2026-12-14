@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureFamilyMember, getCategory, getRequestUser } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { createCategorySchema, deleteCategorySchema, updateCategorySchema } from "@/lib/validation/categories";
 
 type CategoryType = "income" | "expense" | "transfer";
 type CategoryRecord = {
@@ -91,23 +93,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    familyId?: string;
-    name?: string;
-    type?: CategoryType;
-    affects_loan?: boolean;
-    color?: string | null;
-  };
-
-  const familyId = (payload.familyId ?? "").trim();
-  const name = (payload.name ?? "").trim();
-  const type = normalizeType(payload.type);
-  const affectsLoan = Boolean(payload.affects_loan);
-  const color = normalizeColor(payload.color);
-
-  if (!familyId || !name) {
-    return NextResponse.json({ error: "familyId and name are required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, createCategorySchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId, name, type, affects_loan: affectsLoan } = parsed.data;
+  const color = parsed.data.color ?? null;
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) {
@@ -176,22 +165,10 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    categoryId?: string;
-    name?: string;
-    type?: CategoryType;
-    affects_loan?: boolean;
-    color?: string | null;
-  };
-
-  const categoryId = (payload.categoryId ?? "").trim();
-  const name = payload.name?.trim();
-  if (!categoryId) {
-    return NextResponse.json({ error: "categoryId is required." }, { status: 400 });
-  }
-  if (!name && payload.type === undefined && payload.affects_loan === undefined && payload.color === undefined) {
-    return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, updateCategorySchema);
+  if (!parsed.ok) return parsed.response;
+  const payload = parsed.data;
+  const { categoryId, name } = payload;
 
   const category = await getCategory(categoryId);
   if (category.error || !category.data) {
@@ -204,10 +181,10 @@ export async function PATCH(request: Request) {
   }
 
   const updatePayload: Record<string, unknown> = {};
-  if (name) updatePayload.name = name;
-  if (payload.type !== undefined) updatePayload.type = normalizeType(payload.type);
-  if (payload.affects_loan !== undefined) updatePayload.affects_loan = Boolean(payload.affects_loan);
-  if (payload.color !== undefined) updatePayload.color = normalizeColor(payload.color);
+  if (name !== undefined) updatePayload.name = name;
+  if (payload.type !== undefined) updatePayload.type = payload.type;
+  if (payload.affects_loan !== undefined) updatePayload.affects_loan = payload.affects_loan;
+  if (payload.color !== undefined) updatePayload.color = payload.color;
 
   const admin = supabaseAdmin();
   let update = (await admin
@@ -275,11 +252,9 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as { categoryId?: string };
-  const categoryId = (payload.categoryId ?? "").trim();
-  if (!categoryId) {
-    return NextResponse.json({ error: "categoryId is required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, deleteCategorySchema);
+  if (!parsed.ok) return parsed.response;
+  const { categoryId } = parsed.data;
 
   const category = await getCategory(categoryId);
   if (category.error || !category.data) {
