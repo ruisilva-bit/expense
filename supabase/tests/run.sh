@@ -81,7 +81,7 @@ for f in "$SQL"/[01][0-9]_*.sql; do
 done
 echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
 
-MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22)
+MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23)
 # T402: md5 of pg_get_functiondef + ACL of the functions 21b redefines. Taken just before the first
 # 21b; rollback/21b must give exactly the same definitions back (it re-creates the 14/17–20 bodies).
 DUAL_WRITE_FNS="'apply_goal_movement_v1','create_transaction_v1','delete_transaction_v1','update_transaction_v1','delete_loan_payment_v1'"
@@ -109,9 +109,9 @@ apply_migrations() {
   done
 }
 
-step "migrations 15–22 (pass 1)"
+step "migrations 15–23 (pass 1)"
 apply_migrations
-step "migrations 15–22 (pass 2: idempotency)"
+step "migrations 15–23 (pass 2: idempotency)"
 apply_migrations
 [[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
 if [[ "$(fn_defs)" == "$DEFS_BEFORE_21B" || $(wc -w <<<"$DEFS_BEFORE_21B") != 5 ]]; then
@@ -141,6 +141,29 @@ step "T404: concurrent materialize_recurring_v1 + TS-path inserts (materialize-c
 if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/materialize-concurrency.sh"; then
   echo "   materialize-concurrency.sh: FAILED"; FAILED=1
 fi
+
+step "rollback 23 (twice: idempotency) puts the FKs back on accounts and restores NOT NULL"
+for pass in 1 2; do
+  f="$SQL/rollback/23_legacy_retirement_step1.sql"
+  if out="$(apply_tx "$f")"; then
+    echo "   pass $pass $(basename "$f"): ok"
+  else
+    echo "   pass $pass $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
+  if [[ "$(in_db -At -c "select (select count(*) from pg_constraint c where c.contype = 'f' and c.confrelid = 'public.accounts'::regclass
+                                  and c.conrelid in ('public.account_members'::regclass, 'public.transactions'::regclass,
+                                                     'public.goals'::regclass, 'public.loans'::regclass)) = 4
+                            and not exists (select 1 from pg_constraint where conname in ('account_members_bank_account_fk',
+                                            'transactions_account_id_bank_fk', 'goals_account_id_bank_fk', 'loans_account_id_bank_fk'))
+                            and (select count(*) from information_schema.columns where table_schema = 'public' and is_nullable = 'NO'
+                                  and ((table_name = 'transactions' and column_name in ('account_id', 'user_id', 'category'))
+                                    or (table_name = 'goals' and column_name = 'user_id')
+                                    or (table_name = 'loans' and column_name = 'account_id'))) = 5")" == t ]]; then
+    echo "   pass $pass: 4 FKs reference accounts, 5 legacy columns NOT NULL"
+  else
+    echo "   pass $pass: rollback 23 did not restore the FKs / NOT NULL: FAILED"; FAILED=1
+  fi
+done
 
 step "rollback 22 (twice: idempotency) drops materialize_recurring_v1 + unique index, keeps anchor_day"
 for pass in 1 2; do
@@ -205,7 +228,7 @@ done
 step "test 90_rollback_check.sql"
 run_test "$TESTS/90_rollback_check.sql"
 
-step "re-apply 15–22 after the rollbacks"
+step "re-apply 15–23 after the rollbacks"
 apply_migrations
 
 echo
