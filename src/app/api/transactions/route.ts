@@ -26,6 +26,7 @@ import {
   withGoalMoveTags,
 } from "@/lib/goal-moves";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { goalAccountId, goalBelongsToFamily } from "@/lib/goal-scope";
 import {
   BALANCE_TIMELINE_REUSE_LIMIT,
   buildBalanceAfterMapFromRows,
@@ -275,11 +276,20 @@ async function applyLoanRemainingDelta(loanId: string, delta: number) {
   return { ok: true as const };
 }
 
-async function getGoal(goalId: string) {
+async function getGoal(goalId: string, familyId: string) {
   const admin = supabaseAdmin();
   const goal = await admin.from("goals").select("id,name,current_amount,bank_account_id,account_id").eq("id", goalId).maybeSingle();
   if (goal.error) return { data: null, error: goal.error.message };
-  return { data: (goal.data as GoalRow | null) ?? null, error: null };
+  const row = (goal.data as GoalRow | null) ?? null;
+  if (!row) return { data: null, error: null };
+  // goals has no family_id: resolve family via bank_account_id (or legacy account_id).
+  const accountId = goalAccountId(row);
+  if (!accountId) return { data: null, error: null };
+  const account = await admin.from("bank_accounts").select("family_id").eq("id", accountId).maybeSingle();
+  if (account.error) return { data: null, error: account.error.message };
+  const accountFamilyId = (account.data as { family_id: string | null } | null)?.family_id ?? null;
+  if (!goalBelongsToFamily(row, accountFamilyId, familyId)) return { data: null, error: null };
+  return { data: row, error: null };
 }
 
 async function updateGoalRecord(goalId: string, payload: Record<string, unknown>) {
@@ -968,7 +978,7 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const goalRes = await getGoal(existingGoalMove.goalId);
+    const goalRes = await getGoal(existingGoalMove.goalId, existing.family_id as string);
     if (goalRes.error || !goalRes.data) {
       return NextResponse.json({ error: goalRes.error ?? "Goal not found." }, { status: 404 });
     }
@@ -1521,7 +1531,7 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const goalRes = await getGoal(existingGoalMove.goalId);
+    const goalRes = await getGoal(existingGoalMove.goalId, existingRes.data.family_id as string);
     if (goalRes.error || !goalRes.data) {
       return NextResponse.json({ error: goalRes.error ?? "Goal not found." }, { status: 404 });
     }
