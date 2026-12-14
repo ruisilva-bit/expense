@@ -1,0 +1,37 @@
+-- 22b: how to schedule public.materialize_recurring_v1 with pg_cron (T405). HUMAN ACTION.
+--
+-- This file contains NO executable statement on purpose (everything below is commented out):
+-- the harness does not apply it and nobody should run it blindly. Nothing is scheduled by the repo.
+--
+-- Pre-conditions:
+--   * SQL 22 applied (public.materialize_recurring_v1(date, uuid) exists).
+--   * pg_cron available on the project (Supabase: Database > Extensions > pg_cron). Check with:
+--       select * from pg_extension where extname = 'pg_cron';
+--       select * from cron.job;
+--     If pg_cron is NOT available, keep the Edge function supabase/functions/recurring-runner
+--     (now a thin wrapper around the same RPC, still protected by x-cron-secret / T110) and
+--     schedule it with Supabase cron / an external scheduler instead.
+--
+-- Schedule (daily at 00:05 UTC; the function computes "today" in Europe/Lisbon when p_today is null):
+--
+-- select cron.schedule(
+--   'materialize-recurring',
+--   '5 0 * * *',
+--   $$select public.materialize_recurring_v1((now() at time zone 'Europe/Lisbon')::date)$$
+-- );
+--
+-- The job runs as the role that scheduled it (postgres on Supabase), which can execute the function
+-- (execute is granted to service_role only; postgres owns it).
+--
+-- Verify / observe:
+--   select jobid, jobname, schedule, active from cron.job where jobname = 'materialize-recurring';
+--   select status, return_message, start_time from cron.job_run_details
+--    where jobid = (select jobid from cron.job where jobname = 'materialize-recurring')
+--    order by start_time desc limit 10;
+--
+-- After the first successful run: delete supabase/functions/recurring-runner/ in a follow-up and
+-- disable/delete the deployed function in the Supabase dashboard (otherwise it just runs a no-op
+-- idempotent call, harmless but redundant).
+--
+-- Rollback (stop the schedule):
+--   select cron.unschedule('materialize-recurring');

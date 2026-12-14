@@ -67,7 +67,7 @@ npm ci
 ```bash
 supabase functions deploy recurring-runner
 ```
-Schedule `recurring-runner` via Supabase cron to run daily.
+Schedule `recurring-runner` via Supabase cron to run daily. Since T405 it is a thin wrapper around the SQL RPC `materialize_recurring_v1`; the preferred scheduling is `pg_cron` (human action, instructions in `supabase/sql/22b_schedule_materialize_recurring.sql`), after which this function can be removed.
 
 **Autenticação do runner (T110).** O `recurring-runner` responde `401` a qualquer pedido sem o header `x-cron-secret` correto; se `CRON_SECRET` não estiver definido, recusa tudo (falha fechada).
 - Ação humana: definir o segredo no Supabase (não em `.env`): `supabase secrets set CRON_SECRET=<valor longo aleatório>`.
@@ -95,5 +95,5 @@ Schedule `recurring-runner` via Supabase cron to run daily.
 - Families, members, bank accounts, categories, transactions created via UI; goals/loans tables exist (UI minimal) and can be extended.
 
 ## Background jobs
-- `recurring-runner` materializes due recurring transactions and advances next date.
+- `recurring-runner` calls the SQL RPC `materialize_recurring_v1` (the single executor of due recurring transactions); the browser and `GET` no longer write recurrences, only the manual "Recalculate now" (POST `recalculate`) does.
 

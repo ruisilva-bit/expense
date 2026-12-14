@@ -15,21 +15,12 @@ import {
   stripMemberTag,
   withMemberIdsTag,
 } from "@/lib/member-tags";
-import { tryApplyAccountBalanceDelta, tryApplyLoanRemainingDelta } from "@/server/finance/balance";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { buildTransactionMeta } from "@/server/transactions/meta";
-import {
-  effectiveTransactionMeta,
-  metaPresentFilter,
-  TX_META_SELECT,
-  txMetaFallbackEnabled,
-  type TransactionMetaSource,
-} from "@/lib/tx-meta";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
 import { deleteRecurringSchema, postRecurringSchema, updateRecurringSchema } from "@/lib/validation/recurring";
-import { recurringOccurrenceId } from "@/server/recurring/occurrence-id";
-import { anchorDayOf, effectiveAnchorDay, nextOccurrenceDate, normalizeFrequency } from "@/lib/recurrence";
+import { materializeRecurringForFamily } from "@/server/recurring/materialize";
+import { anchorDayOf, normalizeFrequency } from "@/lib/recurrence";
 
 type RecurringRow = {
   id: string;
@@ -50,7 +41,6 @@ type FamilyMemberRow = { id: string; name: string | null; user_id?: string | nul
 type CategoryRow = { id: string; name: string | null; color?: string | null };
 type QueryError = { message: string } | null;
 type CategoryQueryResult = { data: CategoryRow[] | null; error: QueryError };
-type RecurringCategory = { id: string; name: string | null; type: string | null; affects_loan: boolean | null };
 
 const isMissingColorColumnError = (message: string) => {
   const lower = message.toLowerCase();
@@ -59,13 +49,6 @@ const isMissingColorColumnError = (message: string) => {
   return mentionsColorColumn && missingSignal;
 };
 
-const GOAL_TAG_REGEX = /\[goal:([0-9a-fA-F-]{36})\]/;
-const LOAN_TAG_REGEX = /\[loan:([0-9a-fA-F-]{36})\]/;
-
-const isDuplicateKeyError = (message: string | undefined) => {
-  const lower = (message ?? "").toLowerCase();
-  return lower.includes("duplicate key") || lower.includes("unique constraint");
-};
 
 const normalizeRow = (row: RecurringRow) => ({
   id: row.id,
@@ -91,334 +74,6 @@ async function memberBelongsToFamily(memberId: string, familyId: string) {
   if (member.error) return { ok: false as const, error: toPublicError(member.error) };
   if (!member.data) return { ok: false as const, error: "Member does not belong to this family." };
   return { ok: true as const };
-}
-
-async function materializeRecurringBackfill(input: {
-  recurringId: string;
-  familyId: string;
-  bankAccountId: string;
-  assignedTo: string | null;
-  amount: number;
-  categoryId: string | null;
-  frequency: string;
-  nextExecutionDate: string;
-  anchorDay: number;
-  description: string | null;
-  createdBy: string;
-}) {
-  const admin = supabaseAdmin();
-  const today = todayIsoDate();
-  const account = await getAccount(input.bankAccountId);
-  if (account.error || !account.data) {
-    return { nextExecutionDate: input.nextExecutionDate, insertedCount: 0, error: account.error ?? "Bank account not found." };
-  }
-
-  let categoryInfo: RecurringCategory | null = null;
-  if (input.categoryId) {
-    const category = await getCategory(input.categoryId);
-    if (category.error || !category.data) {
-      return { nextExecutionDate: input.nextExecutionDate, insertedCount: 0, error: category.error ?? "Category not found." };
-    }
-    categoryInfo = category.data as RecurringCategory;
-  }
-
-  const txnType = categoryInfo?.type === "income" ? "income" : "expense";
-  const categoryLabel = categoryInfo?.name ?? "Recurring";
-  const affectsLoan = Boolean(categoryInfo?.affects_loan);
-
-  let occurrenceDate = input.nextExecutionDate;
-  let insertedCount = 0;
-  let balanceDelta = 0;
-  let iterations = 0;
-
-  while (occurrenceDate <= today) {
-    iterations += 1;
-    if (iterations > 5000) {
-      return { nextExecutionDate: occurrenceDate, insertedCount, error: "Recurring backfill exceeded safety limit." };
-    }
-
-    const marker = `[recurring:${input.recurringId}:${occurrenceDate}]`;
-    // T402: [recurring:] tag + recurring_id/recurring_occurrence_date (and goal_id/loan_id/... when the
-    // rule's description carries those tags), written together.
-    const meta = buildTransactionMeta(input.description, {
-      recurring: { recurringId: input.recurringId, occurrenceDate },
-    });
-    const existingQuery = admin
-      .from("transactions")
-      .select("id")
-      .eq("family_id", input.familyId)
-      .eq("bank_account_id", input.bankAccountId)
-      .eq("date", occurrenceDate)
-      // T403: the occurrence is found by recurring_id + date; the legacy tag only as fallback.
-      .or(
-        txMetaFallbackEnabled()
-          ? `and(recurring_id.eq.${input.recurringId},recurring_occurrence_date.eq.${occurrenceDate}),description.ilike.%${marker}%`
-          : `and(recurring_id.eq.${input.recurringId},recurring_occurrence_date.eq.${occurrenceDate})`
-      )
-      .limit(1);
-
-    const existingTxn = await existingQuery.maybeSingle();
-    if (existingTxn.error) {
-      return { nextExecutionDate: occurrenceDate, insertedCount, error: toPublicError(existingTxn.error) };
-    }
-
-    if (!existingTxn.data) {
-      // Same id as recurring_occurrence_id_v1 in SQL 22.
-      const deterministicId = recurringOccurrenceId(input.recurringId, occurrenceDate, input.bankAccountId);
-      const insert = await admin.from("transactions").insert({
-        id: deterministicId,
-        family_id: input.familyId,
-        bank_account_id: input.bankAccountId,
-        account_id: input.bankAccountId,
-        assigned_to: input.assignedTo,
-        amount: input.amount,
-        type: txnType,
-        category_id: input.categoryId,
-        category: categoryLabel,
-        description: meta.description,
-        ...meta.columns,
-        date: occurrenceDate,
-        created_by: input.createdBy,
-        user_id: input.createdBy,
-      });
-
-      if (insert.error) {
-        if (isDuplicateKeyError(insert.error.message)) {
-          occurrenceDate = nextOccurrenceDate(occurrenceDate, input.frequency, input.anchorDay);
-          continue;
-        }
-        return { nextExecutionDate: occurrenceDate, insertedCount, error: toPublicError(insert.error) };
-      }
-
-      balanceDelta += txnType === "income" ? input.amount : -input.amount;
-      insertedCount += 1;
-
-      const goalMatch = (input.description ?? "").match(GOAL_TAG_REGEX);
-      const goalId = goalMatch?.[1] ?? null;
-      if (goalId && input.amount > 0) {
-        const goalRes = await admin.from("goals").select("id,current_amount").eq("id", goalId).maybeSingle();
-        if (!goalRes.error && goalRes.data) {
-          const goalAmount = asNumber(goalRes.data.current_amount) + input.amount;
-          await admin.from("goals").update({ current_amount: goalAmount }).eq("id", goalId);
-        }
-      }
-
-      if (txnType === "expense" && affectsLoan && input.amount > 0) {
-        const loanMatch = (input.description ?? "").match(LOAN_TAG_REGEX);
-        const loanId = loanMatch?.[1] ?? null;
-        if (loanId) {
-          await tryApplyLoanRemainingDelta(loanId, -input.amount);
-        }
-      }
-    }
-
-    occurrenceDate = nextOccurrenceDate(occurrenceDate, input.frequency, input.anchorDay);
-  }
-
-  if (insertedCount > 0) {
-    const balanceUpdate = await tryApplyAccountBalanceDelta(input.bankAccountId, balanceDelta);
-    if (!balanceUpdate.ok) {
-      return { nextExecutionDate: occurrenceDate, insertedCount, error: balanceUpdate.error };
-    }
-  }
-
-  return { nextExecutionDate: occurrenceDate, insertedCount, error: null };
-}
-
-type RecurringTaggedTxnRow = TransactionMetaSource & {
-  id: string;
-  bank_account_id: string;
-  amount: number | string | null;
-  type: string | null;
-  category_id: string | null;
-  description: string | null;
-  created_at: string | null;
-};
-
-async function cleanupRecurringDuplicates(familyId: string, accountIds: string[]) {
-  if (!accountIds.length) {
-    return { removedCount: 0, fixedGroups: 0, errors: [] as string[] };
-  }
-
-  const admin = supabaseAdmin();
-  const taggedTxRes = await admin
-    .from("transactions")
-    .select(`id,bank_account_id,amount,type,category_id,description,created_at,${TX_META_SELECT}`)
-    .eq("family_id", familyId)
-    .in("bank_account_id", accountIds)
-    // T403: recurring_id column (+ the legacy tag while the fallback flag is on).
-    .or(metaPresentFilter("recurring"));
-
-  if (taggedTxRes.error) {
-    return { removedCount: 0, fixedGroups: 0, errors: [toPublicError(taggedTxRes.error)] };
-  }
-
-  const categoriesRes = await admin
-    .from("categories")
-    .select("id,affects_loan")
-    .eq("family_id", familyId);
-  const categoryAffectsLoan = new Map<string, boolean>(
-    (categoriesRes.data ?? []).map((row) => [row.id as string, Boolean(row.affects_loan)])
-  );
-
-  const grouped = new Map<string, RecurringTaggedTxnRow[]>();
-  ((taggedTxRes.data ?? []) as RecurringTaggedTxnRow[]).forEach((row) => {
-    const meta = effectiveTransactionMeta(row);
-    if (!meta.recurringId || !meta.recurringOccurrenceDate) return;
-    const marker = `[recurring:${meta.recurringId}:${meta.recurringOccurrenceDate}]`;
-    const key = `${row.bank_account_id}:${marker}`;
-    const list = grouped.get(key) ?? [];
-    list.push(row);
-    grouped.set(key, list);
-  });
-
-  const idsToDelete: string[] = [];
-  let fixedGroups = 0;
-
-  grouped.forEach((rows) => {
-    if (rows.length <= 1) return;
-    fixedGroups += 1;
-    rows.sort((a, b) => {
-      const byDate = (a.created_at ?? "").localeCompare(b.created_at ?? "");
-      if (byDate !== 0) return byDate;
-      return a.id.localeCompare(b.id);
-    });
-
-    rows.slice(1).forEach((row) => {
-      idsToDelete.push(row.id);
-    });
-  });
-
-  if (!idsToDelete.length) {
-    return { removedCount: 0, fixedGroups: 0, errors: [] as string[] };
-  }
-
-  const errors: string[] = [];
-  const deletedRows: RecurringTaggedTxnRow[] = [];
-  for (let index = 0; index < idsToDelete.length; index += 200) {
-    const chunk = idsToDelete.slice(index, index + 200);
-    const deletion = await admin
-      .from("transactions")
-      .delete()
-      .in("id", chunk)
-      .select(`id,bank_account_id,amount,type,category_id,description,created_at,${TX_META_SELECT}`);
-    if (deletion.error) {
-      errors.push(toPublicError(deletion.error));
-      continue;
-    }
-    deletedRows.push(...((deletion.data ?? []) as RecurringTaggedTxnRow[]));
-  }
-
-  const bankDeltas = new Map<string, number>();
-  const goalDeltas = new Map<string, number>();
-  const loanDeltas = new Map<string, number>();
-  deletedRows.forEach((row) => {
-    const amount = asNumber(row.amount);
-    const type = (row.type ?? "").toLowerCase();
-    const currentBankDelta = bankDeltas.get(row.bank_account_id) ?? 0;
-    if (type === "income") bankDeltas.set(row.bank_account_id, currentBankDelta - amount);
-    if (type === "expense") bankDeltas.set(row.bank_account_id, currentBankDelta + amount);
-
-    const rowMeta = effectiveTransactionMeta(row);
-    const goalId = rowMeta.goalId;
-    if (goalId && amount > 0) {
-      goalDeltas.set(goalId, (goalDeltas.get(goalId) ?? 0) - amount);
-    }
-
-    const loanId = rowMeta.loanId;
-    const affectsLoan = row.category_id ? Boolean(categoryAffectsLoan.get(row.category_id)) : false;
-    if (loanId && affectsLoan && type === "expense" && amount > 0) {
-      loanDeltas.set(loanId, (loanDeltas.get(loanId) ?? 0) + amount);
-    }
-  });
-
-  for (const [accountId, delta] of bankDeltas.entries()) {
-    if (!delta) continue;
-    const update = await tryApplyAccountBalanceDelta(accountId, delta);
-    if (!update.ok) errors.push(update.error);
-  }
-
-  for (const [goalId, delta] of goalDeltas.entries()) {
-    if (!delta) continue;
-    const goal = await admin.from("goals").select("id,current_amount").eq("id", goalId).maybeSingle();
-    if (goal.error || !goal.data) {
-      errors.push(toPublicError(goal.error, `Could not load goal ${goalId} while fixing duplicates.`));
-      continue;
-    }
-    const nextAmount = Math.max(0, asNumber(goal.data.current_amount) + delta);
-    const update = await admin.from("goals").update({ current_amount: nextAmount }).eq("id", goalId);
-    if (update.error) errors.push(toPublicError(update.error));
-  }
-
-  for (const [loanId, delta] of loanDeltas.entries()) {
-    if (!delta) continue;
-    const update = await tryApplyLoanRemainingDelta(loanId, delta);
-    if (!update.ok) errors.push(update.error);
-  }
-
-  return { removedCount: deletedRows.length, fixedGroups, errors };
-}
-
-async function reconcileRecurringRows(recurringRows: RecurringRow[], fallbackUserId: string) {
-  const admin = supabaseAdmin();
-  const today = todayIsoDate();
-  const rowsById = new Map<string, RecurringRow>(recurringRows.map((row) => [row.id, row]));
-
-  let insertedCount = 0;
-  let updatedSchedules = 0;
-  const errors: string[] = [];
-
-  for (const row of recurringRows) {
-    const normalized = normalizeRow(row);
-    if (normalized.next_execution_date > today) continue;
-    const anchorDay = effectiveAnchorDay({ anchor_day: row.anchor_day, next_execution_date: normalized.next_execution_date });
-
-    const backfill = await materializeRecurringBackfill({
-      recurringId: normalized.id,
-      familyId: normalized.family_id,
-      bankAccountId: normalized.bank_account_id,
-      assignedTo: normalized.assigned_to,
-      amount: normalized.amount,
-      categoryId: normalized.category_id,
-      frequency: normalized.frequency,
-      nextExecutionDate: normalized.next_execution_date,
-      anchorDay,
-      description: normalized.description,
-      createdBy: row.created_by || fallbackUserId,
-    });
-
-    if (backfill.error) {
-      errors.push(`${row.id}: ${backfill.error}`);
-      continue;
-    }
-
-    insertedCount += backfill.insertedCount;
-
-    if (backfill.nextExecutionDate !== normalized.next_execution_date) {
-      const update = await admin
-        .from("recurring_transactions")
-        // T404: the anchor is persisted with the first move (rows created before SQL 22 have NULL).
-        .update({ next_execution_date: backfill.nextExecutionDate, anchor_day: anchorDay })
-        .eq("id", row.id)
-        .select("*")
-        .single();
-
-      if (update.error || !update.data) {
-        errors.push(`${row.id}: ${toPublicError(update.error, "Failed to update next execution date.")}`);
-        continue;
-      }
-
-      rowsById.set(row.id, update.data as RecurringRow);
-      updatedSchedules += 1;
-    }
-  }
-
-  return {
-    rows: recurringRows.map((row) => rowsById.get(row.id) ?? row),
-    insertedCount,
-    updatedSchedules,
-    errors,
-  };
 }
 
 export async function GET(request: NextRequest) {
@@ -536,13 +191,6 @@ export async function GET(request: NextRequest) {
       name: category.name ?? "Category",
       color: includeColor ? category.color ?? null : null,
     })),
-    reconciliation: {
-      inserted_occurrences: 0,
-      updated_schedules: 0,
-      removed_duplicates: 0,
-      fixed_duplicate_groups: 0,
-      errors: [] as string[],
-    },
   });
 }
 
@@ -564,38 +212,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
     }
     if (!access.accountIds.length) {
-      return NextResponse.json({
-        success: true,
-        processed_recurring: 0,
-        inserted_occurrences: 0,
-        updated_schedules: 0,
-        errors: [],
-      });
+      return NextResponse.json({ success: true, inserted_occurrences: 0, errors: [] as string[] });
     }
 
-    const admin = supabaseAdmin();
-    const recurringRes = await admin
-      .from("recurring_transactions")
-      .select("*")
-      .eq("family_id", familyId)
-      .in("bank_account_id", access.accountIds)
-      .order("next_execution_date", { ascending: true });
-
-    if (recurringRes.error) {
-      return toErrorResponse(recurringRes.error, { status: 400 });
-    }
-
-    const dedupe = await cleanupRecurringDuplicates(familyId, access.accountIds);
-    const reconciliation = await reconcileRecurringRows((recurringRes.data ?? []) as RecurringRow[], user.id);
+    const result = await materializeRecurringForFamily(familyId);
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
 
     return NextResponse.json({
       success: true,
-      processed_recurring: (recurringRes.data ?? []).length,
-      inserted_occurrences: reconciliation.insertedCount,
-      updated_schedules: reconciliation.updatedSchedules,
-      removed_duplicates: dedupe.removedCount,
-      fixed_duplicate_groups: dedupe.fixedGroups,
-      errors: [...dedupe.errors, ...reconciliation.errors],
+      inserted_occurrences: result.inserted,
+      errors: [] as string[],
     });
   }
 
@@ -674,40 +300,15 @@ export async function POST(request: Request) {
     return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create recurring transaction." });
   }
 
-  let recurringRow = insert.data as RecurringRow;
-  const backfill = await materializeRecurringBackfill({
-    recurringId: recurringRow.id,
-    familyId,
-    bankAccountId,
-    assignedTo: effectiveAssignedTo,
-    amount,
-    categoryId: categoryId || null,
-    frequency,
-    nextExecutionDate,
-    anchorDay: anchorDayOf(nextExecutionDate),
-    description: descriptionWithMembers,
-    createdBy: user.id,
-  });
+  // T405: due occurrences (start date today or in the past) come from the SQL executor.
+  const backfill = await materializeRecurringForFamily(familyId);
+  if (!backfill.ok) return NextResponse.json({ error: backfill.error }, { status: 400 });
 
-  if (backfill.error) {
-    return NextResponse.json({ error: backfill.error }, { status: 400 });
-  }
-
-  if (backfill.nextExecutionDate !== recurringRow.next_execution_date) {
-    const nextExecutionUpdate = await admin
-      .from("recurring_transactions")
-      .update({ next_execution_date: backfill.nextExecutionDate })
-      .eq("id", recurringRow.id)
-      .select("*")
-      .single();
-    if (nextExecutionUpdate.error || !nextExecutionUpdate.data) {
-      return toErrorResponse(nextExecutionUpdate.error, { status: 400, publicMessage: "Failed to update recurring schedule." });
-    }
-    recurringRow = nextExecutionUpdate.data as RecurringRow;
-  }
+  const refreshed = await admin.from("recurring_transactions").select("*").eq("id", (insert.data as RecurringRow).id).single();
+  const recurringRow = (refreshed.data ?? insert.data) as RecurringRow;
 
   return NextResponse.json(
-    { recurring: normalizeRow(recurringRow), backfilled_occurrences: backfill.insertedCount },
+    { recurring: normalizeRow(recurringRow), backfilled_occurrences: backfill.inserted },
     { status: 201 }
   );
 }

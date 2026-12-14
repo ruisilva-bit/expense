@@ -32,22 +32,11 @@ type RecurringPayload = {
   members: Member[];
   accounts: Account[];
   categories: Category[];
-  reconciliation?: {
-    inserted_occurrences: number;
-    updated_schedules: number;
-    removed_duplicates: number;
-    fixed_duplicate_groups: number;
-    errors: string[];
-  };
 };
 
 type RecalculateResponse = {
   success: boolean;
-  processed_recurring: number;
   inserted_occurrences: number;
-  updated_schedules: number;
-  removed_duplicates: number;
-  fixed_duplicate_groups: number;
   errors: string[];
 };
 
@@ -310,7 +299,7 @@ export default function RecurringPage() {
       });
 
       const issues = result.errors?.length ?? 0;
-      const summary = `Recalculated ${result.inserted_occurrences} missing expense${result.inserted_occurrences === 1 ? "" : "s"}, updated ${result.updated_schedules} schedule${result.updated_schedules === 1 ? "" : "s"}, and removed ${result.removed_duplicates} duplicate${result.removed_duplicates === 1 ? "" : "s"}.`;
+      const summary = `Created ${result.inserted_occurrences} missing occurrence${result.inserted_occurrences === 1 ? "" : "s"}.`;
       const suffix = issues ? ` (${issues} item${issues === 1 ? "" : "s"} with warnings)` : "";
       setRecalculateMessage(`${summary}${suffix}`);
       await mutate();
@@ -514,24 +503,6 @@ export default function RecurringPage() {
                 </button>
               </div>
               {recalculateMessage && <p className="text-xs text-emerald-700">{recalculateMessage}</p>}
-              {(data?.reconciliation?.inserted_occurrences ?? 0) > 0 && !recalculateMessage && (
-                <p className="text-xs text-emerald-700">
-                  Auto-recalculated {data?.reconciliation?.inserted_occurrences} missing expense
-                  {(data?.reconciliation?.inserted_occurrences ?? 0) === 1 ? "" : "s"} after downtime.
-                </p>
-              )}
-              {(data?.reconciliation?.removed_duplicates ?? 0) > 0 && !recalculateMessage && (
-                <p className="text-xs text-emerald-700">
-                  Removed {data?.reconciliation?.removed_duplicates} duplicate recurring expense
-                  {(data?.reconciliation?.removed_duplicates ?? 0) === 1 ? "" : "s"} automatically.
-                </p>
-              )}
-              {(data?.reconciliation?.errors?.length ?? 0) > 0 && (
-                <p className="text-xs text-amber-700">
-                  {data?.reconciliation?.errors.length} recurring item
-                  {(data?.reconciliation?.errors.length ?? 0) === 1 ? "" : "s"} could not be fully reconciled.
-                </p>
-              )}
               {isLoading && <p className="text-sm text-slate-500">Loading recurring transactions...</p>}
               {!isLoading && !(data?.recurring ?? []).length && (
                 <p className="text-sm text-slate-500">No recurring transactions yet.</p>
