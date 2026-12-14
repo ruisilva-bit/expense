@@ -81,7 +81,7 @@ for f in "$SQL"/[01][0-9]_*.sql; do
 done
 echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
 
-MIGRATIONS=(15 16 17 18 19 20)
+MIGRATIONS=(15 16 17 18 19 20 21)
 apply_migrations() {
   for num in "${MIGRATIONS[@]}"; do
     f="$(ls "$SQL"/${num}_*.sql)"
@@ -93,9 +93,9 @@ apply_migrations() {
   done
 }
 
-step "migrations 15–20 (pass 1)"
+step "migrations 15–21 (pass 1)"
 apply_migrations
-step "migrations 15–20 (pass 2: idempotency)"
+step "migrations 15–21 (pass 2: idempotency)"
 apply_migrations
 [[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
 
@@ -118,9 +118,9 @@ if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/balance-concurrency.sh"; then
   echo "   balance-concurrency.sh: FAILED"; FAILED=1
 fi
 
-step "rollbacks 20 → 15 (twice: idempotency)"
+step "rollbacks 21 → 15 (twice: idempotency)"
 for pass in 1 2; do
-  for num in 20 19 18 17 16 15; do
+  for num in 21 20 19 18 17 16 15; do
     f="$(ls "$SQL"/rollback/${num}_*.sql)"
     if out="$(apply_tx "$f")"; then
       echo "   pass $pass $(basename "$f"): ok"
@@ -132,7 +132,7 @@ done
 step "test 90_rollback_check.sql"
 run_test "$TESTS/90_rollback_check.sql"
 
-step "re-apply 15–20 after the rollbacks"
+step "re-apply 15–21 after the rollbacks"
 apply_migrations
 
 echo
