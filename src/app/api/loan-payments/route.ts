@@ -1,4 +1,3 @@
-import { stripReservedTags } from "@/lib/reserved-tags";
 import { NextResponse } from "next/server";
 import {
   asNumber,
@@ -13,6 +12,8 @@ import {
 } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { createLoanPaymentSchema, deleteLoanPaymentSchema } from "@/lib/validation/loan-payments";
 
 type LoanAccountRef = { account_id?: string | null; bank_account_id?: string | null } | null;
 
@@ -56,26 +57,13 @@ export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    loanId?: string;
-    amount?: number;
-    paidAt?: string;
-    bank_account_id?: string;
-    category_id?: string | null;
-    description?: string | null;
-  };
-
-  const loanId = (payload.loanId ?? "").trim();
-  const amount = Math.max(0, asNumber(payload.amount));
-  const paidAt = (payload.paidAt ?? todayIsoDate()).slice(0, 10);
-  const bankAccountId = (payload.bank_account_id ?? "").trim();
-  const categoryId = (payload.category_id ?? "").trim();
-  const description = stripReservedTags(payload.description) || null;
+  const parsed = await parseJsonBody(request, createLoanPaymentSchema);
+  if (!parsed.ok) return parsed.response;
+  const { loanId, amount, description } = parsed.data;
+  const paidAt = parsed.data.paidAt ?? todayIsoDate();
+  const bankAccountId = parsed.data.bank_account_id ?? "";
+  const categoryId = parsed.data.category_id ?? "";
   let categoryName: string | null = null;
-
-  if (!loanId || !amount) {
-    return NextResponse.json({ error: "loanId and amount are required." }, { status: 400 });
-  }
 
   const admin = supabaseAdmin();
   const loanRes = await admin
@@ -198,9 +186,9 @@ export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as { paymentId?: string };
-  const paymentId = (payload.paymentId ?? "").trim();
-  if (!paymentId) return NextResponse.json({ error: "paymentId is required." }, { status: 400 });
+  const parsed = await parseJsonBody(request, deleteLoanPaymentSchema);
+  if (!parsed.ok) return parsed.response;
+  const { paymentId } = parsed.data;
 
   const admin = supabaseAdmin();
   const paymentRes = await admin

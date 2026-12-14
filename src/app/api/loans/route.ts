@@ -10,6 +10,8 @@ import {
 } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { createLoanSchema, deleteLoanSchema, updateLoanSchema } from "@/lib/validation/loans";
 
 type LoanRow = {
   id: string;
@@ -136,33 +138,11 @@ export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    familyId?: string;
-    name?: string;
-    total_amount?: number;
-    monthly_payment?: number;
-    remaining_amount?: number;
-    bank_account_id?: string;
-    account_id?: string;
-  };
-
-  const familyId = (payload.familyId ?? "").trim();
-  const name = (payload.name ?? "").trim();
-  const totalAmount = Math.max(0, asNumber(payload.total_amount));
-  const monthlyPayment =
-    payload.monthly_payment !== undefined ? Math.max(0, asNumber(payload.monthly_payment)) : 0;
-  const remainingAmount =
-    payload.remaining_amount !== undefined
-      ? Math.max(0, asNumber(payload.remaining_amount))
-      : totalAmount;
-  const accountId = (payload.bank_account_id ?? payload.account_id ?? "").trim();
-
-  if (!familyId || !name || !totalAmount || !accountId) {
-    return NextResponse.json(
-      { error: "familyId, name, total_amount and bank_account_id are required." },
-      { status: 400 }
-    );
-  }
+  const parsed = await parseJsonBody(request, createLoanSchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId, name, total_amount: totalAmount, accountId } = parsed.data;
+  const monthlyPayment = parsed.data.monthly_payment ?? 0;
+  const remainingAmount = parsed.data.remaining_amount ?? totalAmount;
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
@@ -247,18 +227,10 @@ export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    loanId?: string;
-    name?: string;
-    total_amount?: number;
-    remaining_amount?: number;
-    monthly_payment?: number;
-    bank_account_id?: string;
-    account_id?: string;
-  };
-
-  const loanId = (payload.loanId ?? "").trim();
-  if (!loanId) return NextResponse.json({ error: "loanId is required." }, { status: 400 });
+  const parsed = await parseJsonBody(request, updateLoanSchema);
+  if (!parsed.ok) return parsed.response;
+  const payload = parsed.data;
+  const loanId = payload.loanId;
 
   const admin = supabaseAdmin();
   const existing = await admin.from("loans").select("*").eq("id", loanId).maybeSingle();
@@ -284,15 +256,11 @@ export async function PATCH(request: Request) {
   }
 
   const updatePayload: Record<string, unknown> = {};
-  if (payload.name !== undefined) updatePayload.name = payload.name.trim();
-  if (payload.total_amount !== undefined) updatePayload.total_amount = Math.max(0, asNumber(payload.total_amount));
-  if (payload.remaining_amount !== undefined) {
-    updatePayload.remaining_amount = Math.max(0, asNumber(payload.remaining_amount));
-  }
-  if (payload.monthly_payment !== undefined) {
-    updatePayload.monthly_payment = Math.max(0, asNumber(payload.monthly_payment));
-  }
-  const nextAccountId = (payload.bank_account_id ?? payload.account_id ?? "").trim();
+  if (payload.name !== undefined) updatePayload.name = payload.name;
+  if (payload.total_amount !== undefined) updatePayload.total_amount = payload.total_amount;
+  if (payload.remaining_amount !== undefined) updatePayload.remaining_amount = payload.remaining_amount;
+  if (payload.monthly_payment !== undefined) updatePayload.monthly_payment = payload.monthly_payment;
+  const nextAccountId = payload.accountId ?? "";
   if (nextAccountId) {
     const account = await getAccount(nextAccountId);
     if (account.error || !account.data) {
@@ -329,9 +297,9 @@ export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as { loanId?: string };
-  const loanId = (payload.loanId ?? "").trim();
-  if (!loanId) return NextResponse.json({ error: "loanId is required." }, { status: 400 });
+  const parsed = await parseJsonBody(request, deleteLoanSchema);
+  if (!parsed.ok) return parsed.response;
+  const { loanId } = parsed.data;
 
   const admin = supabaseAdmin();
   const existing = await admin.from("loans").select("id,family_id").eq("id", loanId).maybeSingle();

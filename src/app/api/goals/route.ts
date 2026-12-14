@@ -15,6 +15,8 @@ import { IDEMPOTENCY_KEY_HEADER, normalizeIdempotencyKey } from "@/lib/goal-move
 import { toMoneyCents } from "@/lib/goal-movement-state";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { createGoalSchema, deleteGoalSchema, updateGoalSchema } from "@/lib/validation/goals";
 
 type GoalRow = {
   id: string;
@@ -34,12 +36,6 @@ const normalizeGoal = (goal: GoalRow) => ({
   deadline: goal.deadline ?? null,
   bank_account_id: goal.bank_account_id ?? goal.account_id ?? null,
 });
-
-const pickGoalId = (payload: { goalId?: string; id?: string } | null | undefined) =>
-  (payload?.goalId ?? payload?.id ?? "").trim();
-
-const pickBankAccountId = (payload: { bank_account_id?: string; accountId?: string } | null | undefined) =>
-  (payload?.bank_account_id ?? payload?.accountId ?? "").trim();
 
 async function listGoalsForAccounts(accountIds: string[]) {
   if (!accountIds.length) return { goals: [] as ReturnType<typeof normalizeGoal>[], error: null };
@@ -220,30 +216,9 @@ export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    familyId?: string;
-    bank_account_id?: string;
-    accountId?: string;
-    name?: string;
-    target_amount?: number;
-    current_amount?: number;
-    deadline?: string | null;
-  };
-
-  const familyId = (payload.familyId ?? "").trim();
-  const bankAccountId = pickBankAccountId(payload);
-  const name = (payload.name ?? "").trim();
-  const target = Math.max(0, asNumber(payload.target_amount));
-  const current = Math.max(0, asNumber(payload.current_amount));
-  const safeTarget = target > 0 ? target : 1;
-  const deadline = payload.deadline?.trim() || null;
-
-  if (!familyId || !bankAccountId || !name) {
-    return NextResponse.json(
-      { error: "familyId, bank_account_id and name are required." },
-      { status: 400 }
-    );
-  }
+  const parsed = await parseJsonBody(request, createGoalSchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId, bankAccountId, name, target_amount: safeTarget, current_amount: current, deadline } = parsed.data;
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) {
@@ -307,32 +282,11 @@ export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    goalId?: string;
-    id?: string;
-    name?: string;
-    target_amount?: number;
-    current_amount?: number;
-    deadline?: string | null;
-    bank_account_id?: string;
-    accountId?: string;
-    contribution_amount?: number;
-    contribution_category_id?: string | null;
-    contribution_loan_id?: string | null;
-    contribution_description?: string | null;
-    contribution_date?: string;
-    movement_type?: GoalMoveType;
-    movement_amount?: number;
-    movement_category_id?: string | null;
-    movement_loan_id?: string | null;
-    movement_description?: string | null;
-    movement_date?: string;
-    movement_assigned_to?: string | null;
-    operation_id?: string;
-  };
-
-  const goalId = pickGoalId(payload);
-  if (!goalId) return NextResponse.json({ error: "goalId is required." }, { status: 400 });
+  const parsed = await parseJsonBody(request, updateGoalSchema);
+  if (!parsed.ok) return parsed.response;
+  const payload = parsed.data;
+  const goalId = (payload.goalId ?? payload.id) as string;
+  const pickBankAccountId = () => payload.bank_account_id ?? payload.accountId ?? "";
 
   const resolved = await resolveFamilyForGoal(goalId);
   if (resolved.error || !resolved.familyId || !resolved.goal) {
@@ -432,7 +386,7 @@ export async function PATCH(request: Request) {
   if (payload.deadline !== undefined) updatePayload.deadline = payload.deadline ? payload.deadline.slice(0, 10) : null;
 
   if (payload.bank_account_id !== undefined || payload.accountId !== undefined) {
-    const accountId = pickBankAccountId(payload);
+    const accountId = pickBankAccountId();
     const account = await getAccount(accountId);
     if (account.error || !account.data) {
       return NextResponse.json({ error: account.error ?? "Bank account not found." }, { status: 404 });
@@ -480,9 +434,9 @@ export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as { goalId?: string; id?: string };
-  const goalId = pickGoalId(payload);
-  if (!goalId) return NextResponse.json({ error: "goalId is required." }, { status: 400 });
+  const parsed = await parseJsonBody(request, deleteGoalSchema);
+  if (!parsed.ok) return parsed.response;
+  const goalId = (parsed.data.goalId ?? parsed.data.id) as string;
 
   const resolved = await resolveFamilyForGoal(goalId);
   if (resolved.error || !resolved.familyId) {
