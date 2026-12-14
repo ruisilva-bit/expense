@@ -39,6 +39,12 @@ import {
   type TransferLookupRow,
 } from "@/lib/transaction-balance";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import {
+  createTransactionSchema,
+  deleteTransactionSchema,
+  updateTransactionSchema,
+} from "@/lib/validation/transactions";
 
 type TxnType = "income" | "expense" | "transfer";
 
@@ -660,19 +666,9 @@ export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    familyId?: string;
-    bank_account_id?: string;
-    to_bank_account_id?: string;
-    assigned_to?: string | null;
-    member_ids?: string[];
-    amount?: number;
-    type?: TxnType;
-    category_id?: string | null;
-    loan_id?: string | null;
-    description?: string;
-    date?: string;
-  };
+  const parsed = await parseJsonBody(request, createTransactionSchema);
+  if (!parsed.ok) return parsed.response;
+  const payload = parsed.data;
 
   const familyId = (payload.familyId ?? "").trim();
   const bankAccountId = (payload.bank_account_id ?? "").trim();
@@ -923,19 +919,9 @@ export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    transactionId?: string;
-    bank_account_id?: string;
-    to_bank_account_id?: string;
-    assigned_to?: string | null;
-    member_ids?: string[];
-    amount?: number;
-    type?: TxnType;
-    category_id?: string | null;
-    loan_id?: string | null;
-    description?: string | null;
-    date?: string;
-  };
+  const parsed = await parseJsonBody(request, updateTransactionSchema);
+  if (!parsed.ok) return parsed.response;
+  const payload = parsed.data;
 
   const transactionId = (payload.transactionId ?? "").trim();
   if (!transactionId) {
@@ -1490,11 +1476,9 @@ export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
 
-  const payload = (await request.json().catch(() => ({}))) as { transactionId?: string };
-  const transactionId = (payload.transactionId ?? "").trim();
-  if (!transactionId) {
-    return NextResponse.json({ error: "transactionId is required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, deleteTransactionSchema);
+  if (!parsed.ok) return parsed.response;
+  const transactionId = parsed.data.transactionId;
 
   const admin = supabaseAdmin();
   const existingRes = await admin
