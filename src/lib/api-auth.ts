@@ -3,6 +3,7 @@ import { resolveStoredMemberKind } from "@/lib/member-kind-resolve";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { supabaseServer } from "@/lib/supabase-server";
 import { toPublicError } from "@/lib/http/errors";
+import { todayInTimeZone } from "@/lib/recurrence";
 
 type FamilyMembershipRow = { id: string; role: "owner" | "member" | null; kind?: "human" | "system" | null };
 type AccountRow = { id: string; family_id: string; name: string; balance: number | string | null };
@@ -352,10 +353,7 @@ export function asNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+/** T404: today's calendar date in Europe/Lisbon (same "today" as SQL 22), not the server's local zone. */
 export function todayIsoDate() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return todayInTimeZone();
 }

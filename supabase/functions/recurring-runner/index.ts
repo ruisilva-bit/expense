@@ -13,14 +13,19 @@ const asNumber = (value: unknown, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+// removido em T405 — cópia temporária de src/lib/recurrence.ts (T404; o Deno não importa src/).
+// Mesmas regras do SQL 22 (recurrence_next_occurrence_v1): datas mensais/anuais ancoradas a
+// anchor_day (31 jan → 28/29 fev → 31 mar; 29 fev anual → 28 fev), diário/semanal somam dias.
 const normalizeFrequency = (value: string | null | undefined) => {
   const raw = (value ?? "").trim().toLowerCase();
   if (!raw) return { interval: 1, unit: "month" as const };
 
-  const modern = raw.match(/^every:(\d+):(day|days|week|weeks|month|months|year|years)$/);
-  if (modern) {
-    const interval = Math.max(1, Number(modern[1] ?? 1));
-    const unitRaw = modern[2] ?? "month";
+  const match =
+    raw.match(/^every:(\d+):(day|days|week|weeks|month|months|year|years)$/) ??
+    raw.match(/^every\s+(\d+)\s+(day|days|week|weeks|month|months|year|years)$/);
+  if (match) {
+    const interval = Math.max(1, Number(match[1] ?? 1));
+    const unitRaw = match[2] ?? "month";
     return { interval, unit: (unitRaw.endsWith("s") ? unitRaw.slice(0, -1) : unitRaw) as "day" | "week" | "month" | "year" };
   }
 
@@ -33,14 +38,37 @@ const normalizeFrequency = (value: string | null | undefined) => {
   return { interval: 1, unit: "month" as const };
 };
 
-const nextDateFromFrequency = (startDate: string, frequency: string | null | undefined) => {
+const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+const nextOccurrenceDate = (current: string, frequency: string | null | undefined, anchorDay: number) => {
   const { interval, unit } = normalizeFrequency(frequency);
-  const next = new Date(`${startDate}T00:00:00.000Z`);
-  if (unit === "day") next.setUTCDate(next.getUTCDate() + interval);
-  if (unit === "week") next.setUTCDate(next.getUTCDate() + interval * 7);
-  if (unit === "month") next.setUTCMonth(next.getUTCMonth() + interval);
-  if (unit === "year") next.setUTCFullYear(next.getUTCFullYear() + interval);
-  return next.toISOString().slice(0, 10);
+  const [year, month, day] = current.split("-").map(Number);
+  if (unit === "day" || unit === "week") {
+    const next = new Date(Date.UTC(year, month - 1, day + (unit === "week" ? interval * 7 : interval)));
+    return next.toISOString().slice(0, 10);
+  }
+  const total = year * 12 + (month - 1) + (unit === "year" ? interval * 12 : interval);
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = total - nextYear * 12 + 1;
+  const nextDay = Math.min(Math.min(31, Math.max(1, anchorDay)), daysInMonth(nextYear, nextMonth));
+  return `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-${String(nextDay).padStart(2, "0")}`;
+};
+
+const effectiveAnchorDay = (anchorDay: number | null | undefined, nextExecutionDate: string) =>
+  Number.isInteger(anchorDay) && (anchorDay as number) >= 1 && (anchorDay as number) <= 31
+    ? (anchorDay as number)
+    : Number(nextExecutionDate.slice(8, 10));
+
+// "Hoje" em Europe/Lisbon (como o SQL 22 e src/lib/recurrence.ts).
+const todayInLisbon = () => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Lisbon",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
 };
 
 const withRecurringTag = (description: string | null | undefined, recurringId: string, occurrenceDate: string) => {
@@ -100,10 +128,10 @@ serve(async (req) => {
   if (!isCronAuthorized(req)) return new Response("Unauthorized", { status: 401 });
 
   const supabase = createClient(url, serviceKey);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInLisbon();
   const { data: recurs, error: recursError } = await supabase
     .from("recurring_transactions")
-    .select("id,family_id,bank_account_id,assigned_to,amount,category_id,frequency,next_execution_date,description,created_by")
+    .select("id,family_id,bank_account_id,assigned_to,amount,category_id,frequency,next_execution_date,anchor_day,description,created_by")
     .lte("next_execution_date", today);
   if (recursError) return new Response(recursError.message, { status: 400 });
 
@@ -150,6 +178,7 @@ serve(async (req) => {
     const categoryLabel = category?.name ?? "Recurring";
     const amount = asNumber(r.amount);
     let occurrenceDate = r.next_execution_date;
+    const anchorDay = effectiveAnchorDay(r.anchor_day, r.next_execution_date);
     let insertedForRecurring = 0;
     let iteration = 0;
 
@@ -194,6 +223,11 @@ serve(async (req) => {
           user_id: r.created_by,
         });
         if (insert.error) {
+          // SQL 22: unique (recurring_id, recurring_occurrence_date) — another caller already created it.
+          if (/duplicate key|unique constraint/i.test(insert.error.message)) {
+            occurrenceDate = nextOccurrenceDate(occurrenceDate, r.frequency, anchorDay);
+            continue;
+          }
           errors.push(`transaction:${r.id}:${insert.error.message}`);
           break;
         }
@@ -235,12 +269,12 @@ serve(async (req) => {
         insertedForRecurring += 1;
       }
 
-      occurrenceDate = nextDateFromFrequency(occurrenceDate, r.frequency);
+      occurrenceDate = nextOccurrenceDate(occurrenceDate, r.frequency, anchorDay);
     }
 
     const recurringUpdate = await supabase
       .from("recurring_transactions")
-      .update({ next_execution_date: occurrenceDate })
+      .update({ next_execution_date: occurrenceDate, anchor_day: anchorDay })
       .eq("id", r.id);
     if (recurringUpdate.error) {
       errors.push(`schedule:${r.id}:${recurringUpdate.error.message}`);

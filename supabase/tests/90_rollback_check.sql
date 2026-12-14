@@ -18,6 +18,8 @@ begin
   assert to_regclass('public.transactions_goal_id_idx') is null;
   assert to_regclass('public.transactions_loan_id_idx') is null;
   assert to_regclass('public.transactions_recurring_idx') is null;
+  assert to_regprocedure('public.materialize_recurring_v1(date, uuid)') is null;
+  assert to_regclass('public.transactions_recurring_occurrence_uidx') is null;
   assert not exists (select 1 from information_schema.columns
                       where table_schema = 'public' and table_name = 'transactions'
                         and column_name in ('goal_id', 'goal_move_type', 'transfer_id', 'transfer_side',
@@ -27,6 +29,8 @@ begin
   assert to_regclass('public.family_members_family_user_uidx') is null;
   assert not exists (select 1 from pg_constraint where conname = 'family_members_kind_check');
   -- Additive, kept on purpose.
+  assert exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'recurring_transactions' and column_name = 'anchor_day');
   assert exists (select 1 from information_schema.columns
                   where table_schema = 'public' and table_name = 'family_members' and column_name = 'kind');
   assert exists (select 1 from information_schema.columns

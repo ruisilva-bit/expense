@@ -5,7 +5,7 @@
 > schema `auth`. Recusa correr sem `PGURL`, com um URL do Supabase, com um servidor que não esteja em
 > socket Unix/loopback, ou com um utilizador que não seja superuser.
 
-Valida a sério os ficheiros `supabase/sql/15`–`21c` (T207, T301–T305, T401–T403): aplica-os, chama as funções
+Valida a sério os ficheiros `supabase/sql/15`–`22` (T207, T301–T305, T401–T404): aplica-os, chama as funções
 diretamente e confirma saldos, `remaining_amount`, metas e linhas com `ASSERT`.
 
 ## Como correr
@@ -29,7 +29,7 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    do Supabase em `public` — tudo concedido a `anon`/`authenticated`/`service_role`, para que os
    `REVOKE` dos ficheiros sejam realmente testados).
 2. Aplica os SQL legados `01`–`14` instrução a instrução e **reporta** os erros sem parar (ver abaixo).
-3. Aplica `15`–`21`, `21b` e `21c`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
+3. Aplica `15`–`21`, `21b`, `21c` e `22`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
    Antes do primeiro `21b` guarda o `md5` de `pg_get_functiondef` + ACL das 5 funções que o `21b` redefine.
 4. Corre os testes `NN_*.sql` (10–89) por ordem:
    - `10_finance_rpc_test.sql` — `apply_account_balance_delta_v1`, `apply_loan_remaining_delta_v1`,
@@ -60,13 +60,27 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
      coluna, só com tag, com ambas): meta, transferência (linhas ligadas por `transfer_id`/`transfer_side` sem tags),
      empréstimo; editar uma ocorrência recorrente mantém `recurring_id`/data **e** repõe a tag `[recurring:]`
      (normal e movimento de meta); no ramo normal `goal_id`/`goal_move_type` seguem a tag de meta removida.
+   - `43_materialize_recurring_test.sql` — SQL 22 (T404): reaplicar o 22 com duplicados de ocorrências (deixados por
+     40/42) não cria o índice único nem falha (NOTICE); depois de os resolver, o índice é criado. Funções auxiliares
+     iguais ao TypeScript (`recurrence_next_occurrence_v1` com os casos de `src/lib/recurrence.test.ts`,
+     `recurring_occurrence_id_v1` com os vetores de `src/server/recurring/occurrence-id.test.ts`).
+     `materialize_recurring_v1`: 4 ocorrências mensais em atraso (31/28/31/30), linhas iguais às do caminho TS (id,
+     descrição com `[members:]` + `[recurring:]`, colunas, categoria, `assigned_to`, autor), 2.ª chamada cria 0 e não
+     muda nada; receita com `[goal:]` (saldo e meta), empréstimo (só da própria família), sem categoria
+     (`Recurring`), tag `[recurring:]` da regra substituída; ocorrências já existentes (só tag, outra conta, linha do
+     TS) não duplicam; anual 29 fev → 28 fev, `anchor_day` NULL preenchido, `created_by` NULL → owner, regra futura,
+     `p_family_id`; `p_today` NULL = hoje em Europe/Lisbon; o índice único recusa uma 2.ª linha da mesma ocorrência.
 5. T306: `balance-concurrency.sh` — 20 sessões `psql` em paralelo chamam
    `apply_account_balance_delta_v1(+1)` no mesmo instante (depois 20 × ±1) e o saldo final tem de
    ser exato; corre também o antigo *read-modify-write* como controlo (perde atualizações; só
    informativo) e repõe o saldo. A versão para staging é `scripts/check-balance-concurrency.ts`.
-6. Corre o rollback `21b` duas vezes e confirma que as 5 definições voltam a ser exatamente as de 14/17–20;
+   T404: `materialize-concurrency.sh` — 10 sessões chamam `materialize_recurring_v1` e 4 imitam o caminho TS
+   (insert com id determinístico, delta só se inseriu) ao mesmo tempo, para uma regra diária com 60 ocorrências em
+   atraso: 60 linhas, 60 inserções reportadas no total, saldo exato; uma 3.ª chamada cria 0; com a regra bloqueada
+   por outra sessão, a chamada devolve 0 de imediato (`SKIP LOCKED`).
+6. Corre o rollback `22` duas vezes (função e índice removidos, `anchor_day` fica) e o rollback `21c`/`21b` duas vezes e confirma que as 5 definições voltam a ser exatamente as de 14/17–20;
    depois os rollbacks `21` → `15` duas vezes e verifica-os (`90_rollback_check.sql`).
-7. Volta a aplicar `15`–`21b` depois dos rollbacks.
+7. Volta a aplicar `15`–`22` depois dos rollbacks.
 
 ## Problemas conhecidos nos SQL legados (01–14)
 

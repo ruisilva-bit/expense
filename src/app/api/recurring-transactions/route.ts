@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHash } from "node:crypto";
 import {
   asNumber,
   ensureAccountAccess,
@@ -29,6 +28,8 @@ import {
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
 import { deleteRecurringSchema, postRecurringSchema, updateRecurringSchema } from "@/lib/validation/recurring";
+import { recurringOccurrenceId } from "@/server/recurring/occurrence-id";
+import { anchorDayOf, effectiveAnchorDay, nextOccurrenceDate, normalizeFrequency } from "@/lib/recurrence";
 
 type RecurringRow = {
   id: string;
@@ -39,6 +40,8 @@ type RecurringRow = {
   category_id: string | null;
   frequency: string | null;
   next_execution_date: string | null;
+  /** SQL 22 (T404): day of month the monthly/yearly dates are anchored to; NULL until backfilled. */
+  anchor_day?: number | null;
   description: string | null;
   created_at: string | null;
   created_by: string | null;
@@ -62,69 +65,6 @@ const LOAN_TAG_REGEX = /\[loan:([0-9a-fA-F-]{36})\]/;
 const isDuplicateKeyError = (message: string | undefined) => {
   const lower = (message ?? "").toLowerCase();
   return lower.includes("duplicate key") || lower.includes("unique constraint");
-};
-
-const deterministicRecurringTransactionId = (recurringId: string, occurrenceDate: string, bankAccountId: string) => {
-  const base = createHash("sha256")
-    .update(`${recurringId}:${occurrenceDate}:${bankAccountId}`)
-    .digest("hex")
-    .slice(0, 32)
-    .split("");
-
-  base[12] = "5";
-  const variantNibble = Number.parseInt(base[16] ?? "0", 16);
-  base[16] = ((variantNibble & 0x3) | 0x8).toString(16);
-
-  const hex = base.join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
-};
-
-const normalizeFrequency = (value: string | null | undefined) => {
-  const raw = (value ?? "").trim().toLowerCase();
-  if (!raw) return "every:1:month";
-
-  const modern = raw.match(/^every:(\d+):(day|days|week|weeks|month|months|year|years)$/);
-  if (modern) {
-    const interval = Math.max(1, Number(modern[1] ?? 1));
-    const unitRaw = modern[2] ?? "month";
-    const unit = unitRaw.endsWith("s") ? unitRaw.slice(0, -1) : unitRaw;
-    return `every:${interval}:${unit}`;
-  }
-
-  const text = raw.match(/^every\s+(\d+)\s+(day|days|week|weeks|month|months|year|years)$/);
-  if (text) {
-    const interval = Math.max(1, Number(text[1] ?? 1));
-    const unitRaw = text[2] ?? "month";
-    const unit = unitRaw.endsWith("s") ? unitRaw.slice(0, -1) : unitRaw;
-    return `every:${interval}:${unit}`;
-  }
-
-  if (raw === "daily") return "every:1:day";
-  if (raw === "weekly") return "every:1:week";
-  if (raw === "monthly") return "every:1:month";
-  if (raw === "quarterly") return "every:3:month";
-  if (raw === "yearly") return "every:1:year";
-
-  return "every:1:month";
-};
-
-const parseFrequency = (value: string | null | undefined) => {
-  const normalized = normalizeFrequency(value);
-  const parsed = normalized.match(/^every:(\d+):(day|week|month|year)$/);
-  if (!parsed) return { interval: 1, unit: "month" as const };
-  const interval = Math.max(1, Number(parsed[1] ?? 1));
-  const unit = parsed[2] as "day" | "week" | "month" | "year";
-  return { interval, unit };
-};
-
-const nextDateFromFrequency = (startDate: string, frequency: string | null | undefined) => {
-  const { interval, unit } = parseFrequency(frequency);
-  const next = new Date(`${startDate}T00:00:00.000Z`);
-  if (unit === "day") next.setUTCDate(next.getUTCDate() + interval);
-  if (unit === "week") next.setUTCDate(next.getUTCDate() + interval * 7);
-  if (unit === "month") next.setUTCMonth(next.getUTCMonth() + interval);
-  if (unit === "year") next.setUTCFullYear(next.getUTCFullYear() + interval);
-  return next.toISOString().slice(0, 10);
 };
 
 const normalizeRow = (row: RecurringRow) => ({
@@ -162,6 +102,7 @@ async function materializeRecurringBackfill(input: {
   categoryId: string | null;
   frequency: string;
   nextExecutionDate: string;
+  anchorDay: number;
   description: string | null;
   createdBy: string;
 }) {
@@ -222,11 +163,8 @@ async function materializeRecurringBackfill(input: {
     }
 
     if (!existingTxn.data) {
-      const deterministicId = deterministicRecurringTransactionId(
-        input.recurringId,
-        occurrenceDate,
-        input.bankAccountId
-      );
+      // Same id as recurring_occurrence_id_v1 in SQL 22.
+      const deterministicId = recurringOccurrenceId(input.recurringId, occurrenceDate, input.bankAccountId);
       const insert = await admin.from("transactions").insert({
         id: deterministicId,
         family_id: input.familyId,
@@ -246,7 +184,7 @@ async function materializeRecurringBackfill(input: {
 
       if (insert.error) {
         if (isDuplicateKeyError(insert.error.message)) {
-          occurrenceDate = nextDateFromFrequency(occurrenceDate, input.frequency);
+          occurrenceDate = nextOccurrenceDate(occurrenceDate, input.frequency, input.anchorDay);
           continue;
         }
         return { nextExecutionDate: occurrenceDate, insertedCount, error: toPublicError(insert.error) };
@@ -274,7 +212,7 @@ async function materializeRecurringBackfill(input: {
       }
     }
 
-    occurrenceDate = nextDateFromFrequency(occurrenceDate, input.frequency);
+    occurrenceDate = nextOccurrenceDate(occurrenceDate, input.frequency, input.anchorDay);
   }
 
   if (insertedCount > 0) {
@@ -433,6 +371,7 @@ async function reconcileRecurringRows(recurringRows: RecurringRow[], fallbackUse
   for (const row of recurringRows) {
     const normalized = normalizeRow(row);
     if (normalized.next_execution_date > today) continue;
+    const anchorDay = effectiveAnchorDay({ anchor_day: row.anchor_day, next_execution_date: normalized.next_execution_date });
 
     const backfill = await materializeRecurringBackfill({
       recurringId: normalized.id,
@@ -443,6 +382,7 @@ async function reconcileRecurringRows(recurringRows: RecurringRow[], fallbackUse
       categoryId: normalized.category_id,
       frequency: normalized.frequency,
       nextExecutionDate: normalized.next_execution_date,
+      anchorDay,
       description: normalized.description,
       createdBy: row.created_by || fallbackUserId,
     });
@@ -457,7 +397,8 @@ async function reconcileRecurringRows(recurringRows: RecurringRow[], fallbackUse
     if (backfill.nextExecutionDate !== normalized.next_execution_date) {
       const update = await admin
         .from("recurring_transactions")
-        .update({ next_execution_date: backfill.nextExecutionDate })
+        // T404: the anchor is persisted with the first move (rows created before SQL 22 have NULL).
+        .update({ next_execution_date: backfill.nextExecutionDate, anchor_day: anchorDay })
         .eq("id", row.id)
         .select("*")
         .single();
@@ -721,6 +662,8 @@ export async function POST(request: Request) {
       category_id: categoryId || null,
       frequency,
       next_execution_date: nextExecutionDate,
+      // T404 (SQL 22): monthly/yearly dates stay anchored to the first occurrence's day.
+      anchor_day: anchorDayOf(nextExecutionDate),
       description: descriptionWithMembers,
       created_by: user.id,
     })
@@ -741,6 +684,7 @@ export async function POST(request: Request) {
     categoryId: categoryId || null,
     frequency,
     nextExecutionDate,
+    anchorDay: anchorDayOf(nextExecutionDate),
     description: descriptionWithMembers,
     createdBy: user.id,
   });
@@ -852,6 +796,8 @@ export async function PATCH(request: Request) {
   if (payload.frequency !== undefined) updatePayload.frequency = normalizeFrequency(payload.frequency);
   if (payload.next_execution_date !== undefined) {
     updatePayload.next_execution_date = payload.next_execution_date;
+    // T404: a new start date is a new anchor (31 → 28/29 Feb → 31 Mar from here on).
+    updatePayload.anchor_day = anchorDayOf(payload.next_execution_date);
   }
   const baseDescription =
     payload.description !== undefined ? payload.description : stripMemberTag(existing.description);

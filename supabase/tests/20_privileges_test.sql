@@ -19,7 +19,8 @@ begin
       'public.update_transaction_v1(uuid, uuid, uuid, jsonb)',
       'public.record_loan_payment_v1(uuid, uuid, uuid, uuid, uuid, numeric, date, text)',
       'public.delete_loan_payment_v1(uuid, uuid, uuid)',
-      'public.apply_goal_movement_v1(uuid, uuid, uuid, uuid, uuid, text, bigint, date, text, uuid, uuid, uuid)'
+      'public.apply_goal_movement_v1(uuid, uuid, uuid, uuid, uuid, text, bigint, date, text, uuid, uuid, uuid)',
+      'public.materialize_recurring_v1(date, uuid)'
     ])
   loop
     assert not has_function_privilege('anon', v_fn, 'EXECUTE'), format('anon can execute %s', v_fn);
@@ -34,6 +35,25 @@ begin
     v_count := v_count + 1;
   end loop;
   raise notice 'ok   EXECUTE revoked from anon/authenticated on % functions', v_count;
+end $$;
+
+-- SQL 22 helpers (plain immutable functions, not SECURITY DEFINER): EXECUTE only for service_role too.
+do $$
+declare
+  v_fn text;
+begin
+  for v_fn in
+    select unnest(array[
+      'public.recurrence_parse_frequency_v1(text)',
+      'public.recurrence_next_occurrence_v1(date, text, integer)',
+      'public.recurring_occurrence_id_v1(uuid, date, uuid)'
+    ])
+  loop
+    assert not has_function_privilege('anon', v_fn, 'EXECUTE'), format('anon can execute %s', v_fn);
+    assert not has_function_privilege('authenticated', v_fn, 'EXECUTE'), format('authenticated can execute %s', v_fn);
+    assert has_function_privilege('service_role', v_fn, 'EXECUTE'), format('service_role cannot execute %s', v_fn);
+  end loop;
+  raise notice 'ok   SQL 22 helpers: EXECUTE only for service_role';
 end $$;
 
 -- The same, by actually calling as each role.

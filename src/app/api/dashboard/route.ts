@@ -4,6 +4,7 @@ import { stripGoalTags } from "@/lib/goal-moves";
 import { effectiveTransactionMeta, metaPresentFilter, TX_META_SELECT, type TransactionMetaSource } from "@/lib/tx-meta";
 import { filterHumanMembers } from "@/lib/member-kind";
 import { matchesMemberFilter, stripMemberTag } from "@/lib/member-tags";
+import { daysInMonth, effectiveAnchorDay, nextOccurrenceDate, todayInTimeZone } from "@/lib/recurrence";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { supabaseServer } from "@/lib/supabase-server";
 import {
@@ -87,6 +88,7 @@ type RecurringRow = {
   category_id: string | null;
   frequency: string | null;
   next_execution_date: string | null;
+  anchor_day?: number | null;
   description?: string | null;
 };
 
@@ -107,60 +109,6 @@ const parseCsvList = (value: string | null) =>
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
-
-const toIsoDate = (date: Date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
-const normalizeFrequency = (value: string | null | undefined) => {
-  const raw = (value ?? "").trim().toLowerCase();
-  if (!raw) return "every:1:month";
-
-  const modern = raw.match(/^every:(\d+):(day|days|week|weeks|month|months|year|years)$/);
-  if (modern) {
-    const interval = Math.max(1, Number(modern[1] ?? 1));
-    const unitRaw = modern[2] ?? "month";
-    const unit = unitRaw.endsWith("s") ? unitRaw.slice(0, -1) : unitRaw;
-    return `every:${interval}:${unit}`;
-  }
-
-  const text = raw.match(/^every\s+(\d+)\s+(day|days|week|weeks|month|months|year|years)$/);
-  if (text) {
-    const interval = Math.max(1, Number(text[1] ?? 1));
-    const unitRaw = text[2] ?? "month";
-    const unit = unitRaw.endsWith("s") ? unitRaw.slice(0, -1) : unitRaw;
-    return `every:${interval}:${unit}`;
-  }
-
-  if (raw === "daily") return "every:1:day";
-  if (raw === "weekly") return "every:1:week";
-  if (raw === "monthly") return "every:1:month";
-  if (raw === "quarterly") return "every:3:month";
-  if (raw === "yearly") return "every:1:year";
-  return "every:1:month";
-};
-
-const parseFrequency = (value: string | null | undefined) => {
-  const normalized = normalizeFrequency(value);
-  const parsed = normalized.match(/^every:(\d+):(day|week|month|year)$/);
-  if (!parsed) return { interval: 1, unit: "month" as const };
-  const interval = Math.max(1, Number(parsed[1] ?? 1));
-  const unit = parsed[2] as "day" | "week" | "month" | "year";
-  return { interval, unit };
-};
-
-const nextDateFromFrequency = (startDate: string, frequency: string | null | undefined) => {
-  const { interval, unit } = parseFrequency(frequency);
-  const next = new Date(`${startDate}T00:00:00.000Z`);
-  if (unit === "day") next.setUTCDate(next.getUTCDate() + interval);
-  if (unit === "week") next.setUTCDate(next.getUTCDate() + interval * 7);
-  if (unit === "month") next.setUTCMonth(next.getUTCMonth() + interval);
-  if (unit === "year") next.setUTCFullYear(next.getUTCFullYear() + interval);
-  return next.toISOString().slice(0, 10);
-};
 
 async function computeBalanceAfterMap(input: {
   familyId: string;
@@ -428,9 +376,10 @@ export async function GET(request: NextRequest) {
   const rawTxns = ((txnsRes.data ?? []) as TxnRow[]).filter((txn) =>
     matchesMemberFilter(txn.assigned_to, txn.description, memberIds)
   );
-  const now = new Date();
-  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-  const monthEnd = toIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+  // T404: the projected month is the current month in Europe/Lisbon (same "today" as SQL 22).
+  const today = todayInTimeZone();
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const monthEnd = `${today.slice(0, 7)}-${String(daysInMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)))).padStart(2, "0")}`;
   const scopedAccountIds = accountIds.length ? accountIds : accessibleAccountIds;
 
   const recurringPaidQuery = admin
@@ -446,7 +395,8 @@ export async function GET(request: NextRequest) {
 
   const recurringScheduleQuery = admin
     .from("recurring_transactions")
-    .select("id,bank_account_id,assigned_to,amount,category_id,frequency,next_execution_date,description")
+    // T404: anchor_day (SQL 22) keeps the monthly projection on the rule's original day.
+    .select("id,bank_account_id,assigned_to,amount,category_id,frequency,next_execution_date,anchor_day,description")
     .eq("family_id", familyId)
     .in("bank_account_id", scopedAccountIds);
 
@@ -474,13 +424,14 @@ export async function GET(request: NextRequest) {
     const amount = Number(recurring.amount ?? 0);
     if (!Number.isFinite(amount) || amount <= 0) return sum;
     let occurrenceDate = recurring.next_execution_date ?? monthStart;
+    const anchorDay = effectiveAnchorDay({ anchor_day: recurring.anchor_day, next_execution_date: occurrenceDate });
     let accumulator = 0;
     let safety = 0;
 
     while (occurrenceDate <= monthEnd && safety < 500) {
       safety += 1;
       if (occurrenceDate >= monthStart) accumulator += amount;
-      occurrenceDate = nextDateFromFrequency(occurrenceDate, recurring.frequency);
+      occurrenceDate = nextOccurrenceDate(occurrenceDate, recurring.frequency, anchorDay);
     }
 
     return sum + accumulator;

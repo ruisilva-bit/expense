@@ -9,7 +9,7 @@ const MODERN_RE = new RegExp(`^every:\\d{1,4}:${UNIT}$`);
 const TEXT_RE = new RegExp(`^every\\s+\\d{1,4}\\s+${UNIT}$`);
 const LEGACY_FREQUENCIES = new Set(["daily", "weekly", "monthly", "quarterly", "yearly"]);
 
-/** Same formats the route's `normalizeFrequency` understands; anything else used to fall back silently to monthly. */
+/** Same formats `normalizeFrequency` (src/lib/recurrence.ts) understands; anything else used to fall back silently to monthly. */
 export const isKnownFrequency = (value: string): boolean => {
   const raw = value.trim().toLowerCase();
   return MODERN_RE.test(raw) || TEXT_RE.test(raw) || LEGACY_FREQUENCIES.has(raw);
