@@ -81,7 +81,7 @@ for f in "$SQL"/[01][0-9]_*.sql; do
 done
 echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
 
-MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23b)
+MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23b 24)
 # T402: md5 of pg_get_functiondef + ACL of the functions 21b redefines. Taken just before the first
 # 21b; rollback/21b must give exactly the same definitions back (it re-creates the 14/17–20 bodies).
 DUAL_WRITE_FNS="'apply_goal_movement_v1','create_transaction_v1','delete_transaction_v1','update_transaction_v1','delete_loan_payment_v1'"
@@ -104,12 +104,21 @@ no_legacy_defs() {
                   from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($NO_LEGACY_FNS)"
 }
 DEFS_BEFORE_23B=""
+# T408: policies of schema public (name + table + definition) just before the first 24. The repo
+# SQL 02/07 define them, so rollback/24 must give exactly the same set back (compared as md5).
+policy_set() {
+  in_db -At -c "select count(*) || ':' || coalesce(md5(string_agg(tablename || '|' || policyname || '|' || cmd || '|' ||
+                       coalesce(qual, '') || '|' || coalesce(with_check, ''), E'\\n' order by tablename, policyname)), '')
+                  from pg_policies where schemaname = 'public'"
+}
+POLICIES_BEFORE_24=""
 apply_migrations() {
   for num in "${MIGRATIONS[@]}"; do
     f="$(ls "$SQL"/${num}_*.sql)"
     if [[ $num == 21b && -z "$DEFS_BEFORE_21B" ]]; then DEFS_BEFORE_21B="$(fn_defs)"; fi
     if [[ $num == 21c && -z "$UPD_BEFORE_21C" ]]; then UPD_BEFORE_21C="$(upd_def)"; fi
     if [[ $num == 23b && -z "$DEFS_BEFORE_23B" ]]; then DEFS_BEFORE_23B="$(no_legacy_defs)"; fi
+    if [[ $num == 24 && -z "$POLICIES_BEFORE_24" ]]; then POLICIES_BEFORE_24="$(policy_set)"; fi
     if out="$(apply_tx "$f")"; then
       echo "   $(basename "$f"): ok"
     else
@@ -118,9 +127,9 @@ apply_migrations() {
   done
 }
 
-step "migrations 15–23b (pass 1)"
+step "migrations 15–24 (pass 1)"
 apply_migrations
-step "migrations 15–23b (pass 2: idempotency)"
+step "migrations 15–24 (pass 2: idempotency)"
 apply_migrations
 [[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
 if [[ "$(fn_defs)" == "$DEFS_BEFORE_21B" || $(wc -w <<<"$DEFS_BEFORE_21B") != 5 ]]; then
@@ -153,6 +162,27 @@ step "T404: concurrent materialize_recurring_v1 + TS-path inserts (materialize-c
 if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/materialize-concurrency.sh"; then
   echo "   materialize-concurrency.sh: FAILED"; FAILED=1
 fi
+
+step "rollback 24 (twice: idempotency) recreates the repo policies of 02/07, keeps RLS enabled"
+for pass in 1 2; do
+  f="$SQL/rollback/24_rls_deny_all.sql"
+  if out="$(apply_tx "$f")"; then
+    echo "   pass $pass $(basename "$f"): ok"
+  else
+    echo "   pass $pass $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
+  if [[ "$(policy_set)" == "$POLICIES_BEFORE_24" ]]; then
+    echo "   pass $pass: policies of public identical to the ones before 24 (${POLICIES_BEFORE_24%%:*})"
+  else
+    echo "   pass $pass: policies differ from the ones before 24: FAILED"; FAILED=1
+  fi
+  if [[ "$(in_db -At -c "select bool_and(relrowsecurity) from pg_class c where relnamespace = 'public'::regnamespace
+                           and relkind = 'r' and relname in ('accounts','transactions','families','goal_movement_operations')")" == t ]]; then
+    echo "   pass $pass: RLS still enabled"
+  else
+    echo "   pass $pass: rollback 24 disabled RLS: FAILED"; FAILED=1
+  fi
+done
 
 step "rollback 23b (twice: idempotency) restores the bodies of 21b/21c/20/22"
 for pass in 1 2; do
@@ -260,7 +290,7 @@ done
 step "test 90_rollback_check.sql"
 run_test "$TESTS/90_rollback_check.sql"
 
-step "re-apply 15–23b after the rollbacks"
+step "re-apply 15–24 after the rollbacks"
 apply_migrations
 
 echo
