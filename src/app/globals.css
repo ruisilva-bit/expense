@@ -792,6 +792,7 @@ ol.card.divide-y > li {
 }
 
 .select-option:hover,
+.select-option[data-focused="true"],
 .select-option[data-active="true"] {
   color: var(--foreground) !important;
   background: var(--surface-muted) !important;
