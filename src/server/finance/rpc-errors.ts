@@ -237,3 +237,16 @@ export function mapDeleteLoanPaymentRpcError(error: RpcErrorLike): MappedRpcErro
     fallbackMessage: "Não foi possível eliminar o pagamento.",
   });
 }
+
+// ---------------------------------------------------------------------------
+// dashboard_totals_v1 (SQL 26, T604): read-only, no business errors. Missing → the dashboard falls back
+// to the row-based totals; anything else is unexpected.
+
+export function mapDashboardTotalsRpcError(error: RpcErrorLike): MappedRpcError {
+  return mapHfRpcError(error, {
+    fn: "dashboard_totals_v1",
+    messages: {},
+    missingMessage: "Os totais do painel calculados na base de dados ainda não estão instalados.",
+    fallbackMessage: "Não foi possível calcular os totais do painel.",
+  });
+}

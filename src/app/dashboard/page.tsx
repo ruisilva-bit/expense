@@ -23,6 +23,7 @@ import {
   calculateTotalReceived,
   inferAccountTransferSide as inferTransferSide,
   sumFinancialTransactions,
+  type FinancialTotals,
 } from "@/lib/financial-totals";
 import { formatEur } from "@/lib/format";
 
@@ -63,6 +64,9 @@ type DashboardPayload = {
   recurring_month_paid?: number;
   recurring_month_to_pay?: number;
   reserved_goal_amount?: number;
+  /** T604: period totals from the server (SQL, no 1000-row cap); absent → summed from `txns`. */
+  totals?: FinancialTotals | null;
+  totals_source?: "sql" | "rows";
 };
 
 const toIsoDate = (date: Date) => {
@@ -218,7 +222,7 @@ export default function DashboardPage() {
     [txns, excludedCategorySet]
   );
 
-  const totals = sumFinancialTransactions(txns);
+  const totals = data?.totals ?? sumFinancialTransactions(txns);
   const totalReceived = calculateTotalReceived(totals);
   const totalSpent = totals.spent;
   const net = calculateNetBalance(totals);

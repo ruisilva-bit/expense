@@ -13,14 +13,14 @@ import {
   buildTransferLookupMap,
   canReusePrefetchedBalanceTimeline,
   collectTransferIds,
-  inferTransferSideFromDescription,
-  normalizeTransactionType,
-  transferSideFromType,
   type BalanceTimelineRow,
   type TransferLookupRow,
 } from "@/lib/transaction-balance";
+import { classifyDashboardRow, rowBasedDashboardTotals, type DashboardMonthTotals } from "@/lib/dashboard-totals";
+import type { FinancialTotals } from "@/lib/financial-totals";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { getCategorySpend, type CategorySpend } from "@/server/budgets/spend";
+import { getDashboardTotals, type DashboardTotalsOutcome } from "@/server/dashboard/totals";
 
 const LOAN_TAG_STRIP_REGEX = /\s*\[loan:[0-9a-fA-F-]{36}\]\s*/g;
 const TRANSFER_TAG_STRIP_REGEX = /\s*\[transfer:[0-9a-fA-F-]{36}(?::(?:source|dest))?\]\s*/g;
@@ -246,6 +246,9 @@ export async function GET(request: NextRequest) {
     .select("id,name,type,affects_loan,color")
     .eq("family_id", familyId) as unknown as Promise<CategoryQueryResult>;
 
+  // The rows feed the "recent transactions" list, the charts and the balance timeline: explicitly capped
+  // at BALANCE_TIMELINE_REUSE_LIMIT (1000, newest first). The period TOTALS do not use them since T604
+  // (dashboard_totals_v1 below), except as a fallback while SQL 26 is not applied.
   let txnsQuery = admin
     .from("transactions")
     .select(`id,amount,type,date,description,assigned_to,category_id,bank_account_id,created_at,${TX_META_SELECT}`)
@@ -271,13 +274,26 @@ export async function GET(request: NextRequest) {
     return [];
   });
 
-  const [membersRes, accountsRes, loansRes, categoriesRes, txnsRes, allTimeSpend] = await Promise.all([
+  // T604: period totals aggregated in SQL (no 1000-row truncation, F-11) on the accounts in scope.
+  const scopedAccountIds = accountIds.length ? accountIds : accessibleAccountIds;
+  const totalsPromise: Promise<DashboardTotalsOutcome> = getDashboardTotals(
+    { familyId },
+    { from: dateFrom || null, to: dateTo || null, accountIds: scopedAccountIds, memberIds }
+  ).catch((error: unknown) => ({
+    kind: "error" as const,
+    status: 500,
+    message: "Não foi possível calcular os totais do painel.",
+    cause: error,
+  }));
+
+  const [membersRes, accountsRes, loansRes, categoriesRes, txnsRes, allTimeSpend, totalsOutcome] = await Promise.all([
     admin.from("family_members").select("id,name,user_id").eq("family_id", familyId),
     admin.from("bank_accounts").select("id,name,balance").eq("family_id", familyId).in("id", accessibleAccountIds),
     loansPromise,
     categoriesPromise,
     txnsQuery,
     allTimeSpendPromise,
+    totalsPromise,
   ]);
 
 
@@ -286,6 +302,9 @@ export async function GET(request: NextRequest) {
   if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
   if (loansRes.error) return toErrorResponse(loansRes.error, { status: 400 });
   if (txnsRes.error) return toErrorResponse(txnsRes.error, { status: 400 });
+  if (totalsOutcome.kind === "error") {
+    return toErrorResponse(totalsOutcome.cause, { status: totalsOutcome.status, publicMessage: totalsOutcome.message });
+  }
 
   const categories = (categoriesRes.data ?? []) as CategoryRow[];
   const familyMembers = await filterHumanMembers((membersRes.data ?? []) as FamilyMemberRow[]);
@@ -343,7 +362,6 @@ export async function GET(request: NextRequest) {
   const today = todayInTimeZone();
   const monthStart = `${today.slice(0, 7)}-01`;
   const monthEnd = `${today.slice(0, 7)}-${String(daysInMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)))).padStart(2, "0")}`;
-  const scopedAccountIds = accountIds.length ? accountIds : accessibleAccountIds;
 
   const recurringPaidQuery = admin
     .from("transactions")
@@ -417,29 +435,17 @@ export async function GET(request: NextRequest) {
   const txns = rawTxns.map((txn) => {
     const meta = effectiveTransactionMeta(txn);
     const loanId = meta.loanId;
-    const transferTag = meta.transferId ? { id: meta.transferId, side: meta.transferSide } : null;
     const goalMove = meta.goalMove;
-    const normalizedType = goalMove && goalMove.moveType !== "spend"
-      ? "transfer"
-      : normalizeTransactionType(txn.type as string | null | undefined);
-    let transferSide = transferSideFromType(txn.type as string | null | undefined) ?? transferTag?.side ?? null;
-    if (!transferSide && transferTag?.id) {
-      const transfer = transferById.get(transferTag.id);
-      if (transfer) {
-        if (txn.bank_account_id === transfer.sourceAccountId) transferSide = "source";
-        if (txn.bank_account_id === transfer.destAccountId) transferSide = "dest";
-      }
-    }
-    if (!transferSide) {
-      transferSide = inferTransferSideFromDescription(txn.description as string | null | undefined);
-    }
+    // T604: the same classification dashboard_totals_v1 reproduces in SQL (src/lib/dashboard-totals.ts).
+    const classification = classifyDashboardRow(txn, transferById);
+    const normalizedType = classification.type;
     return {
       id: txn.id,
       bank_account_id: txn.bank_account_id,
       amount: txn.amount,
       type: normalizedType,
-      transfer_side: goalMove && goalMove.moveType !== "spend" ? null : transferSide,
-      goal_move_type: goalMove?.moveType ?? null,
+      transfer_side: classification.transfer_side,
+      goal_move_type: classification.goal_move_type,
       date: txn.date,
       description: stripSystemTags(txn.description as string | null | undefined),
       assigned_to: txn.assigned_to,
@@ -462,6 +468,21 @@ export async function GET(request: NextRequest) {
       loan: loanId ? { id: loanId, name: loanById.get(loanId) ?? "Loan" } : null,
     };
   });
+
+  // T604: SQL totals when SQL 26 is applied; until then the pre-T604 row-based totals (capped rows).
+  const totalsSource: "sql" | "rows" = totalsOutcome.kind === "ok" ? "sql" : "rows";
+  const totals: FinancialTotals =
+    totalsOutcome.kind === "ok"
+      ? {
+          income: totalsOutcome.totals.income,
+          spent: totalsOutcome.totals.spent,
+          accountTransferOut: totalsOutcome.totals.accountTransferOut,
+          accountTransferIn: totalsOutcome.totals.accountTransferIn,
+          goalTransferOut: totalsOutcome.totals.goalTransferOut,
+          goalTransferIn: totalsOutcome.totals.goalTransferIn,
+        }
+      : rowBasedDashboardTotals(rawTxns, { transferById, memberIds });
+  const totalsByMonth: DashboardMonthTotals[] | null = totalsOutcome.kind === "ok" ? totalsOutcome.totals.byMonth : null;
 
   const goalsRes = await admin.from("goals").select("current_amount,bank_account_id,account_id");
   if (goalsRes.error) {
@@ -565,5 +586,8 @@ export async function GET(request: NextRequest) {
     recurring_month_paid: recurringMonthPaid,
     recurring_month_to_pay: recurringMonthToPay,
     reserved_goal_amount: reservedGoalAmount,
+    totals,
+    totals_by_month: totalsByMonth,
+    totals_source: totalsSource,
   });
 }
