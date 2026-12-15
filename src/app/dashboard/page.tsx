@@ -11,8 +11,10 @@ import {
   CategoryChart,
   CategoryPercentageChart,
 } from "@/components/FamilyCharts";
+import { BudgetBar } from "@/components/BudgetBar";
 import { TransactionWizard } from "@/components/TransactionWizard";
 import { useAppState } from "@/context/AppState";
+import { topBudgetUsage } from "@/lib/budget-progress";
 import { buildCashFlowTrend } from "@/lib/cash-flow-trend";
 import { resolveCategoryColor } from "@/lib/category-color";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
@@ -56,6 +58,8 @@ type DashboardPayload = {
   loans: Array<{ id: string; name: string; remaining_amount: number }>;
   txns: Txn[];
   category_usage?: Record<string, number>;
+  budgets?: Array<{ id: string; category_id: string; monthly_amount: number }>;
+  category_spend_month?: Array<{ category_id: string; spent: number }>;
   recurring_month_paid?: number;
   recurring_month_to_pay?: number;
   reserved_goal_amount?: number;
@@ -289,6 +293,20 @@ export default function DashboardPage() {
       dateTo,
     });
   }, [filteredTxns, preset, customFrom, customTo]);
+
+  // T603: "gasto vs orçamento" of the current month (accounts in scope), top categories by % spent.
+  const budgetWidgetItems = (() => {
+    const spentById = new Map((data?.category_spend_month ?? []).map((row) => [row.category_id, row.spent]));
+    const nameById = new Map((data?.categories ?? []).map((category) => [category.id, category.name]));
+    return topBudgetUsage(
+      (data?.budgets ?? []).map((budget) => ({
+        categoryId: budget.category_id,
+        spent: spentById.get(budget.category_id) ?? 0,
+        budget: budget.monthly_amount,
+      })),
+      5
+    ).map((item) => ({ ...item, name: nameById.get(item.categoryId) ?? "Categoria" }));
+  })();
 
   const categoryUsageCount =
     data?.category_usage ??
@@ -575,6 +593,27 @@ export default function DashboardPage() {
                   </div>
                 </div>
               </div>
+
+              {budgetWidgetItems.length > 0 && (
+                <div className="card p-4 border border-slate-300 dark:border-slate-200/20 space-y-3" aria-labelledby="budget-widget-title" role="region">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 id="budget-widget-title" className="text-base font-semibold text-slate-800 dark:text-slate-50">
+                      Gasto vs orçamento (mês atual)
+                    </h3>
+                    <Link href="/categories" className="text-xs text-emerald-700 dark:text-emerald-400">
+                      Gerir orçamentos
+                    </Link>
+                  </div>
+                  <ul className="grid gap-3 sm:grid-cols-2">
+                    {budgetWidgetItems.map((item) => (
+                      <li key={item.categoryId} className="space-y-1">
+                        <p className="truncate text-sm font-medium">{item.name}</p>
+                        <BudgetBar label={`Orçamento mensal de ${item.name}`} spent={item.spent} budget={item.budget} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </section>
 
             <CashFlowTrendChart data={cashFlowTrend.data} granularity={cashFlowTrend.granularity} />
