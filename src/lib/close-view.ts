@@ -1,4 +1,4 @@
-import type { CloseAccountRule, ClosePlan } from "./monthly-close";
+import type { CloseAccountRule, CloseLine, ClosePlan } from "./monthly-close";
 
 export type BarGroup = { label: string; cents: number; color: string };
 
@@ -68,4 +68,37 @@ export function parseEuroInput(text: string): number | null {
 /** Cêntimos → texto editável "1606,21". */
 export function centsToInput(cents: number): string {
   return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+export type StoredCloseLine = {
+  key: string | null;
+  kind: string;
+  member_id: string | null;
+  category_id: string | null;
+  from_account_id: string | null;
+  to_account_id: string | null;
+  goal_id: string | null;
+  label: string;
+  rule_amount: number | string | null;
+  final_amount: number | string;
+};
+
+const toCents = (v: unknown) => Math.round(Number(v ?? 0) * 100);
+
+/** Linhas guardadas (`monthly_close_lines`) → linhas do plano. Usa a chave guardada; ignora as linhas `deadline:*`. */
+export function storedLinesToCloseLines(rows: StoredCloseLine[]): CloseLine[] {
+  return rows
+    .filter((r) => !(r.key ?? "").startsWith("deadline:"))
+    .map((r) => ({
+      key: r.key ?? `${r.kind}:${r.goal_id ?? r.from_account_id ?? r.member_id ?? r.label}`,
+      kind: r.kind as CloseLine["kind"],
+      label: r.label,
+      memberId: r.member_id ?? undefined,
+      categoryId: r.category_id ?? undefined,
+      fromAccountId: r.from_account_id ?? undefined,
+      toAccountId: r.to_account_id ?? undefined,
+      goalId: r.goal_id ?? undefined,
+      ruleCents: r.rule_amount == null ? null : toCents(r.rule_amount),
+      finalCents: toCents(r.final_amount),
+    }));
 }

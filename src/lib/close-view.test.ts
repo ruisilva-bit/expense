@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClosePlan, CloseLine } from "./monthly-close";
-import { groupPlanForBar, parseEuroInput } from "./close-view";
+import { groupPlanForBar, parseEuroInput, storedLinesToCloseLines, type StoredCloseLine } from "./close-view";
 
 const line = (key: string, kind: CloseLine["kind"], finalCents: number, label = key): CloseLine => ({
   key,
@@ -59,4 +59,21 @@ test("parseEuroInput", () => {
   assert.equal(parseEuroInput("abc"), null);
   assert.equal(parseEuroInput("-5"), null);
   assert.equal(parseEuroInput("1,234"), null);
+});
+
+test("storedLinesToCloseLines usa a chave guardada e ignora linhas deadline", () => {
+  const row = (over: Partial<StoredCloseLine>): StoredCloseLine => ({
+    key: "goal:g1", kind: "allocation", member_id: null, category_id: null, from_account_id: null,
+    to_account_id: null, goal_id: "g1", label: "Férias", rule_amount: "120.00", final_amount: "120.00", ...over,
+  });
+  const lines = storedLinesToCloseLines([
+    row({}),
+    row({ key: "events", goal_id: "ge", label: "Prendas de Natal", rule_amount: 40, final_amount: 40 }),
+    row({ key: "remainder", goal_id: "gr", label: "Fundo de Emergência", rule_amount: "85.50", final_amount: "85.50" }),
+    row({ key: "deadline:g1", label: "Prazo: Férias", rule_amount: null, final_amount: 0 }),
+  ]);
+  assert.deepEqual(lines.map((l) => l.key), ["goal:g1", "events", "remainder"]);
+  assert.equal(lines[0].finalCents, 12000);
+  assert.equal(lines[1].label, "Prendas de Natal");
+  assert.equal(lines[2].finalCents, 8550);
 });

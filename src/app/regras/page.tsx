@@ -64,7 +64,6 @@ export default function RulesPage() {
   const fixedGoals = (rules?.goals ?? []).filter(
     (g) => !g.deadline && ((g.fixedAmount !== null && !d.removedGoals.includes(g.goalId)) || d.addedGoals.includes(g.goalId)),
   );
-  
   const goalOptions = (rules?.goals ?? []).map((g) => ({ value: g.goalId, label: g.name }));
   const remainderId = d.remainder ?? rules?.remainderGoalId ?? "";
   const eventsId = d.events ?? rules?.eventsGoalId ?? "";

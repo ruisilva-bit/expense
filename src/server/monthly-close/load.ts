@@ -1,5 +1,6 @@
 import "server-only";
-import type { CloseAccountRule, CloseEvent, CloseGoal, CloseIncomeInput, ClosePlan, CloseLine, ClosePlanInput } from "@/lib/monthly-close";
+import type { CloseAccountRule, CloseEvent, CloseGoal, CloseIncomeInput, ClosePlan, ClosePlanInput } from "@/lib/monthly-close";
+import { storedLinesToCloseLines, type StoredCloseLine } from "@/lib/close-view";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { MonthlyCloseError, throwDbError } from "./errors";
 
@@ -194,8 +195,6 @@ async function loadPreviousIncomes(
   return out;
 }
 
-const EVENTS_LABEL = "Presentes/Eventos do mês";
-
 /** Lines of a confirmed close, as a read-only plan (cents). Keys are rebuilt as `computeClosePlan` makes them. */
 export async function loadClosedPlan(familyId: string, closeId: string): Promise<ClosePlan | null> {
   const db = supabaseAdmin();
@@ -207,38 +206,12 @@ export async function loadClosedPlan(familyId: string, closeId: string): Promise
   const lineRows = await rows(
     db
       .from("monthly_close_lines")
-      .select("position,kind,member_id,category_id,from_account_id,to_account_id,goal_id,label,rule_amount,final_amount")
+      .select("position,key,kind,member_id,category_id,from_account_id,to_account_id,goal_id,label,rule_amount,final_amount")
       .eq("close_id", closeId)
       .order("position", { ascending: true }),
     "Não foi possível carregar as linhas do fecho.",
   );
-  const lastAllocation = lineRows.reduce((acc, r, i) => (r.kind === "allocation" ? i : acc), -1);
-  const lines: CloseLine[] = lineRows.map((r, i) => {
-    const kind = String(r.kind) as CloseLine["kind"];
-    const label = String(r.label);
-    const key =
-      kind === "income"
-        ? `income:${r.member_id}:${r.category_id}`
-        : kind === "transfer"
-          ? `transfer:${r.from_account_id ?? r.member_id}`
-          : i === lastAllocation
-            ? "remainder"
-            : label === EVENTS_LABEL
-              ? "events"
-              : `goal:${r.goal_id}`;
-    return {
-      key,
-      kind,
-      label,
-      memberId: (r.member_id as string | null) ?? undefined,
-      categoryId: (r.category_id as string | null) ?? undefined,
-      fromAccountId: (r.from_account_id as string | null) ?? undefined,
-      toAccountId: (r.to_account_id as string | null) ?? undefined,
-      goalId: (r.goal_id as string | null) ?? undefined,
-      ruleCents: r.rule_amount == null ? null : toCents(r.rule_amount),
-      finalCents: toCents(r.final_amount),
-    };
-  });
+  const lines = storedLinesToCloseLines(lineRows as unknown as StoredCloseLine[]);
   const totalIncomeCents = lines.filter((l) => l.kind === "income").reduce((s, l) => s + l.finalCents, 0);
   return { lines, totalIncomeCents, distributedCents: totalIncomeCents, deficitCents: 0, goalDeadlineUpdates: [] };
 }
