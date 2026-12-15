@@ -301,6 +301,42 @@ begin
   raise notice 'ok   29: the rollback refuses when a created account has movements (%)', current_setting('hf51.err');
 end $$;
 
+-- A loan with only bank_account_id (the T407 insert) on the new Rui account: bank_account_id
+-- cascades on delete, so the rollback must refuse instead of deleting the loan.
+begin;
+insert into public.loans (id, family_id, bank_account_id, name, total_amount, remaining_amount, monthly_payment)
+select 'd5100000-0000-0000-0000-0000000000fe', 'f5100000-0000-0000-0000-000000000051', id, 'Empréstimo Rui', 1000, 1000, 50
+  from public.bank_accounts where owner_member_id = 'a5100000-0000-0000-0000-000000000001';
+\set ON_ERROR_STOP 0
+\ir ../sql/rollback/29_accounts_owner_migration.sql
+\set ON_ERROR_STOP 1
+rollback;
+select set_config('hf51.err', :'LAST_ERROR_MESSAGE', false);
+do $$
+begin
+  assert current_setting('hf51.err') like 'rollback 29: a conta "Rui"%loans=1%', current_setting('hf51.err');
+  assert hf_51.snapshot() = current_setting('hf51.snap1'), 'refused rollback changed data';
+  assert to_regclass('public.accounts_owner_migration_backup') is not null, 'refused rollback dropped the backup';
+  raise notice 'ok   29: the rollback refuses when a loan (bank_account_id only) is on a created account (%)', current_setting('hf51.err');
+end $$;
+
+-- A goal with only the legacy account_id on the new Jéssica account: refused too.
+begin;
+insert into public.goals (id, user_id, account_id, bank_account_id, name, target_amount, current_amount)
+select 'e5100000-0000-0000-0000-0000000000fe', '51000000-0000-0000-0000-000000000002', id, null, 'Poupança Jé', 100, 0
+  from public.bank_accounts where owner_member_id = 'a5100000-0000-0000-0000-000000000002';
+\set ON_ERROR_STOP 0
+\ir ../sql/rollback/29_accounts_owner_migration.sql
+\set ON_ERROR_STOP 1
+rollback;
+select set_config('hf51.err', :'LAST_ERROR_MESSAGE', false);
+do $$
+begin
+  assert current_setting('hf51.err') like 'rollback 29: a conta "Jéssica"%goals=1%', current_setting('hf51.err');
+  assert hf_51.snapshot() = current_setting('hf51.snap1'), 'refused rollback changed data';
+  raise notice 'ok   29: the rollback refuses when a goal (legacy account_id only) is on a created account';
+end $$;
+
 -- ============================================================================ rollback (twice)
 \ir ../sql/rollback/29_accounts_owner_migration.sql
 do $$

@@ -2,7 +2,9 @@
 -- (accounts_owner_migration_backup, legacy_salary_move_backup), then drops them:
 --   * deletes the seeded rules/settings (only the rows 29 inserted);
 --   * deletes the accounts "Rui" / "Jéssica" 29 created (and their account_members) — REFUSED with
---     "rollback 29: …" if either already has transactions, transfers, goals, recurring rows or loans;
+--     "rollback 29: …" if any transaction, transfer, goal, recurring row or loan points at either one
+--     through any of its account columns (bank_account_id, legacy account_id, source/dest), since
+--     several of those FKs cascade on delete;
 --   * puts the moved salaries back on their original accounts;
 --   * restores the previous target/deadline of "Fundo de Emergência" and is_annual of the 5 goals,
 --     and goals.target_amount NOT NULL if 29 dropped it (only when no goal has a null target);
@@ -13,7 +15,10 @@
 do $$
 declare
   r record;
+  v_ref record;
   v_uses bigint;
+  v_n bigint;
+  v_detail text;
 begin
   if to_regclass('public.accounts_owner_migration_backup') is null then
     drop table if exists public.legacy_salary_move_backup;
@@ -28,17 +33,28 @@ begin
       left join public.bank_accounts b on b.id = x.object_id
      where x.kind = 'created_account'
   loop
-    v_uses := (select count(*) from public.transactions where bank_account_id = r.id)
-            + (select count(*) from public.transfers where source_account_id = r.id or dest_account_id = r.id)
-            + (select count(*) from public.goals where bank_account_id = r.id)
-            + (select count(*) from public.recurring_transactions where bank_account_id = r.id);
-    if exists (select 1 from information_schema.columns where table_schema = 'public'
-                and table_name = 'loans' and column_name = 'account_id') then
-      v_uses := v_uses + (select count(*) from public.loans where account_id = r.id);
-    end if;
+    -- Every table/column that can point at the account (legacy columns included), counted only
+    -- where the column exists: one row counts once even if several of its columns match.
+    v_uses := 0;
+    v_detail := '';
+    for v_ref in
+      select v.tbl, string_agg(format('%I = $1', c.column_name), ' or ' order by c.column_name) as cond
+        from (values ('transactions'), ('transfers'), ('goals'), ('recurring_transactions'), ('loans')) as v(tbl)
+        join information_schema.columns c
+          on c.table_schema = 'public' and c.table_name = v.tbl
+         and c.column_name in ('bank_account_id', 'account_id', 'source_account_id', 'dest_account_id')
+       group by v.tbl
+       order by v.tbl
+    loop
+      execute format('select count(*) from public.%I where %s', v_ref.tbl, v_ref.cond) into v_n using r.id;
+      if v_n > 0 then
+        v_uses := v_uses + v_n;
+        v_detail := v_detail || format(' %s=%s', v_ref.tbl, v_n);
+      end if;
+    end loop;
     if v_uses > 0 then
-      raise exception 'rollback 29: a conta "%" (%) já tem % movimento(s)/poupança(s)/recorrência(s)/empréstimo(s); mova-os ou apague-os antes de reverter',
-        r.name, r.id, v_uses;
+      raise exception 'rollback 29: a conta "%" (%) está em uso (% linha(s):%); mova-as ou apague-as antes de reverter',
+        r.name, r.id, v_uses, v_detail;
     end if;
   end loop;
 
