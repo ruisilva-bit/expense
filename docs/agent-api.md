@@ -1,0 +1,91 @@
+# API do agente: fecho mensal
+
+Este documento explica como o utilizador **Agent** pré-visualiza e confirma o fecho mensal, e como lê os eventos do ano.
+
+- Substitua `https://<o-teu-dominio>` pelo endereço da aplicação.
+- Todos os pedidos usam o cabeçalho `Authorization: Bearer <token do utilizador Agent>`.
+- `familyId` é o identificador da família. O mês é sempre o primeiro dia do mês (`AAAA-MM-01`).
+- Os valores são em euros, com no máximo 2 casas decimais (por exemplo, `1500.50`).
+
+## Contas
+
+As despesas do dia a dia são registadas nas contas **Conjunta**, **Rui** e **Jéssica**. As contas pessoais são também as donas dos rendimentos: o fecho cria a receita na conta pessoal de cada pessoa, transfere o excedente para a Conjunta e distribui-o pelas poupanças.
+
+## 1. Ver a proposta do mês
+
+Usa os rendimentos do último fecho confirmado (ou valores a zero, se ainda não houver fecho).
+
+```bash
+curl -s "https://<o-teu-dominio>/api/monthly-close?familyId=<familyId>&month=2026-12-01" \
+  -H "Authorization: Bearer <token do utilizador Agent>"
+```
+
+Resposta: `{ input, plan, existingClose }`. Se `existingClose` não for `null`, o mês já está fechado.
+
+## 2. Pré-visualizar com rendimentos concretos
+
+```bash
+curl -s -X POST "https://<o-teu-dominio>/api/monthly-close?preview=1" \
+  -H "Authorization: Bearer <token do utilizador Agent>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "familyId": "<familyId>",
+    "month": "2026-12-01",
+    "incomes": [
+      { "memberId": "<memberId>", "categoryId": "<categoryId de rendimento>", "amount": 1500 },
+      { "memberId": "<memberId>", "categoryId": "<categoryId de rendimento>", "amount": 150.5 }
+    ],
+    "overrides": { "events": 40 }
+  }'
+```
+
+- `incomes`: no máximo 10 linhas; cada categoria tem de ser uma categoria de rendimento da família.
+- `overrides` (opcional): altera apenas linhas de afetação, por chave (`goal:<goalId>` ou `events`), em euros. O resto nunca é alterável.
+- O plano devolve `lines`, `totalIncomeCents`, `distributedCents`, `deficitCents` (em cêntimos) e `goalDeadlineUpdates`.
+
+## 3. Confirmar o fecho
+
+O corpo é o mesmo da pré-visualização, sem `?preview=1`. O servidor recalcula sempre o plano e não aceita linhas enviadas pelo cliente.
+
+```bash
+curl -s -X POST "https://<o-teu-dominio>/api/monthly-close" \
+  -H "Authorization: Bearer <token do utilizador Agent>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "familyId": "<familyId>",
+    "month": "2026-12-01",
+    "incomes": [
+      { "memberId": "<memberId>", "categoryId": "<categoryId de rendimento>", "amount": 1500 }
+    ]
+  }'
+```
+
+Resposta `201`: `{ "closeId": "<id>" }`. Erros frequentes:
+
+| Estado | `code` | Significado |
+| --- | --- | --- |
+| 400 | `plan_has_deficit` | Os rendimentos não chegam para as regras definidas. Não é criado nenhum movimento. |
+| 409 | `close_already_exists` | O mês já foi fechado (pelo ecrã ou por outro pedido). |
+
+## 4. Anular um fecho
+
+```bash
+curl -s -X POST "https://<o-teu-dominio>/api/monthly-close/<closeId>/void" \
+  -H "Authorization: Bearer <token do utilizador Agent>" \
+  -H "Content-Type: application/json" \
+  -d '{ "familyId": "<familyId>" }'
+```
+
+Se algum movimento criado pelo fecho tiver sido editado ou eliminado entretanto, a resposta é `409` e nada é revertido.
+
+## 5. Ler os eventos e as regras
+
+```bash
+curl -s "https://<o-teu-dominio>/api/monthly-close/events?familyId=<familyId>" \
+  -H "Authorization: Bearer <token do utilizador Agent>"
+
+curl -s "https://<o-teu-dominio>/api/monthly-close/rules?familyId=<familyId>" \
+  -H "Authorization: Bearer <token do utilizador Agent>"
+```
+
+Os eventos são `{ id, name, month, day, amount }`. Criar, alterar e eliminar eventos (`POST`, `PATCH`, `DELETE` em `/api/monthly-close/events`) e alterar as regras (`PUT /api/monthly-close/rules`) é reservado aos proprietários da família.

@@ -1,0 +1,190 @@
+import "server-only";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import type { RulesPutInput } from "@/lib/validation/monthly-close";
+import { MonthlyCloseError, throwDbError } from "./errors";
+
+type Row = Record<string, unknown>;
+type Res = { data: unknown; error: { code?: string | null; message?: string } | null };
+
+const euros = (v: unknown) => Number(v ?? 0);
+
+async function rows(query: PromiseLike<Res>, fallback: string): Promise<Row[]> {
+  const res = await query;
+  if (res.error) throwDbError(res.error, fallback);
+  return (res.data ?? []) as Row[];
+}
+
+async function check(query: PromiseLike<Res>, fallback: string) {
+  const res = await query;
+  if (res.error) throwDbError(res.error, fallback);
+}
+
+export type CloseRules = {
+  accounts: { accountId: string; name: string; ownerMemberId: string | null; fixedAmount: number | null }[];
+  goals: { goalId: string; name: string; isAnnual: boolean; deadline: string | null; fixedAmount: number | null }[];
+  remainderGoalId: string | null;
+  eventsGoalId: string | null;
+};
+
+/** Rules shown on the settings screen: all non-archived accounts and the goals of the shared account. */
+export async function getRules(familyId: string): Promise<CloseRules> {
+  const db = supabaseAdmin();
+  const [accounts, accountRules, goalRules, settings] = await Promise.all([
+    rows(
+      db.from("bank_accounts").select("id,name,owner_member_id").eq("family_id", familyId).is("archived_at", null),
+      "Não foi possível carregar as contas.",
+    ),
+    rows(db.from("monthly_close_account_rules").select("bank_account_id,fixed_amount").eq("family_id", familyId), "Não foi possível carregar as regras."),
+    rows(db.from("monthly_close_goal_rules").select("goal_id,fixed_amount").eq("family_id", familyId), "Não foi possível carregar as regras."),
+    rows(db.from("monthly_close_settings").select("remainder_goal_id,events_goal_id").eq("family_id", familyId), "Não foi possível carregar as definições."),
+  ]);
+  const shared = accounts.find((a) => a.owner_member_id == null);
+  const goals = shared
+    ? await rows(
+        db.from("goals").select("id,name,deadline,is_annual").eq("family_id", familyId).eq("bank_account_id", String(shared.id)),
+        "Não foi possível carregar as poupanças.",
+      )
+    : [];
+  const accRule = new Map(accountRules.map((r) => [String(r.bank_account_id), euros(r.fixed_amount)]));
+  const goalRule = new Map(goalRules.map((r) => [String(r.goal_id), euros(r.fixed_amount)]));
+  return {
+    accounts: accounts.map((a) => ({
+      accountId: String(a.id),
+      name: String(a.name),
+      ownerMemberId: (a.owner_member_id as string | null) ?? null,
+      fixedAmount: accRule.get(String(a.id)) ?? null,
+    })),
+    goals: goals.map((g) => ({
+      goalId: String(g.id),
+      name: String(g.name),
+      isAnnual: g.is_annual === true,
+      deadline: g.deadline ? String(g.deadline).slice(0, 10) : null,
+      fixedAmount: goalRule.get(String(g.id)) ?? null,
+    })),
+    remainderGoalId: (settings[0]?.remainder_goal_id as string | null) ?? null,
+    eventsGoalId: (settings[0]?.events_goal_id as string | null) ?? null,
+  };
+}
+
+/** Replaces the rules of the family. Every id must belong to the family (accounts not archived). */
+export async function putRules(familyId: string, input: RulesPutInput): Promise<void> {
+  const db = supabaseAdmin();
+  const accountIds = input.accounts.map((a) => a.accountId);
+  const goalIds = [...new Set([...input.goals.map((g) => g.goalId), input.remainderGoalId, ...(input.eventsGoalId ? [input.eventsGoalId] : [])])];
+
+  if (accountIds.length > 0) {
+    const found = await rows(
+      db.from("bank_accounts").select("id").eq("family_id", familyId).is("archived_at", null).in("id", accountIds),
+      "Não foi possível validar as contas.",
+    );
+    if (found.length !== new Set(accountIds).size) throw new MonthlyCloseError(400, "Conta bancária não encontrada ou arquivada.");
+  }
+  const foundGoals = await rows(
+    db.from("goals").select("id").eq("family_id", familyId).in("id", goalIds),
+    "Não foi possível validar as poupanças.",
+  );
+  if (foundGoals.length !== goalIds.length) throw new MonthlyCloseError(400, "Poupança não encontrada.");
+
+  await check(
+    db.from("monthly_close_settings").upsert(
+      {
+        family_id: familyId,
+        remainder_goal_id: input.remainderGoalId,
+        events_goal_id: input.eventsGoalId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "family_id" },
+    ),
+    "Não foi possível guardar as definições.",
+  );
+
+  await check(
+    db.from("monthly_close_account_rules").delete().eq("family_id", familyId),
+    "Não foi possível guardar as regras das contas.",
+  );
+  if (input.accounts.length > 0) {
+    await check(
+      db.from("monthly_close_account_rules").insert(
+        input.accounts.map((a) => ({ bank_account_id: a.accountId, family_id: familyId, fixed_amount: a.fixedAmount })),
+      ),
+      "Não foi possível guardar as regras das contas.",
+    );
+  }
+
+  await check(
+    db.from("monthly_close_goal_rules").delete().eq("family_id", familyId),
+    "Não foi possível guardar as regras das poupanças.",
+  );
+  if (input.goals.length > 0) {
+    await check(
+      db.from("monthly_close_goal_rules").insert(
+        input.goals.map((g) => ({ goal_id: g.goalId, family_id: familyId, fixed_amount: g.fixedAmount })),
+      ),
+      "Não foi possível guardar as regras das poupanças.",
+    );
+  }
+}
+
+export type CloseEventRow = { id: string; name: string; month: number; day: number | null; amount: number };
+
+const toEvent = (r: Row): CloseEventRow => ({
+  id: String(r.id),
+  name: String(r.name),
+  month: Number(r.month),
+  day: r.day == null ? null : Number(r.day),
+  amount: euros(r.amount),
+});
+
+export async function listEvents(familyId: string): Promise<CloseEventRow[]> {
+  const data = await rows(
+    supabaseAdmin()
+      .from("monthly_close_events")
+      .select("id,name,month,day,amount")
+      .eq("family_id", familyId)
+      .order("month", { ascending: true })
+      .order("day", { ascending: true }),
+    "Não foi possível carregar os eventos.",
+  );
+  return data.map(toEvent);
+}
+
+export async function createEvent(
+  familyId: string,
+  e: { name: string; month: number; day?: number | null; amount: number },
+): Promise<CloseEventRow> {
+  const res = await supabaseAdmin()
+    .from("monthly_close_events")
+    .insert({ family_id: familyId, name: e.name, month: e.month, day: e.day ?? null, amount: e.amount })
+    .select("id,name,month,day,amount")
+    .single();
+  if (res.error) throwDbError(res.error, "Não foi possível guardar o evento.");
+  return toEvent(res.data as Row);
+}
+
+export async function updateEvent(
+  familyId: string,
+  id: string,
+  e: { name: string; month: number; day?: number | null; amount: number },
+): Promise<CloseEventRow> {
+  const res = await supabaseAdmin()
+    .from("monthly_close_events")
+    .update({ name: e.name, month: e.month, day: e.day ?? null, amount: e.amount })
+    .eq("id", id)
+    .eq("family_id", familyId)
+    .select("id,name,month,day,amount")
+    .maybeSingle();
+  if (res.error) throwDbError(res.error, "Não foi possível guardar o evento.");
+  if (!res.data) throw new MonthlyCloseError(404, "Evento não encontrado.");
+  return toEvent(res.data as Row);
+}
+
+export async function deleteEvent(familyId: string, id: string): Promise<void> {
+  const res = await supabaseAdmin()
+    .from("monthly_close_events")
+    .delete()
+    .eq("id", id)
+    .eq("family_id", familyId)
+    .select("id");
+  if (res.error) throwDbError(res.error, "Não foi possível remover o evento.");
+  if (!res.data || res.data.length === 0) throw new MonthlyCloseError(404, "Evento não encontrado.");
+}
