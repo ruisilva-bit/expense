@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { lockBodyScroll } from "@/lib/body-scroll-lock";
+import { nextFocusIndex } from "@/lib/focus-trap";
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 type AppDialogProps = {
   open: boolean;
@@ -21,21 +25,67 @@ export function AppDialog({
   children,
   maxWidthClassName = "max-w-lg",
 }: AppDialogProps) {
+  const titleId = useId();
+  const panelRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
   useEffect(() => {
     if (!open) return;
 
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const getFocusable = () =>
+      Array.from(panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []).filter(
+        (element) => !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true"
+      );
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") {
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusable = getFocusable();
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !panel.contains(active) || focusable.length === 0) {
+        event.preventDefault();
+        (focusable[0] ?? panel).focus();
+        return;
+      }
+      const current = focusable.indexOf(active);
+      const next = nextFocusIndex(current, focusable.length, event.shiftKey);
+      // Only intervene at the edges; let the browser move focus otherwise.
+      const atEdge = event.shiftKey ? current <= 0 : current === focusable.length - 1;
+      if (atEdge || current < 0) {
+        event.preventDefault();
+        focusable[next]?.focus();
+      }
     };
 
     const releaseLock = lockBodyScroll();
     window.addEventListener("keydown", onKeyDown);
 
+    // Initial focus: first focusable element of the body, falling back to the panel itself.
+    const frame = window.requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel || panel.contains(document.activeElement)) return;
+      const bodyTarget = panel.querySelector<HTMLElement>(`.dialog-body ${FOCUSABLE_SELECTOR.split(", ").join(", .dialog-body ")}`);
+      (bodyTarget ?? getFocusable()[0] ?? panel).focus();
+    });
+
     return () => {
+      window.cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onKeyDown);
       releaseLock();
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 
@@ -44,17 +94,20 @@ export function AppDialog({
       className="dialog-scrim fixed inset-0 z-[70] flex items-end justify-center p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <section
-        className={`dialog-panel w-full ${maxWidthClassName}`}
+        ref={panelRef}
+        tabIndex={-1}
+        className={`dialog-panel w-full outline-none ${maxWidthClassName}`}
       >
         <header className="dialog-header flex items-start justify-between border-b px-4 py-3 sm:px-5">
           <div>
             {subtitle && <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{subtitle}</p>}
-            <h3 className="text-xl">{title}</h3>
+            <h3 id={titleId} className="text-xl">{title}</h3>
           </div>
           <button type="button" className="btn btn-ghost px-3 py-1.5 text-sm" onClick={onClose}>
             Close
