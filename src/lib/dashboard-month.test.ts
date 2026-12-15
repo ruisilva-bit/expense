@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { CloseAccountRule } from "./monthly-close";
+import {
+  addMonths,
+  analysisSeries,
+  incomeMonthOf,
+  isSpendingRow,
+  summarizeMonth,
+  type DashboardTxRow,
+} from "./dashboard-month";
+
+const accounts: CloseAccountRule[] = [
+  { accountId: "conj", ownerMemberId: null, name: "Conjunta", fixedCents: 65000 },
+  { accountId: "a-rui", ownerMemberId: "rui", name: "Rui", fixedCents: 15000 },
+  { accountId: "a-jes", ownerMemberId: "jes", name: "Jéssica", fixedCents: 15000 },
+];
+
+let seq = 0;
+const row = (over: Partial<DashboardTxRow>): DashboardTxRow => ({
+  id: `t${++seq}`,
+  amount: 10,
+  type: "expense",
+  date: "2026-12-05",
+  reference_month: null,
+  bank_account_id: "conj",
+  assigned_to: null,
+  member_name: null,
+  category_id: "super",
+  category_name: "Supermercado",
+  category_color: "#0f8b7e",
+  description: null,
+  ...over,
+});
+
+test("spending excludes transfers, goal allocate and release; goal spend counts", () => {
+  const rows = [
+    row({ amount: 100 }),
+    row({ amount: 50, type: "transfer", transfer_id: "11111111-1111-4111-8111-111111111111", transfer_side: "source" }),
+    row({ amount: 40, type: "transfer_out" }),
+    row({ amount: 30, type: "expense", goal_id: "g1", goal_move_type: "allocate" }),
+    row({ amount: 20, type: "transfer", goal_id: "g1", goal_move_type: "release" }),
+    row({ amount: 7, type: "expense", goal_id: "g1", goal_move_type: "spend" }),
+    row({ amount: null }),
+    row({ amount: "abc" }),
+  ];
+  const s = summarizeMonth(rows, accounts, "2026-12-01", "conj");
+  assert.equal(s.spentCents, 10700);
+  assert.equal(isSpendingRow(rows[1]), false);
+  assert.equal(isSpendingRow(rows[3]), false);
+  assert.equal(isSpendingRow(rows[5]), true);
+});
+
+test("legacy tag-only goal allocate is not spending", () => {
+  const r = row({ amount: 30, description: "Reserva [goal:11111111-1111-4111-8111-111111111111] [goal-move:allocate]" });
+  assert.equal(isSpendingRow(r), false);
+});
+
+test("spending counts by the expense date inside the calendar month", () => {
+  const rows = [row({ date: "2026-11-30", amount: 99 }), row({ date: "2026-12-01", amount: 1 }), row({ date: "2027-01-01", amount: 5 })];
+  assert.equal(summarizeMonth(rows, accounts, "2026-12-01", "conj").spentCents, 100);
+});
+
+test("an income on 2026-11-27 with reference_month 2026-12-01 counts for December, not November", () => {
+  const rows = [
+    row({
+      type: "income",
+      amount: 1606.21,
+      date: "2026-11-27",
+      reference_month: "2026-12-01",
+      assigned_to: "rui",
+      member_name: "Rui",
+      category_id: "sal",
+      category_name: "Salário",
+    }),
+    row({
+      type: "income",
+      amount: 142.6,
+      date: "2026-11-28",
+      reference_month: "2026-12-01",
+      assigned_to: "rui",
+      member_name: "Rui",
+      category_id: "sub",
+      category_name: "Subsídio de alimentação",
+    }),
+    row({ type: "income", amount: 12, date: "2026-12-03", assigned_to: "rui", member_name: "Rui", category_name: "Reembolso" }),
+  ];
+  const dec = summarizeMonth(rows, accounts, "2026-12-01", "conj");
+  assert.deepEqual(dec.incomeByMember, [
+    { memberId: "rui", name: "Rui", salaryCents: 160621, allowanceCents: 14260, otherCents: 1200 },
+  ]);
+  const nov = summarizeMonth(rows, accounts, "2026-11-01", "conj");
+  assert.deepEqual(nov.incomeByMember, []);
+  assert.equal(incomeMonthOf({ date: "2026-11-27", reference_month: null }), "2026-11-01");
+});
+
+test("availableCents = fixed - spent, and can go negative", () => {
+  const ok = summarizeMonth([row({ amount: 380 })], accounts, "2026-12-01", "conj");
+  assert.equal(ok.fixedCents, 65000);
+  assert.equal(ok.availableCents, 27000);
+  const over = summarizeMonth([row({ amount: 200, bank_account_id: "a-rui" })], accounts, "2026-12-01", "a-rui");
+  assert.equal(over.fixedCents, 15000);
+  assert.equal(over.spentCents, 20000);
+  assert.equal(over.availableCents, -5000);
+});
+
+test("scope filters spending by account; all sums every account", () => {
+  const rows = [row({ amount: 10 }), row({ amount: 20, bank_account_id: "a-rui" }), row({ amount: 40, bank_account_id: "archived" })];
+  assert.equal(summarizeMonth(rows, accounts, "2026-12-01", "conj").spentCents, 1000);
+  assert.equal(summarizeMonth(rows, accounts, "2026-12-01", "a-rui").spentCents, 2000);
+  const all = summarizeMonth(rows, accounts, "2026-12-01", "all");
+  assert.equal(all.spentCents, 3000);
+  assert.equal(all.fixedCents, 95000);
+});
+
+test("perAccount is empty outside all and filled for all", () => {
+  const rows = [row({ amount: 380 }), row({ amount: 90, bank_account_id: "a-rui" })];
+  assert.deepEqual(summarizeMonth(rows, accounts, "2026-12-01", "conj").perAccount, []);
+  assert.deepEqual(summarizeMonth(rows, accounts, "2026-12-01", "a-rui").perAccount, []);
+  assert.deepEqual(summarizeMonth(rows, accounts, "2026-12-01", "all").perAccount, [
+    { accountId: "conj", name: "Conjunta", fixedCents: 65000, spentCents: 38000, availableCents: 27000 },
+    { accountId: "a-rui", name: "Rui", fixedCents: 15000, spentCents: 9000, availableCents: 6000 },
+    { accountId: "a-jes", name: "Jéssica", fixedCents: 15000, spentCents: 0, availableCents: 15000 },
+  ]);
+});
+
+test("byCategory is sorted by amount and share adds up to 100", () => {
+  const rows = [
+    row({ amount: 1, category_id: "a", category_name: "A" }),
+    row({ amount: 1, category_id: "b", category_name: "B" }),
+    row({ amount: 1, category_id: "c", category_name: "C", category_color: null }),
+    row({ amount: 2, category_id: null, category_name: null }),
+  ];
+  const s = summarizeMonth(rows, accounts, "2026-12-01", "conj");
+  assert.equal(s.byCategory[0].categoryId, null);
+  assert.equal(s.byCategory[0].name, "Sem categoria");
+  assert.equal(s.byCategory[0].cents, 200);
+  const total = s.byCategory.reduce((sum, c) => sum + c.share, 0);
+  assert.ok(Math.abs(total - 100) <= 1, `share total ${total}`);
+  assert.equal(s.byCategory.find((c) => c.categoryId === "c")?.color, null);
+});
+
+test("no spending gives an empty category list (no division by zero)", () => {
+  const s = summarizeMonth([], accounts, "2026-12-01", "conj");
+  assert.deepEqual(s.byCategory, []);
+  assert.equal(s.spentCents, 0);
+  assert.equal(s.availableCents, 65000);
+});
+
+test("addMonths walks across years", () => {
+  assert.equal(addMonths("2026-12-01", 1), "2027-01-01");
+  assert.equal(addMonths("2026-01-01", -1), "2025-12-01");
+  assert.equal(addMonths("2026-12-01", -11), "2026-01-01");
+});
+
+test("analysisSeries groups spending per account and income per member by month and year", () => {
+  const rows = [
+    row({ amount: 10, date: "2026-11-03" }),
+    row({ amount: 5, date: "2026-12-03", bank_account_id: "a-rui" }),
+    row({ amount: 4, date: "2026-12-04", bank_account_id: "archived" }),
+    row({ type: "income", amount: 100, date: "2026-11-27", reference_month: "2026-12-01", assigned_to: "rui" }),
+  ];
+  const months = analysisSeries(rows, accounts, ["2026-11-01", "2026-12-01"], "month");
+  assert.deepEqual(months[0], { period: "2026-11-01", spend: { conj: 1000 }, income: {} });
+  assert.deepEqual(months[1], { period: "2026-12-01", spend: { "a-rui": 500 }, income: { rui: 10000 } });
+  const years = analysisSeries(rows, accounts, ["2026"], "year");
+  assert.deepEqual(years[0].spend, { conj: 1000, "a-rui": 500 });
+});
