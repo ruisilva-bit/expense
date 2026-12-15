@@ -4,7 +4,8 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "HomeFund",
     short_name: "HomeFund",
-    description: "Multi-user household finance tracking",
+    description: "Gestão de finanças familiares para vários utilizadores",
+    lang: "pt-PT",
     start_url: "/",
     display: "standalone",
     background_color: "#020617",

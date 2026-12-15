@@ -83,7 +83,7 @@ const themeInitScript = `
 
 export const metadata: Metadata = {
   title: "HomeFund",
-  description: "HomeFund - multi-user household finance tracking",
+  description: "HomeFund - gestão de finanças familiares para vários utilizadores",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: "/icon.png",
@@ -109,7 +109,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <html
-      lang="en"
+      lang="pt-PT"
       className={fontVariables}
       data-visual-theme="minimal"
       suppressHydrationWarning

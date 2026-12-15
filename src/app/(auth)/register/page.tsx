@@ -32,9 +32,9 @@ export default function RegisterPage() {
   return (
     <main className="auth-card">
       <div>
-        <p className="page-kicker">Get started</p>
-        <h2 className="mt-2 text-3xl font-semibold tracking-tight">Create your HomeFund account</h2>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Set up your access and continue to your family workspace.</p>
+        <p className="page-kicker">Comece agora</p>
+        <h2 className="mt-2 text-3xl font-semibold tracking-tight">Crie a sua conta HomeFund</h2>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Configure o seu acesso e avance para o espaço da sua família.</p>
       </div>
 
       <form onSubmit={submit} className="space-y-4">
@@ -44,21 +44,21 @@ export default function RegisterPage() {
         </div>
 
         <div>
-          <label className="label" htmlFor={passwordId}>Password</label>
+          <label className="label" htmlFor={passwordId}>Palavra-passe</label>
           <input id={passwordId} className="input" type="password" aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required />
         </div>
 
         {error && <p id={errorId} role="alert" className="status-banner status-banner-error">{error}</p>}
 
         <button className="btn btn-primary w-full" type="submit">
-          Create account
+          Criar conta
         </button>
       </form>
 
       <p className="text-sm text-slate-600 dark:text-slate-300">
-        Have an account?{" "}
+        Já tem conta?{" "}
         <Link href="/login" className="font-semibold text-emerald-700 dark:text-emerald-300">
-          Log in
+          Iniciar sessão
         </Link>
       </p>
     </main>

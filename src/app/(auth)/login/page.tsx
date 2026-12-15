@@ -32,9 +32,9 @@ export default function LoginPage() {
   return (
     <main className="auth-card">
       <div>
-        <p className="page-kicker">Welcome back</p>
-        <h2 className="mt-2 text-3xl font-semibold tracking-tight">Sign in to HomeFund</h2>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Review family finances, balances, and recent activity.</p>
+        <p className="page-kicker">Bem-vindo de volta</p>
+        <h2 className="mt-2 text-3xl font-semibold tracking-tight">Inicie sessão no HomeFund</h2>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Consulte as finanças da família, os saldos e a atividade recente.</p>
       </div>
 
       <form onSubmit={submit} className="space-y-4">
@@ -44,21 +44,21 @@ export default function LoginPage() {
         </div>
 
         <div>
-          <label className="label" htmlFor={passwordId}>Password</label>
+          <label className="label" htmlFor={passwordId}>Palavra-passe</label>
           <input id={passwordId} className="input" type="password" aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required />
         </div>
 
         {error && <p id={errorId} role="alert" className="status-banner status-banner-error">{error}</p>}
 
         <button className="btn btn-primary w-full" type="submit">
-          Log in
+          Iniciar sessão
         </button>
       </form>
 
       <p className="text-sm text-slate-600 dark:text-slate-300">
-        No account?{" "}
+        Ainda não tem conta?{" "}
         <Link href="/register" className="font-semibold text-emerald-700 dark:text-emerald-300">
-          Create one
+          Criar conta
         </Link>
       </p>
     </main>

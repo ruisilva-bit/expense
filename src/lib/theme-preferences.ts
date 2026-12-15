@@ -13,23 +13,23 @@ export type VisualThemeDefinition = {
 export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
   {
     id: "minimal",
-    name: "Minimal Modern",
-    description: "Clean, calm and contemporary.",
+    name: "Minimalista moderno",
+    description: "Limpo, calmo e contemporâneo.",
   },
   {
     id: "finance",
-    name: "Modern Finance",
-    description: "Data-led with an emerald accent.",
+    name: "Finanças modernas",
+    description: "Orientado por dados, com um toque esmeralda.",
   },
   {
     id: "ledger",
-    name: "Ledger & Living",
-    description: "Warm, tactile and editorial.",
+    name: "Livro-razão e lar",
+    description: "Caloroso, tátil e editorial.",
   },
   {
     id: "classic",
-    name: "Tailored Europe",
-    description: "Forest, ivory and quiet European elegance.",
+    name: "Europa à medida",
+    description: "Floresta, marfim e elegância europeia discreta.",
   },
 ] as const;
 

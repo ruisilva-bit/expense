@@ -43,7 +43,7 @@ export function LogoutButton() {
           <path d="m7.5 9-3 3 3 3" />
         </svg>
       </span>
-      {isPending ? "Signing out..." : "Sign out"}
+      {isPending ? "A terminar sessão..." : "Terminar sessão"}
     </button>
   );
 }
