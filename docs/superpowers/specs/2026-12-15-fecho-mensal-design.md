@@ -1,6 +1,6 @@
 # Fecho mensal, contas por pessoa e novo painel — desenho
 
-Data: 2026-12-15 · Estado: para aprovação · Maquete do painel: https://claude.ai/artifact/UrnJXSJ96fq8NuqoqBZ8bb
+Data: 2026-12-15 · Estado: final, para aprovação · Maquete do painel: https://claude.ai/artifact/UrnJXSJ96fq8NuqoqBZ8bb
 
 ## 1. Intenção
 
@@ -29,7 +29,7 @@ A HomeFund é usada por um casal (Rui e Jéssica) para saber **quanto gastam e e
   - **Poupanças fixas:** Férias 120 €, Fundo de emergência ~100 €, Manutenção carros 55 €.
   - **Poupanças com objetivo e data-limite:** Selo Audi 20,25 €, Seguro Audi 20,25 €, Seguro Moto 11,18 €, Selo Opel 10,59 €, Seguro Opel 19,76 €. São despesas anuais: recomeçam todos os anos.
   - **Eventos:** uma lista anual (aniversários, Dia do Pai…) com valores. Em dezembro havia o aniversário a 23/12, 40 €.
-  - **O que sobra vai para poupança.** Ia para o empréstimo Terreno, que terminou.
+  - **O que sobra vai para o Fundo de Emergência.** Ia para o empréstimo Terreno, que terminou.
 - **Regras que mudam:** os valores fixos das contas e os valores das poupanças fixas. As poupanças com objetivo ajustam-se mudando o objetivo na própria poupança.
 - **As poupanças estão todas juntas,** num só sítio. Na app vivem dentro da Conjunta, como hoje.
 - **Histórico:**
@@ -91,7 +91,7 @@ A HomeFund é usada por um casal (Rui e Jéssica) para saber **quanto gastam e e
    1. **poupanças fixas,** com o valor da regra;
    2. **poupanças com objetivo,** com `(objetivo − saldo atual antes desta alocação) ÷ meses até à data-limite, incluindo o mês da data`, arredondado ao cêntimo e nunca abaixo de 0. Se o objetivo já foi atingido, recebem 0;
    3. **eventos,** com a soma dos eventos do mês M, para a poupança "Eventos";
-   4. **a sobra,** incluindo os cêntimos de arredondamento, vai para a poupança escolhida nas regras (por omissão, "Poupança").
+   4. **a sobra,** incluindo os cêntimos de arredondamento, vai para a poupança escolhida nas regras: o **Fundo de Emergência** (decisão do utilizador).
 3. **O cálculo usa só os rendimentos e as regras.** O que ficou de meses anteriores nas contas não entra; fica lá como margem. *(decisão minha)*
 
 **Pré-visualização:**
@@ -194,6 +194,7 @@ A HomeFund é usada por um casal (Rui e Jéssica) para saber **quanto gastam e e
     - já existem Férias, Fundo de Emergência, Manutenção Carros, os 5 selos e seguros, "Presentes/Eventos do mês" (que passa a ser a poupança de eventos) e "Oferecido";
     - "Oferecido" já tem o objetivo atingido, por isso recebe 0 e não é anual;
     - a classificação **fixa ou por objetivo** segue a regra: com data-limite → por objetivo, sem data-limite → valor fixo da regra;
+    - o Fundo de Emergência recebe a sobra: a migração tira-lhe o objetivo e a data-limite;
     - a fórmula de §5 confirma-se com o fecho de novembro: Seguro Audi 20,25 € e Seguro Moto 11,18 € batem ao cêntimo;
     - os valores iniciais das regras são os do relatório de novembro;
     - os saldos reais para os acertos são escritos pelo utilizador no ecrã.
@@ -204,7 +205,7 @@ A HomeFund é usada por um casal (Rui e Jéssica) para saber **quanto gastam e e
 - As funções SQL `*_v1` de confirmar e anular o fecho, no padrão das existentes, com testes no harness.
 - O desenho dos ecrãs de Fecho e de Regras, no estilo da maquete.
 - **Testes:**
-  - o cálculo do fecho, com o exemplo de novembro ajustado ao modelo novo (fixos 650/150/150, poupanças fixas e por objetivo, eventos 40 €, sobra para a "Poupança"), batendo ao cêntimo com o total;
+  - o cálculo do fecho, com o exemplo de novembro ajustado ao modelo novo (fixos 650/150/150, poupanças fixas e por objetivo, eventos 40 €, sobra para o Fundo de Emergência), batendo ao cêntimo com o total;
   - o défice;
   - as poupanças anuais;
   - a migração no staging: contagens, saldos e mês de referência.
