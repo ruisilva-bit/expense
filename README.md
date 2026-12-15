@@ -75,6 +75,11 @@ Schedule `recurring-runner` via Supabase cron to run daily. Since T405 it is a t
 - As Edge Functions verificam o JWT por omissão (`verify_jwt`), por isso o agendador/curl precisa também de `Authorization: Bearer <chave>` (anon ou service role) além de `x-cron-secret`; em alternativa, a função tem de ser implantada com `supabase functions deploy recurring-runner --no-verify-jwt` (decisão humana: nesse caso o `x-cron-secret` passa a ser a única proteção).
 - Teste manual: `curl -i -X POST -H "Authorization: Bearer <chave>" -H "x-cron-secret: <valor>" https://<projeto>.supabase.co/functions/v1/recurring-runner` (sem `x-cron-secret` correto deve devolver `401`; com `--no-verify-jwt` o header `Authorization` é dispensável).
 
+### Recuperação de palavra-passe (T509)
+- Ação humana (Supabase → Auth → URL Configuration → Redirect URLs): adicionar `<origem>/reset-password` para produção, *preview* e local (ex.: `http://localhost:3000/reset-password`). Sem isto, a ligação do email falha.
+- Ação humana: rever o modelo de email "Reset Password" (deve usar `{{ .ConfirmationURL }}`).
+- O fluxo é PKCE: a ligação tem de ser aberta no mesmo navegador em que o pedido foi feito.
+
 ## Notable features
 - Family model with real/fictitious members, bank accounts, categories, recurring transactions
 - Step-based transaction wizard (IN/OUT/TRANSFER → member → account → amount → category)

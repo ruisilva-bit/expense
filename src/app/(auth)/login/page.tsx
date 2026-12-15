@@ -57,6 +57,12 @@ export default function LoginPage() {
       </form>
 
       <p className="text-sm text-slate-600 dark:text-slate-300">
+        <Link href="/forgot-password" className="font-semibold text-emerald-700 dark:text-emerald-300">
+          Esqueceu-se da palavra-passe?
+        </Link>
+      </p>
+
+      <p className="text-sm text-slate-600 dark:text-slate-300">
         Ainda não tem conta?{" "}
         <Link href="/register" className="font-semibold text-emerald-700 dark:text-emerald-300">
           Criar conta
