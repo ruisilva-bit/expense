@@ -81,7 +81,7 @@ for f in "$SQL"/[01][0-9]_*.sql; do
 done
 echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
 
-MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23a 23b 24 25 26 27 28)
+MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23a 23b 24 25 26 27 28 29)
 # T402: md5 of pg_get_functiondef + ACL of the functions 21b redefines. Taken just before the first
 # 21b; rollback/21b must give exactly the same definitions back (it re-creates the 14/17–20 bodies).
 DUAL_WRITE_FNS="'apply_goal_movement_v1','create_transaction_v1','delete_transaction_v1','update_transaction_v1','delete_loan_payment_v1'"
@@ -127,9 +127,9 @@ apply_migrations() {
   done
 }
 
-step "migrations 15–28 (pass 1)"
+step "migrations 15–29 (pass 1)"
 apply_migrations
-step "migrations 15–28 (pass 2: idempotency)"
+step "migrations 15–29 (pass 2: idempotency)"
 apply_migrations
 [[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
 if [[ "$(fn_defs)" == "$DEFS_BEFORE_21B" || $(wc -w <<<"$DEFS_BEFORE_21B") != 5 ]]; then
@@ -167,6 +167,22 @@ step "T703: two confirms of the same month at once (monthly-close-concurrency.sh
 if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/monthly-close-concurrency.sh"; then
   echo "   monthly-close-concurrency.sh: FAILED"; FAILED=1
 fi
+
+step "rollback 29 (twice: idempotency) drops the 29 backup tables (test 51 already rolled its data back)"
+for pass in 1 2; do
+  f="$SQL/rollback/29_accounts_owner_migration.sql"
+  if out="$(apply_tx "$f")"; then
+    echo "   pass $pass $(basename "$f"): ok"
+  else
+    echo "   pass $pass $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
+  if [[ "$(in_db -At -c "select to_regclass('public.legacy_salary_move_backup') is null
+                            and to_regclass('public.accounts_owner_migration_backup') is null")" == t ]]; then
+    echo "   pass $pass: 29 backup tables removed"
+  else
+    echo "   pass $pass: rollback 29 left objects behind: FAILED"; FAILED=1
+  fi
+done
 
 step "rollback 28 (twice: idempotency) drops confirm/void of the monthly close and its 2 columns"
 for pass in 1 2; do
@@ -374,7 +390,7 @@ done
 step "test 90_rollback_check.sql"
 run_test "$TESTS/90_rollback_check.sql"
 
-step "re-apply 15–28 after the rollbacks"
+step "re-apply 15–29 after the rollbacks"
 apply_migrations
 
 echo
