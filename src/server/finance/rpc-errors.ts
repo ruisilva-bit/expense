@@ -250,3 +250,40 @@ export function mapDashboardTotalsRpcError(error: RpcErrorLike): MappedRpcError 
     fallbackMessage: "Não foi possível calcular os totais do painel.",
   });
 }
+
+// ---------------------------------------------------------------------------
+// confirm_monthly_close_v1 / void_monthly_close_v1 (SQL 28, T703): same SQLSTATE convention.
+
+const MONTHLY_CLOSE_MESSAGES: Record<string, string> = {
+  not_family_member: "Acesso negado.",
+  invalid_month: "O mês do fecho é inválido.",
+  invalid_lines: "As linhas do fecho são inválidas. Atualize a proposta e tente novamente.",
+  lines_do_not_balance: "O total distribuído não corresponde aos rendimentos. Reveja os valores e tente novamente.",
+  account_not_found: "Conta bancária não encontrada ou arquivada.",
+  goal_not_found: "Poupança não encontrada.",
+  close_not_found: "Fecho mensal não encontrado.",
+  close_already_exists: "Este mês já foi fechado.",
+  close_movements_changed:
+    "Alguns movimentos criados por este fecho foram editados ou eliminados entretanto. Não é possível anulá-lo.",
+  close_already_voided: "Este fecho já foi anulado.",
+};
+
+/** Maps a confirm_monthly_close_v1 error to an HTTP status + public message. */
+export function mapConfirmMonthlyCloseRpcError(error: RpcErrorLike): MappedRpcError {
+  return mapHfRpcError(error, {
+    fn: "confirm_monthly_close_v1",
+    messages: MONTHLY_CLOSE_MESSAGES,
+    missingMessage: "O fecho mensal ainda não está instalado. Nenhum valor foi alterado.",
+    fallbackMessage: "Não foi possível confirmar o fecho mensal.",
+  });
+}
+
+/** Maps a void_monthly_close_v1 error to an HTTP status + public message. */
+export function mapVoidMonthlyCloseRpcError(error: RpcErrorLike): MappedRpcError {
+  return mapHfRpcError(error, {
+    fn: "void_monthly_close_v1",
+    messages: MONTHLY_CLOSE_MESSAGES,
+    missingMessage: "A anulação do fecho mensal ainda não está instalada. Nenhum valor foi alterado.",
+    fallbackMessage: "Não foi possível anular o fecho mensal.",
+  });
+}
