@@ -19,6 +19,9 @@ import {
   VISUAL_THEME_STORAGE_KEY,
 } from "@/lib/theme-preferences";
 
+// Only the default theme's fonts (Geist / Geist Mono, DEFAULT_VISUAL_THEME = "minimal") are preloaded.
+// The other fonts belong to non-default themes: still declared via @font-face (loaded on demand when
+// a theme uses them), but without <link rel="preload"> on every page. Switching theme may cause a small swap.
 const geist = Geist({
   variable: "--font-geist",
   subsets: ["latin"],
@@ -33,24 +36,28 @@ const geistMono = Geist_Mono({
 
 const manrope = Manrope({
   variable: "--font-manrope",
+  preload: false,
   subsets: ["latin"],
   display: "swap",
 });
 
 const spaceGrotesk = Space_Grotesk({
   variable: "--font-space-grotesk",
+  preload: false,
   subsets: ["latin"],
   display: "swap",
 });
 
 const dmSans = DM_Sans({
   variable: "--font-dm-sans",
+  preload: false,
   subsets: ["latin"],
   display: "swap",
 });
 
 const dmSerif = DM_Serif_Display({
   variable: "--font-dm-serif-display",
+  preload: false,
   subsets: ["latin"],
   weight: "400",
   display: "swap",
@@ -58,6 +65,7 @@ const dmSerif = DM_Serif_Display({
 
 const cormorantGaramond = Cormorant_Garamond({
   variable: "--font-cormorant-garamond",
+  preload: false,
   subsets: ["latin"],
   weight: ["400", "500", "600"],
   style: ["normal", "italic"],
