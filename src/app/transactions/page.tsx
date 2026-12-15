@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
+import { CsvImportDialog } from "@/components/CsvImportDialog";
 import { PrettySelect } from "@/components/PrettySelect";
 import { useAppState } from "@/context/AppState";
 import { resolveCategoryColor } from "@/lib/category-color";
@@ -171,6 +172,7 @@ export default function TransactionsPage() {
   const [filterDateTo, setFilterDateTo] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [exportingCsv, setExportingCsv] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [editingAmount, setEditingAmount] = useState("");
   const [editingDescription, setEditingDescription] = useState("");
@@ -420,7 +422,7 @@ export default function TransactionsPage() {
           <div>
             <p className="page-kicker">Movimentos</p>
             <h1 className="page-title">{selectedFamily.name}</h1>
-            <p className="page-subtitle">Reveja as transações, filtre rapidamente e exporte a lista atual.</p>
+            <p className="page-subtitle">Reveja as transações, filtre rapidamente, importe um CSV e exporte a lista atual.</p>
           </div>
         </div>
 
@@ -437,6 +439,14 @@ export default function TransactionsPage() {
               <Link href="/dashboard" className="btn btn-ghost">
                 Adicionar a partir do painel
               </Link>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setImportOpen(true)}
+                disabled={!selectedFamily || !(data?.accounts ?? []).length}
+              >
+                Importar CSV
+              </button>
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -627,6 +637,18 @@ export default function TransactionsPage() {
           </ul>
         </section>
       </main>
+
+      {importOpen && (
+        <CsvImportDialog
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          familyId={selectedFamily.id}
+          accounts={data?.accounts ?? []}
+          categories={data?.categories ?? []}
+          defaultAccountId={filterAccountId || selectedAccount?.id || ""}
+          onImported={() => void mutate()}
+        />
+      )}
 
       <AppDialog
         open={Boolean(editingTransaction)}

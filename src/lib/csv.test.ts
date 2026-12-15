@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { CSV_BOM, csvAmount, csvText, escapeCsvCell, toCsv } from "./csv";
+import test, { describe, it } from "node:test";
+import { CSV_BOM, csvAmount, csvText, detectCsvDelimiter, escapeCsvCell, parseCsv, toCsv } from "./csv";
 
 describe("toCsv", () => {
   it("joins with ';' and ends every row with CRLF", () => {
@@ -76,4 +76,53 @@ describe("csvAmount", () => {
   it("falls back to zero for non-finite values", () => {
     assert.equal(csvAmount(Number.NaN), "0,00");
   });
+});
+
+// ---------------------------------------------------------------------------
+// T605: parseCsv
+
+test("parseCsv: `;` with BOM and CRLF, trailing line break", () => {
+  assert.deepEqual(parseCsv(`${CSV_BOM}Data;Descrição;Montante\r\n2026-03-01;Café;1,50\r\n`), {
+    headers: ["Data", "Descrição", "Montante"],
+    rows: [["2026-03-01", "Café", "1,50"]],
+    delimiter: ";",
+  });
+});
+
+test("parseCsv: `,` detected on the first line, LF and CR line ends, blank lines skipped", () => {
+  const parsed = parseCsv("date,description,amount\n2026-03-01,Coffee,1.50\n\r2026-03-02,Tea,2\r\n\n");
+  assert.equal(parsed.delimiter, ",");
+  assert.deepEqual(parsed.rows, [
+    ["2026-03-01", "Coffee", "1.50"],
+    ["2026-03-02", "Tea", "2"],
+  ]);
+});
+
+test("parseCsv: quotes with delimiter, escaped quotes and line breaks inside", () => {
+  const parsed = parseCsv('a;b;c\r\n"x;y";"He said ""hi""";"line 1\r\nline 2"\r\n"";;\r\n');
+  assert.deepEqual(parsed.rows, [
+    ["x;y", 'He said "hi"', "line 1\r\nline 2"],
+    ["", "", ""],
+  ]);
+});
+
+test("parseCsv: delimiter detection ignores quoted separators; tie → `;`", () => {
+  assert.equal(detectCsvDelimiter('"a,b,c";d;e\n1,2'), ";");
+  assert.equal(detectCsvDelimiter('"a;b;c",d,e'), ",");
+  assert.equal(detectCsvDelimiter("single"), ";");
+});
+
+test("parseCsv: round trip of toCsv (export → import)", () => {
+  const rows = [
+    ["Data", "Descrição", "Montante"],
+    ["2026-03-01", 'Jantar; "especial"', "12,50"],
+    ["2026-03-02", "Linha\r\nnova", "3,00"],
+  ];
+  const parsed = parseCsv(toCsv(rows, { bom: true }));
+  assert.deepEqual([parsed.headers, ...parsed.rows], rows);
+});
+
+test("parseCsv: empty input and header only", () => {
+  assert.deepEqual(parseCsv(""), { headers: [], rows: [], delimiter: ";" });
+  assert.deepEqual(parseCsv(`${CSV_BOM}a;b\r\n`).rows, []);
 });

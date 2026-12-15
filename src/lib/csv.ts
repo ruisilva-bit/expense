@@ -43,3 +43,81 @@ export function csvAmount(value: number): string {
   const text = (Math.round(Math.abs(safe) * 100) / 100).toFixed(2).replace(".", ",");
   return safe < 0 && text !== "0,00" ? `-${text}` : text;
 }
+
+// ---------------------------------------------------------------------------
+// T605: parser (no dependency).
+
+export type ParsedCsv = { headers: string[]; rows: string[][]; delimiter: ";" | "," };
+
+/** `;` or `,`: whichever appears more often (outside quotes) in the first line; `;` on a tie. */
+export function detectCsvDelimiter(text: string): ";" | "," {
+  let semicolons = 0;
+  let commas = 0;
+  let inQuotes = false;
+  for (const char of text) {
+    if (char === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && (char === "\n" || char === "\r")) break;
+    else if (!inQuotes && char === ";") semicolons += 1;
+    else if (!inQuotes && char === ",") commas += 1;
+  }
+  return commas > semicolons ? "," : ";";
+}
+
+/**
+ * CSV text → header + rows. Handles the UTF-8 BOM, CRLF / LF / CR line ends, quoted fields (with `""`
+ * escapes, delimiters and line breaks inside), and the `;` / `,` delimiter (detected on the first line).
+ * Blank lines are skipped; rows keep their own length (the caller maps columns by index).
+ */
+export function parseCsv(text: string): ParsedCsv {
+  const source = text.startsWith(CSV_BOM) ? text.slice(CSV_BOM.length) : text;
+  const delimiter = detectCsvDelimiter(source);
+  const records: string[][] = [];
+  let record: string[] = [];
+  let field = "";
+  let inQuotes = false;
+  let fieldStarted = false;
+
+  const endField = () => {
+    record.push(field);
+    field = "";
+    fieldStarted = false;
+  };
+  const endRecord = () => {
+    endField();
+    if (!(record.length === 1 && record[0] === "")) records.push(record);
+    record = [];
+  };
+
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i];
+    if (inQuotes) {
+      if (char === '"') {
+        if (source[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += char;
+      }
+      continue;
+    }
+    if (char === '"' && !fieldStarted) {
+      inQuotes = true;
+      fieldStarted = true;
+    } else if (char === delimiter) {
+      endField();
+    } else if (char === "\r" || char === "\n") {
+      if (char === "\r" && source[i + 1] === "\n") i += 1;
+      endRecord();
+    } else {
+      field += char;
+      fieldStarted = true;
+    }
+  }
+  if (field !== "" || fieldStarted || record.length) endRecord();
+
+  const [headers = [], ...rows] = records;
+  return { headers: headers.map((header) => header.trim()), rows, delimiter };
+}

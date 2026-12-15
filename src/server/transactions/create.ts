@@ -63,3 +63,55 @@ export async function createTransaction(
   if (!outcome.ok) throw new CreateTransactionError(outcome.status, outcome.error, outcome.cause);
   return outcome.result;
 }
+
+export type BatchCreateOutcome = { ok: true; result: CreatedTransaction } | { ok: false; status: number; error: string; cause?: unknown };
+
+/**
+ * T605 (CSV import): creates many NORMAL transactions on ONE account, each through create_transaction_v1
+ * (one atomic DB transaction per row, balance delta included). Membership and account visibility are
+ * checked once for the whole batch (same rules as createTransaction); then every row is built and sent
+ * exactly as POST /api/transactions does. A failing row does not stop the others: the outcome array
+ * has one entry per input, in order. Throws CreateTransactionError only for the batch-level checks.
+ */
+export async function createTransactionsBatch(
+  inputs: CreateTransactionInput[],
+  ctx: { userId: string; familyId: string; bankAccountId: string },
+  opts: { concurrency?: number } = {},
+): Promise<BatchCreateOutcome[]> {
+  const { userId, familyId, bankAccountId } = ctx;
+
+  const membership = await ensureFamilyMember(familyId, userId);
+  if (!membership.ok) throw new CreateTransactionError(membership.status, membership.error);
+  const access = await getAccessibleAccountIds(familyId, userId, { membership: membership.membership });
+  if (access.error || !access.accountIds) {
+    throw new CreateTransactionError(400, access.error ?? "Não foi possível carregar o acesso às contas.");
+  }
+  if (!access.accountIds.includes(bankAccountId)) throw new CreateTransactionError(403, "Não tem acesso a esta conta.");
+
+  const createOne = async (input: CreateTransactionInput): Promise<BatchCreateOutcome> => {
+    if (input.type === "transfer" || input.bank_account_id !== bankAccountId || input.familyId !== familyId) {
+      return { ok: false, status: 400, error: "Dados da transação inválidos." };
+    }
+    const built = buildCreateTransactionPayload(input, { date: input.date ?? todayIsoDate(), transferId: null });
+    if (!built.ok) return { ok: false, status: built.status, error: built.error };
+    try {
+      const outcome = await callCreateTransactionRpc(rpc, { userId, familyId, payload: built.payload });
+      return outcome.ok ? { ok: true, result: outcome.result } : outcome;
+    } catch (error) {
+      return { ok: false, status: 500, error: "Não foi possível criar a transação.", cause: error };
+    }
+  };
+
+  const concurrency = Math.max(1, Math.min(opts.concurrency ?? 4, 8));
+  const outcomes: BatchCreateOutcome[] = new Array(inputs.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < inputs.length) {
+      const index = next;
+      next += 1;
+      outcomes[index] = await createOne(inputs[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, inputs.length) }, worker));
+  return outcomes;
+}
