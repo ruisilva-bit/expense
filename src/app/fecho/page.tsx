@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import useSWR, { mutate as globalMutate } from "swr";
 import { ConfirmDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
@@ -17,7 +17,9 @@ type ClosePayload = {
   input: { month: string; accounts: CloseAccountRule[]; previousIncomes: CloseIncomeInput[] };
   plan: ClosePlan;
   existingClose: { id: string; status: string } | null;
+  closedPlan?: ClosePlan | null;
 };
+type PreviewResult = ClosePayload & { requestBody: string };
 type Member = { id: string; name: string; kind?: string | null };
 type Category = { id: string; name: string; type: string };
 type IncomeRow = { memberId: string; categoryId: string; label: string; text: string };
@@ -41,6 +43,7 @@ export default function ClosePage() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
+  const inFlight = useRef(false);
 
   const { data, error } = useSWR(
     familyId && month ? `close:base:${scope}` : null,
@@ -102,14 +105,17 @@ export default function ClosePage() {
   const previewKey = bodyBase && invalidKeys.size === 0 && familyId && month && data && !data.existingClose
     ? `close:preview:${JSON.stringify(bodyBase)}`
     : null;
-  const { data: preview, error: previewError } = useSWR(
+  const { data: preview, error: previewError, isValidating: previewLoading } = useSWR(
     previewKey,
-    async () =>
-      fetchClientJson<ClosePayload>("/api/monthly-close?preview=1", {
+    async () => {
+      const requestBody = JSON.stringify(bodyBase);
+      const result = await fetchClientJson<ClosePayload>("/api/monthly-close?preview=1", {
         method: "POST",
         headers: await jsonHeaders(),
-        body: JSON.stringify(bodyBase),
-      }),
+        body: requestBody,
+      });
+      return { ...result, requestBody } as PreviewResult;
+    },
     { revalidateOnFocus: false, shouldRetryOnError: false, keepPreviousData: true },
   );
 
@@ -120,7 +126,8 @@ export default function ClosePage() {
 
   const incomeMembers = (members?.members ?? []).filter((m) => m.kind !== "system");
   const incomeCategories = (categories?.categories ?? []).filter((c) => c.type === "income");
-  const canAdd = newMember !== "" && newCategory !== "" && rows.length < 10;
+  const isDuplicate = rows.some((r) => r.memberId === newMember && r.categoryId === newCategory);
+  const canAdd = newMember !== "" && newCategory !== "" && rows.length < 10 && !isDuplicate;
 
   const addIncome = () => {
     const category = incomeCategories.find((c) => c.id === newCategory);
@@ -129,8 +136,12 @@ export default function ClosePage() {
     setNewCategory("");
   };
 
+  const previewFresh =
+    !!preview && !previewError && !previewLoading && !!bodyBase && preview.requestBody === JSON.stringify(bodyBase);
+
   const confirm = async () => {
-    if (!bodyBase) return;
+    if (!bodyBase || !previewFresh || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setMessage(null);
     try {
@@ -146,12 +157,14 @@ export default function ClosePage() {
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Não foi possível confirmar o fecho.");
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
 
   const voidClose = async () => {
-    if (!closed || !familyId) return;
+    if (!closed || !familyId || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setMessage(null);
     setVoidOpen(false);
@@ -166,6 +179,7 @@ export default function ClosePage() {
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Não foi possível anular o fecho.");
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -212,6 +226,9 @@ export default function ClosePage() {
               <div className="card space-y-3 p-4">
                 <p className="font-semibold">Este mês já está fechado.</p>
                 <p className="text-sm text-slate-600">Os movimentos do fecho já foram criados. Pode anular o fecho para os reverter e voltar a fechar o mês.</p>
+                {data?.closedPlan && (
+                  <ClosePlanView plan={data.closedPlan} accounts={accounts} overrideText={{}} readOnly onOverride={() => undefined} />
+                )}
                 <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setVoidOpen(true)}>
                   Anular fecho
                 </button>
@@ -252,6 +269,7 @@ export default function ClosePage() {
                       Adicionar rendimento
                     </button>
                   </div>
+                  {isDuplicate && <p className="text-xs text-slate-600">Esse rendimento já existe para este membro.</p>}
                   <p className="text-sm text-slate-600">Total: {formatEur(total)}</p>
                 </section>
 
@@ -268,7 +286,7 @@ export default function ClosePage() {
                 <button
                   type="button"
                   className="btn btn-primary w-full"
-                  disabled={busy || !plan || hasDeficit || !bodyBase || invalidKeys.size > 0 || !preview}
+                  disabled={busy || !plan || hasDeficit || !bodyBase || invalidKeys.size > 0 || !previewFresh}
                   onClick={() => void confirm()}
                 >
                   {busy ? "A confirmar..." : "Confirmar fecho"}

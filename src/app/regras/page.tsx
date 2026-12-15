@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import useSWR, { mutate as globalMutate } from "swr";
-import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
+import { AppDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
 import { PrettySelect } from "@/components/PrettySelect";
 import { useAppState } from "@/context/AppState";
@@ -52,6 +52,7 @@ export default function RulesPage() {
   const [addGoalValue, setAddGoalValue] = useState("");
   const [eventForm, setEventForm] = useState<{ id: string | null; name: string; month: string; day: string; amount: string } | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<CloseEvent | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
 
   const canEdit = Boolean(rules?.can_edit);
   const scope = `${familyId}`;
@@ -63,10 +64,13 @@ export default function RulesPage() {
   const fixedGoals = (rules?.goals ?? []).filter(
     (g) => !g.deadline && ((g.fixedAmount !== null && !d.removedGoals.includes(g.goalId)) || d.addedGoals.includes(g.goalId)),
   );
-  const addableGoals = (rules?.goals ?? []).filter((g) => !g.deadline && !fixedGoals.some((f) => f.goalId === g.goalId));
+  
   const goalOptions = (rules?.goals ?? []).map((g) => ({ value: g.goalId, label: g.name }));
   const remainderId = d.remainder ?? rules?.remainderGoalId ?? "";
   const eventsId = d.events ?? rules?.eventsGoalId ?? "";
+  const addableGoals = (rules?.goals ?? []).filter(
+    (g) => !g.deadline && g.goalId !== remainderId && g.goalId !== eventsId && !fixedGoals.some((f) => f.goalId === g.goalId),
+  );
 
   const save = async () => {
     if (!rules || !familyId || !remainderId) {
@@ -111,11 +115,11 @@ export default function RulesPage() {
     const month = Number(eventForm.month);
     const day = eventForm.day.trim() === "" ? null : Number(eventForm.day);
     if (!eventForm.name.trim() || amount === null || amount <= 0 || !(month >= 1 && month <= 12) || (day !== null && !(Number.isInteger(day) && day >= 1 && day <= 31))) {
-      setMessage("Preencha o nome, o mês, um dia válido (opcional) e um montante superior a zero.");
+      setDialogError("Preencha o nome, o mês, um dia válido (opcional) e um montante superior a zero.");
       return;
     }
     setSaving(true);
-    setMessage(null);
+    setDialogError(null);
     try {
       await fetchClientJson<unknown>("/api/monthly-close/events", {
         method: eventForm.id ? "PATCH" : "POST",
@@ -126,7 +130,7 @@ export default function RulesPage() {
       await mutateEvents();
       await globalMutate((key) => typeof key === "string" && key.startsWith("close:"));
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Não foi possível guardar o evento.");
+      setDialogError(e instanceof Error ? e.message : "Não foi possível guardar o evento.");
     } finally {
       setSaving(false);
     }
@@ -135,17 +139,18 @@ export default function RulesPage() {
   const removeEvent = async () => {
     if (!deletingEvent || !familyId) return;
     const target = deletingEvent;
-    setDeletingEvent(null);
+    setDialogError(null);
     try {
       await fetchClientJson<unknown>("/api/monthly-close/events", {
         method: "DELETE",
         headers: await jsonHeaders(),
         body: JSON.stringify({ familyId, id: target.id }),
       });
+      setDeletingEvent(null);
       await mutateEvents();
       await globalMutate((key) => typeof key === "string" && key.startsWith("close:"));
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Não foi possível eliminar o evento.");
+      setDialogError(e instanceof Error ? e.message : "Não foi possível eliminar o evento.");
     }
   };
 
@@ -260,7 +265,7 @@ export default function RulesPage() {
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-base font-semibold">Eventos do ano</h2>
                 {canEdit && (
-                  <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEventForm({ id: null, name: "", month: "", day: "", amount: "" })}>
+                  <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => { setDialogError(null); setEventForm({ id: null, name: "", month: "", day: "", amount: "" }); }}>
                     Adicionar evento
                   </button>
                 )}
@@ -277,10 +282,10 @@ export default function RulesPage() {
                     </div>
                     {canEdit && (
                       <div className="flex gap-2">
-                        <button type="button" className="btn btn-ghost border border-slate-200" aria-label={`Editar ${ev.name}`} onClick={() => setEventForm({ id: ev.id, name: ev.name, month: String(ev.month), day: ev.day ? String(ev.day) : "", amount: euroText(ev.amount) })}>
+                        <button type="button" className="btn btn-ghost border border-slate-200" aria-label={`Editar ${ev.name}`} onClick={() => { setDialogError(null); setEventForm({ id: ev.id, name: ev.name, month: String(ev.month), day: ev.day ? String(ev.day) : "", amount: euroText(ev.amount) }); }}>
                           Editar
                         </button>
-                        <button type="button" className="btn btn-danger" aria-label={`Eliminar ${ev.name}`} onClick={() => setDeletingEvent(ev)}>
+                        <button type="button" className="btn btn-danger" aria-label={`Eliminar ${ev.name}`} onClick={() => { setDialogError(null); setDeletingEvent(ev); }}>
                           Eliminar
                         </button>
                       </div>
@@ -294,18 +299,19 @@ export default function RulesPage() {
       </main>
 
       <AppDialog open={eventForm !== null} title={eventForm?.id ? "Editar evento" : "Novo evento"} onClose={() => setEventForm(null)}>
-        {eventForm && <EventForm form={eventForm} onChange={setEventForm} saving={saving} onSubmit={() => void saveEvent()} />}
+        {eventForm && <EventForm form={eventForm} onChange={setEventForm} saving={saving} error={dialogError} onSubmit={() => void saveEvent()} />}
       </AppDialog>
 
-      <ConfirmDialog
-        open={deletingEvent !== null}
-        title="Eliminar evento"
-        description={`Pretende eliminar o evento "${deletingEvent?.name ?? ""}"?`}
-        confirmLabel="Eliminar"
-        destructive
-        onClose={() => setDeletingEvent(null)}
-        onConfirm={() => void removeEvent()}
-      />
+      <AppDialog open={deletingEvent !== null} title="Eliminar evento" onClose={() => setDeletingEvent(null)}>
+        <p className="text-sm text-slate-600">{`Pretende eliminar o evento "${deletingEvent?.name ?? ""}"?`}</p>
+        {dialogError && (
+          <p role="alert" className="text-sm" style={{ color: "var(--danger-text)" }}>{dialogError}</p>
+        )}
+        <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setDeletingEvent(null)}>Cancelar</button>
+          <button type="button" className="btn btn-danger" onClick={() => void removeEvent()}>Eliminar</button>
+        </div>
+      </AppDialog>
     </div>
   );
 }
@@ -328,7 +334,7 @@ function AmountField({ label, value, readOnly, onChange, onRemove }: { label: st
   );
 }
 
-function EventForm({ form, onChange, saving, onSubmit }: { form: { id: string | null; name: string; month: string; day: string; amount: string }; onChange: (f: typeof form) => void; saving: boolean; onSubmit: () => void }) {
+function EventForm({ form, onChange, saving, error, onSubmit }: { form: { id: string | null; name: string; month: string; day: string; amount: string }; onChange: (f: typeof form) => void; saving: boolean; error: string | null; onSubmit: () => void }) {
   const nameId = useId();
   const dayId = useId();
   const amountId = useId();
@@ -356,6 +362,7 @@ function EventForm({ form, onChange, saving, onSubmit }: { form: { id: string | 
         <label className="label" htmlFor={amountId}>Montante (€)</label>
         <input id={amountId} className="input w-full tabular-nums" type="text" inputMode="decimal" value={form.amount} onChange={(e) => onChange({ ...form, amount: e.target.value })} />
       </div>
+      {error && <p role="alert" className="text-sm" style={{ color: "var(--danger-text)" }}>{error}</p>}
       <button type="submit" className="btn btn-primary w-full" disabled={saving}>
         {saving ? "A guardar..." : "Guardar"}
       </button>

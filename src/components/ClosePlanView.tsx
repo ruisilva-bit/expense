@@ -70,9 +70,13 @@ export function ClosePlanView({ plan, accounts, overrideText, invalidKeys, readO
           return (
             <li key={line.key} className="card flex flex-wrap items-center justify-between gap-3 p-3">
               <div className="min-w-0">
-                <label htmlFor={editable ? id : undefined} className="block truncate text-sm font-medium">
-                  {line.label}
-                </label>
+                {editable ? (
+                  <label htmlFor={id} className="block truncate text-sm font-medium">
+                    {line.label}
+                  </label>
+                ) : (
+                  <p className="truncate text-sm font-medium">{line.label}</p>
+                )}
                 <p className="text-xs text-slate-500">
                   {line.kind === "transfer" ? "Transferência para a conta conjunta" : line.key === "remainder" ? "O que sobra do mês" : `Regra: ${formatEur((line.ruleCents ?? 0) / 100)}`}
                   {adjusted && (

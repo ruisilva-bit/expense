@@ -4,6 +4,7 @@ import { closeBodySchema, closeQuerySchema } from "@/lib/validation/monthly-clos
 import { parseJsonBody, parseQuery } from "@/lib/validation/parse";
 import { confirmClose, previewClose } from "@/server/monthly-close/confirm";
 import { closeErrorResponse } from "@/server/monthly-close/errors";
+import { loadClosedPlan } from "@/server/monthly-close/load";
 
 /** Plan for the month with the previous close's incomes (screen and agent). */
 export async function GET(request: NextRequest) {
@@ -20,7 +21,8 @@ export async function GET(request: NextRequest) {
   try {
     const { input, plan } = await previewClose(familyId, month);
     const { existingClose, ...rest } = input;
-    return NextResponse.json({ input: rest, plan, existingClose });
+    const closedPlan = existingClose?.status === "confirmed" ? await loadClosedPlan(familyId, existingClose.id) : null;
+    return NextResponse.json({ input: rest, plan, existingClose, closedPlan });
   } catch (error) {
     return closeErrorResponse(error);
   }

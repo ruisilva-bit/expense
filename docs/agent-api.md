@@ -20,7 +20,7 @@ curl -s "https://<o-teu-dominio>/api/monthly-close?familyId=<familyId>&month=202
   -H "Authorization: Bearer <token do utilizador Agent>"
 ```
 
-Resposta: `{ input, plan, existingClose }`. Se `existingClose` não for `null`, o mês já está fechado.
+Resposta: `{ input, plan, existingClose, closedPlan }`. Se `existingClose` não for `null`, o mês já está fechado e `closedPlan` traz as linhas do fecho confirmado (`lines` com `label`, `kind`, `ruleCents`, `finalCents` e ids de membro, categoria, contas e poupança, em cêntimos, mais `totalIncomeCents`); caso contrário é `null`.
 
 ## 2. Pré-visualizar com rendimentos concretos
 
