@@ -84,6 +84,16 @@ A HomeFund é usada por um casal (Rui e Jéssica) para saber **quanto gastam e e
 - **Fecho repetido:** só há um fecho por mês. Voltar a confirmar mostra o fecho existente; corrigi-lo é anular e refazer.
 - **Contas antigas** (Novo Banco, Moey, Moey Jé, Santander): ficam "arquivadas", com histórico e totais visíveis, mas não aparecem nos seletores. As 4 contas Revolut são criadas como contas novas, a partir do saldo real do dia em que começam a ser usadas.
 
+### Respostas do utilizador após a revisão
+
+- **Fluxo do dinheiro:** os ordenados caem nas contas pessoais, mas para o utilizador isso não interessa. Cada um fica com o seu valor fixo e **o resto pertence à conjunta**. O fecho pede só os valores recebidos. A app cria por si os movimentos que mantêm os saldos certos, sem os mostrar como passos ao utilizador:
+  1. rendimento na conta pessoal de cada um;
+  2. transferência do excedente acima do fixo para a conjunta;
+  3. transferência da conjunta para a conta de poupança de tudo o que está acima do fixo da conjunta;
+  4. alocação desse valor pelas poupanças.
+- **As poupanças estão todas juntas no Revolut:** há uma só conta de poupança e as várias poupanças (goals) vivem dentro dela, como hoje.
+- **Os selos e seguros repetem-se todos os anos.** Quando a despesa é paga (movimento "spend" dessa poupança) ou a data-limite passa, a poupança recomeça com o mesmo objetivo e a data-limite avança um ano. Isto vale para as poupanças marcadas como "anuais" nas regras.
+
 ### Decisões tomadas após a revisão (minhas; confirmáveis)
 
 - **"Eventos" e a poupança da sobra são poupanças (goals) normais.** Usam o modelo atual e os movimentos allocate/spend de `apply_goal_movement_v1`. A sobra vai sempre toda para a poupança escolhida, mesmo que seja grande.
