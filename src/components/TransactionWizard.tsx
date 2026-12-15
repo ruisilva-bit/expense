@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
 import { formatEur } from "@/lib/format";
 import { resolveCategoryColor } from "@/lib/category-color";
@@ -91,6 +91,9 @@ export function TransactionWizard({
   const [descriptionNote, setDescriptionNote] = useState<string>("");
   const [applyToAllSharedMembers, setApplyToAllSharedMembers] = useState(true);
   const [loading, setLoading] = useState(false);
+  const amountId = useId();
+  const dateId = useId();
+  const noteId = useId();
   const [error, setError] = useState<string | null>(null);
   const flowSteps: Step[] =
     type === "transfer"
@@ -656,8 +659,10 @@ export function TransactionWizard({
         <div className="space-y-2">
           {!((type === "expense" && !applyAllMembersMode && selectedMemberIds.length > 1) || hasIncomeMultiAccountMode) && (
             <>
-              <p className="text-sm text-slate-500">Amount</p>
+              <p id={amountId + "-label"} className="text-sm text-slate-500">Amount</p>
               <input
+                id={amountId}
+                aria-labelledby={amountId + "-label"}
                 type="number"
                 inputMode="decimal"
                 step="0.01"
@@ -709,8 +714,10 @@ export function TransactionWizard({
             </>
           )}
           <div className="space-y-1">
-            <p className="text-sm text-slate-500">Date</p>
+            <p id={dateId + "-label"} className="text-sm text-slate-500">Date</p>
             <input
+              id={dateId}
+              aria-labelledby={dateId + "-label"}
               className="input"
               type="date"
               value={date}
@@ -800,6 +807,7 @@ export function TransactionWizard({
           {categoryId === "other" && (
             <input
               className="input"
+              aria-label="Describe this category"
               placeholder="Describe this category"
               value={otherDescription}
               onChange={(e) => setOtherDescription(e.target.value)}
@@ -856,8 +864,10 @@ export function TransactionWizard({
             </p>
           </div>
           <div className="space-y-1">
-            <p className="text-sm text-slate-500">Description (optional)</p>
+            <p id={noteId + "-label"} className="text-sm text-slate-500">Description (optional)</p>
             <input
+              id={noteId}
+              aria-labelledby={noteId + "-label"}
               className="input"
               placeholder="Add a note for this transaction"
               value={descriptionNote}
@@ -867,7 +877,7 @@ export function TransactionWizard({
         </div>
       )}
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
       <div className="flex justify-between">
         <button onClick={prev} className="btn btn-ghost" disabled={step === flowSteps[0]}>
