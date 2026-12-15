@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ClosePlan, CloseLine } from "./monthly-close";
+import { groupPlanForBar, parseEuroInput } from "./close-view";
+
+const line = (key: string, kind: CloseLine["kind"], finalCents: number, label = key): CloseLine => ({
+  key,
+  kind,
+  label,
+  ruleCents: finalCents,
+  finalCents,
+});
+
+const plan: ClosePlan = {
+  lines: [
+    { ...line("income:rui:sal", "income", 200000), memberId: "rui" },
+    { ...line("income:jes:sal", "income", 150000), memberId: "jes" },
+    { ...line("transfer:acc-rui", "transfer", 120000, "Transferência Rui"), memberId: "rui" },
+    line("goal:ferias", "allocation", 12000, "Férias"),
+    line("goal:carros", "allocation", 5500, "Manutenção Carros"),
+    line("events", "allocation", 4000, "Presentes/Eventos do mês"),
+    line("remainder", "allocation", 8500, "Fundo de Emergência"),
+  ],
+  totalIncomeCents: 350000,
+  distributedCents: 350000,
+  deficitCents: 0,
+  goalDeadlineUpdates: [],
+};
+
+test("groupPlanForBar: soma é igual ao rendimento total", () => {
+  const groups = groupPlanForBar(plan, [
+    { accountId: "acc-rui", name: "Rui", ownerMemberId: "rui", fixedCents: 80000 },
+    { accountId: "acc-jes", name: "Jéssica", ownerMemberId: "jes", fixedCents: 150000 },
+    { accountId: "acc-c", name: "Conjunta", ownerMemberId: null, fixedCents: 65000 },
+  ]);
+  assert.equal(groups.reduce((s, g) => s + g.cents, 0), plan.totalIncomeCents);
+  assert.deepEqual(
+    groups.map((g) => g.label),
+    ["Rui", "Jéssica", "Conjunta", "Poupanças", "Eventos", "Fundo de Emergência"],
+  );
+  assert.ok(groups.every((g) => g.cents > 0 && g.color));
+});
+
+test("groupPlanForBar: omite grupos a zero", () => {
+  const groups = groupPlanForBar(
+    { ...plan, lines: [line("income:a:b", "income", 1000), line("remainder", "allocation", 1000, "Fundo")], totalIncomeCents: 1000 },
+    [],
+  );
+  assert.deepEqual(groups.map((g) => g.label), ["Fundo"]);
+});
+
+test("parseEuroInput", () => {
+  assert.equal(parseEuroInput("1 606,21"), 1606.21);
+  assert.equal(parseEuroInput("1606.21"), 1606.21);
+  assert.equal(parseEuroInput("1606,21"), 1606.21);
+  assert.equal(parseEuroInput("1.606,21"), 1606.21);
+  assert.equal(parseEuroInput(" 150 € "), 150);
+  assert.equal(parseEuroInput(""), null);
+  assert.equal(parseEuroInput("abc"), null);
+  assert.equal(parseEuroInput("-5"), null);
+  assert.equal(parseEuroInput("1,234"), null);
+});

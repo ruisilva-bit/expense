@@ -68,6 +68,30 @@ const links: NavLink[] = [
     ),
   },
   {
+    href: "/fecho",
+    label: "Fecho do mês",
+    shortLabel: "Fecho",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
+        <rect x="4" y="5" width="16" height="15" rx="2.5" />
+        <path d="M4 10h16M9 3.5v3M15 3.5v3M9 15l2 2 4-4" />
+      </svg>
+    ),
+  },
+  {
+    href: "/regras",
+    label: "Regras",
+    shortLabel: "Regras",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
+        <path d="M5 7h14M5 12h14M5 17h14" />
+        <circle cx="9" cy="7" r="1.6" fill="currentColor" />
+        <circle cx="15" cy="12" r="1.6" fill="currentColor" />
+        <circle cx="8" cy="17" r="1.6" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
     href: "/recurring",
     label: "Recorrentes",
     shortLabel: "Recorrentes",
