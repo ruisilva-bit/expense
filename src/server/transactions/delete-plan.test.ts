@@ -67,12 +67,12 @@ test("checkTransferForDelete: family first, then access to both accounts (old me
   assert.deepEqual(checkTransferForDelete({ ...transfer, family_id: OTHER_FAMILY }, FAMILY, [SRC, DST]), {
     ok: false,
     status: 400,
-    error: "Transfer does not belong to this family.",
+    error: "A transferência não pertence a esta família.",
   });
   assert.deepEqual(checkTransferForDelete(transfer, FAMILY, [SRC]), {
     ok: false,
     status: 403,
-    error: "You do not have access to one of the transfer accounts.",
+    error: "Não tem acesso a uma das contas da transferência.",
   });
 });
 
@@ -107,7 +107,7 @@ test("callDeleteTransactionRpc: known HF errors have no cause; unexpected ones k
     fakeRpc({ data: null, error: { code: "HF404", message: "goal_not_found" } }).rpc,
     { userId: USER, familyId: FAMILY, transactionId: TX, transferId: null },
   );
-  assert.deepEqual(known, { ok: false, status: 404, error: "Goal not found." });
+  assert.deepEqual(known, { ok: false, status: 404, error: "Poupança não encontrada." });
 
   const dbError = { code: "40P01", message: "deadlock detected" };
   const unexpected = await callDeleteTransactionRpc(fakeRpc({ data: null, error: dbError }).rpc, {
@@ -116,19 +116,19 @@ test("callDeleteTransactionRpc: known HF errors have no cause; unexpected ones k
     transactionId: TX,
     transferId: null,
   });
-  assert.deepEqual(unexpected, { ok: false, status: 400, error: "Failed to delete transaction.", cause: dbError });
+  assert.deepEqual(unexpected, { ok: false, status: 400, error: "Não foi possível eliminar a transação.", cause: dbError });
 });
 
 test("mapDeleteTransactionRpcError: every SQL 18 key maps to the old status and message", () => {
   const cases: Array<[string, string, number, string]> = [
-    ["HF403", "not_family_member", 403, "Forbidden"],
-    ["HF404", "transaction_not_found", 404, "Transaction not found."],
+    ["HF403", "not_family_member", 403, "Acesso negado."],
+    ["HF404", "transaction_not_found", 404, "Transação não encontrada."],
     ["HF404", "account_not_found", 404, "Conta bancária não encontrada."],
-    ["HF400", "goal_spend_not_deletable", 400, "Goal spend movements are not deletable from Activity yet."],
-    ["HF404", "goal_not_found", 404, "Goal not found."],
-    ["HF400", "goal_insufficient_funds", 400, "O goal não tem saldo suficiente para apagar este movimento."],
-    ["HF404", "transfer_not_found", 404, "Transfer metadata not found."],
-    ["HF400", "transfer_wrong_family", 400, "Transfer does not belong to this family."],
+    ["HF400", "goal_spend_not_deletable", 400, "Os movimentos de despesa de poupanças ainda não podem ser eliminados a partir dos Movimentos."],
+    ["HF404", "goal_not_found", 404, "Poupança não encontrada."],
+    ["HF400", "goal_insufficient_funds", 400, "A poupança não tem saldo suficiente para eliminar este movimento."],
+    ["HF404", "transfer_not_found", 404, "Dados da transferência não encontrados."],
+    ["HF400", "transfer_wrong_family", 400, "A transferência não pertence a esta família."],
     ["HF400", "invalid_payload", 400, "Dados da transação inválidos."],
   ];
   for (const [code, key, status, message] of cases) {
@@ -161,7 +161,7 @@ test("mapDeleteTransactionRpcError: other errors are unexpected (generic message
   assert.deepEqual(mapDeleteTransactionRpcError({ code: "23503", message: "fk violation detail" }), {
     kind: "unexpected",
     status: 400,
-    message: "Failed to delete transaction.",
+    message: "Não foi possível eliminar a transação.",
   });
 });
 
@@ -169,7 +169,7 @@ test("create mapping is unchanged by the shared helper", () => {
   assert.deepEqual(mapCreateTransactionRpcError({ code: "HF404", message: "loan_not_found" }, "F"), {
     kind: "known",
     status: 404,
-    message: "Loan not found.",
+    message: "Empréstimo não encontrado.",
   });
   assert.equal(mapCreateTransactionRpcError({ code: "PGRST202" }, "F").kind, "missing_function");
   // A delete_transaction_v1 schema-cache message is not a missing create function.

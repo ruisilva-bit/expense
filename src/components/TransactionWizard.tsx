@@ -272,12 +272,12 @@ export function TransactionWizard({
 
     if (type === "income" && !selectedMemberIds.length) {
       setLoading(false);
-      setError("Select at least one member.");
+      setError("Selecione pelo menos um membro.");
       return;
     }
     if (type === "expense" && !expenseMemberIds.length) {
       setLoading(false);
-      setError("Select at least one member.");
+      setError("Selecione pelo menos um membro.");
       return;
     }
 
@@ -285,18 +285,18 @@ export function TransactionWizard({
       const singleAmount = Number(amount);
       if (!Number.isFinite(singleAmount) || singleAmount <= 0) {
         setLoading(false);
-        setError("Amount must be greater than zero.");
+        setError("O montante tem de ser superior a zero.");
         return;
       }
     }
     if (type === "income" && !selectedIncomeAccounts.length) {
       setLoading(false);
-      setError("Select at least one account.");
+      setError("Selecione pelo menos uma conta.");
       return;
     }
     if (mustChooseLoan && !loanId) {
       setLoading(false);
-      setError("Select which loan this expense should affect.");
+      setError("Selecione o empréstimo que esta despesa deve afetar.");
       return;
     }
     const category = filteredCategories.find((c) => c.id === categoryId);
@@ -304,7 +304,7 @@ export function TransactionWizard({
       type !== "transfer" && (categoryId === "other" || category?.name === "Other") ? otherDescription.trim() : "";
     if (type !== "transfer" && (categoryId === "other" || category?.name === "Other") && !customOtherDescription) {
       setLoading(false);
-      setError("Add a description for 'Other' category.");
+      setError("Indique uma descrição para a categoria 'Outra'.");
       return;
     }
     const descriptionParts = [customOtherDescription, descriptionNote.trim()].filter(Boolean);
@@ -331,7 +331,7 @@ export function TransactionWizard({
         const invalidEntry = entries.find((entry) => !Number.isFinite(entry.amount) || entry.amount <= 0);
         if (invalidEntry) {
           setLoading(false);
-          setError("Set a valid amount for each selected account.");
+          setError("Indique um montante válido para cada conta selecionada.");
           return;
         }
         for (const entry of entries) {
@@ -358,7 +358,7 @@ export function TransactionWizard({
         const invalidEntry = entries.find((entry) => !Number.isFinite(entry.amount) || entry.amount <= 0);
         if (invalidEntry) {
           setLoading(false);
-          setError("Set a valid amount for each selected member.");
+          setError("Indique um montante válido para cada membro selecionado.");
           return;
         }
 
@@ -417,7 +417,7 @@ export function TransactionWizard({
       setDate(todayIso());
       setStep("type");
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Failed to save transaction.");
+      setError(submitError instanceof Error ? submitError.message : "Não foi possível guardar a transação.");
     } finally {
       setLoading(false);
     }
@@ -426,7 +426,7 @@ export function TransactionWizard({
   return (
     <div className="card p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold">Add transaction</h3>
+        <h3 className="text-lg font-semibold">Adicionar transação</h3>
         <p className="text-sm text-slate-500">
           Step {Math.max(1, flowSteps.indexOf(step) + 1)} / {flowSteps.length}
         </p>
@@ -442,7 +442,7 @@ export function TransactionWizard({
               }}
               className={`btn ${type === t ? "btn-primary" : "btn-ghost"}`}
             >
-              {t === "income" ? "IN" : t === "expense" ? "OUT" : "TRANSFER"}
+              {t === "income" ? "RECEITA" : t === "expense" ? "DESPESA" : "TRANSFERÊNCIA"}
             </button>
           ))}
         </div>
@@ -452,12 +452,12 @@ export function TransactionWizard({
         <div className="space-y-2">
           {type === "transfer" ? (
             <>
-              <p className="text-sm text-slate-500">Who is this for?</p>
-              <p className="text-xs text-slate-500">Transfers are not assigned to members.</p>
+              <p className="text-sm text-slate-500">Para quem é?</p>
+              <p className="text-xs text-slate-500">As transferências não são atribuídas a membros.</p>
             </>
           ) : (
             <>
-              <p className="text-sm text-slate-500">Who is this for?</p>
+              <p className="text-sm text-slate-500">Para quem é?</p>
               {type === "expense" && canApplyAllSharedMembers ? (
                 <div className="space-y-2">
                   <div className="rounded-xl border border-slate-200 p-1">
@@ -471,7 +471,7 @@ export function TransactionWizard({
                         }`}
                         onClick={() => setApplyToAllSharedMembers(true)}
                       >
-                        All members
+                        Todos os membros
                       </button>
                       <button
                         type="button"
@@ -485,18 +485,18 @@ export function TransactionWizard({
                           setSelectedMemberIds(preferredSelectableMemberId ? [preferredSelectableMemberId] : []);
                         }}
                       >
-                        Choose members
+                        Escolher membros
                       </button>
                     </div>
                   </div>
                   {applyToAllSharedMembers ? (
                     <p className="text-xs text-slate-500">
-                      One expense row will include {expenseSelectableMembers.length} members.
+                      Um registo de despesa incluirá {expenseSelectableMembers.length} membros.
                     </p>
                   ) : (
                     <>
                       <p className="text-xs text-slate-500">
-                        Select one or more members. If you select multiple members, you can set custom amounts in the next step.
+                        Selecione um ou mais membros. Se selecionar vários membros, pode definir montantes personalizados no passo seguinte.
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {expenseSelectableMembers.map((member) => {
@@ -526,8 +526,8 @@ export function TransactionWizard({
                 <>
                   <p className="text-xs text-slate-500">
                     {type === "income"
-                      ? "Select one member for this income."
-                      : "Select one or more members. If you select multiple members, you can set custom amounts in the next step."}
+                      ? "Selecione um membro para esta receita."
+                      : "Selecione um ou mais membros. Se selecionar vários membros, pode definir montantes personalizados no passo seguinte."}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {selectableMembers.map((member) => {
@@ -558,14 +558,14 @@ export function TransactionWizard({
                         className="text-xs text-emerald-700 hover:underline"
                         onClick={() => setSelectedMemberIds(selectableMembers.map((member) => member.id))}
                       >
-                        Select all
+                        Selecionar todos
                       </button>
                       <button
                         type="button"
                         className="text-xs text-slate-500 hover:underline"
                         onClick={() => setSelectedMemberIds([])}
                       >
-                        Clear
+                        Limpar
                       </button>
                     </div>
                   )}
@@ -584,7 +584,7 @@ export function TransactionWizard({
       {step === "account" && (
         <div className="space-y-2">
           <p className="text-sm text-slate-500">
-            {type === "income" ? "Select one or more accounts" : "Select account"}
+            {type === "income" ? "Selecione uma ou mais contas" : "Selecione a conta"}
           </p>
           <div className="flex flex-wrap gap-2">
             {accounts.map((a) => {
@@ -619,7 +619,7 @@ export function TransactionWizard({
                 className="text-xs text-emerald-700 hover:underline"
                 onClick={() => setSelectedIncomeAccountIds(accounts.map((account) => account.id))}
               >
-                Select all
+                Selecionar todos
               </button>
               <button
                 type="button"
@@ -629,13 +629,13 @@ export function TransactionWizard({
                   setSelectedIncomeAccountIds(preferred ? [preferred] : []);
                 }}
               >
-                Clear
+                Limpar
               </button>
             </div>
           )}
           {type === "transfer" && (
             <div className="space-y-2">
-              <p className="text-sm text-slate-500">Destination account</p>
+              <p className="text-sm text-slate-500">Conta de destino</p>
               <div className="flex flex-wrap gap-2">
                 {accounts.map((a) => (
                   <button
@@ -648,7 +648,7 @@ export function TransactionWizard({
                 ))}
               </div>
               {hasInvalidTransferPair && (
-                <p className="text-xs text-red-600">Source and destination must be different accounts.</p>
+                <p className="text-xs text-red-600">A origem e o destino têm de ser contas diferentes.</p>
               )}
             </div>
           )}
@@ -659,7 +659,7 @@ export function TransactionWizard({
         <div className="space-y-2">
           {!((type === "expense" && !applyAllMembersMode && selectedMemberIds.length > 1) || hasIncomeMultiAccountMode) && (
             <>
-              <p id={amountId + "-label"} className="text-sm text-slate-500">Amount</p>
+              <p id={amountId + "-label"} className="text-sm text-slate-500">Montante</p>
               <input
                 id={amountId}
                 aria-labelledby={amountId + "-label"}
@@ -669,14 +669,14 @@ export function TransactionWizard({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 className="input"
-                placeholder="0.00"
+                placeholder="0,00"
               />
               <p className="text-xs text-slate-500">{amount ? formatEur(Number(amount)) : ""}</p>
             </>
           )}
           {hasIncomeMultiAccountMode && (
             <>
-              <p className="text-sm text-slate-500">Amounts by account</p>
+              <p className="text-sm text-slate-500">Montantes por conta</p>
               <div className="space-y-2">
                 {selectedIncomeAccounts.map((account) => (
                   <label
@@ -690,7 +690,7 @@ export function TransactionWizard({
                       step="0.01"
                       className="input w-36"
                       value={incomeAccountAmounts[account.id] ?? ""}
-                      placeholder="0.00"
+                      placeholder="0,00"
                       onChange={(event) =>
                         setIncomeAccountAmounts((current) => ({
                           ...current,
@@ -714,7 +714,7 @@ export function TransactionWizard({
             </>
           )}
           <div className="space-y-1">
-            <p id={dateId + "-label"} className="text-sm text-slate-500">Date</p>
+            <p id={dateId + "-label"} className="text-sm text-slate-500">Data</p>
             <input
               id={dateId}
               aria-labelledby={dateId + "-label"}
@@ -726,7 +726,7 @@ export function TransactionWizard({
           </div>
           {type === "expense" && !applyAllMembersMode && selectedMemberIds.length > 1 && (
             <>
-              <p className="text-sm text-slate-500">Member amounts</p>
+              <p className="text-sm text-slate-500">Montantes por membro</p>
               <div className="space-y-2">
                 {selectedMemberIds
                   .map((memberId) => members.find((member) => member.id === memberId))
@@ -743,7 +743,7 @@ export function TransactionWizard({
                       step="0.01"
                       className="input w-36"
                       value={memberAmounts[member.id] ?? ""}
-                      placeholder="0.00"
+                      placeholder="0,00"
                       onChange={(event) =>
                         setMemberAmounts((current) => ({
                           ...current,
@@ -771,7 +771,7 @@ export function TransactionWizard({
 
       {step === "category" && (
         <div className="space-y-2">
-          <p className="text-sm text-slate-500">Category</p>
+          <p className="text-sm text-slate-500">Categoria</p>
           <div className="flex flex-wrap gap-2">
             {filteredCategories.map((c) => {
               const categoryColor = resolveCategoryColor(c.color, c.name);
@@ -791,7 +791,7 @@ export function TransactionWizard({
                   aria-hidden="true"
                 />
                 {c.name}
-                {c.affects_loan ? " · loan" : ""}
+                {c.affects_loan ? " · empréstimo" : ""}
               </button>
               );
             })}
@@ -801,21 +801,21 @@ export function TransactionWizard({
               }}
               className={`btn ${categoryId === "other" ? "btn-primary" : "btn-ghost"}`}
             >
-              Other
+              Outra
             </button>
           </div>
           {categoryId === "other" && (
             <input
               className="input"
-              aria-label="Describe this category"
-              placeholder="Describe this category"
+              aria-label="Descreva esta categoria"
+              placeholder="Descreva esta categoria"
               value={otherDescription}
               onChange={(e) => setOtherDescription(e.target.value)}
             />
           )}
           {mustChooseLoan && (
             <div className="space-y-2">
-              <p className="text-sm text-slate-500">Which loan should this expense affect?</p>
+              <p className="text-sm text-slate-500">Que empréstimo deve esta despesa afetar?</p>
               <div className="flex flex-wrap gap-2">
                 {loans.map((loan) => (
                   <button
@@ -828,9 +828,9 @@ export function TransactionWizard({
                 ))}
               </div>
               {loans.length > 1 && !loanId && (
-                <p className="text-xs text-amber-700">Pick one loan before saving.</p>
+                <p className="text-xs text-amber-700">Escolha um empréstimo antes de guardar.</p>
               )}
-              {!loans.length && <p className="text-xs text-red-600">No loans available in this family.</p>}
+              {!loans.length && <p className="text-xs text-red-600">Não há empréstimos disponíveis nesta família.</p>}
             </div>
           )}
         </div>
@@ -838,12 +838,12 @@ export function TransactionWizard({
 
       {step === "review" && (
         <div className="space-y-3">
-          <p className="text-sm text-slate-500">Review and optional note</p>
+          <p className="text-sm text-slate-500">Revisão e nota opcional</p>
           <div className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 space-y-1">
-            <p>Type: {type}</p>
-            <p>Date: {date || "-"}</p>
+            <p>Tipo: {type === "income" ? "Receita" : type === "expense" ? "Despesa" : "Transferência"}</p>
+            <p>Data: {date || "-"}</p>
             <p>
-              Amount:{" "}
+              Montante:{" "}
               {type === "income" && hasIncomeMultiAccountMode
                 ? formatEur(
                     selectedIncomeAccounts.reduce((sum, account) => {
@@ -864,12 +864,12 @@ export function TransactionWizard({
             </p>
           </div>
           <div className="space-y-1">
-            <p id={noteId + "-label"} className="text-sm text-slate-500">Description (optional)</p>
+            <p id={noteId + "-label"} className="text-sm text-slate-500">Descrição (opcional)</p>
             <input
               id={noteId}
               aria-labelledby={noteId + "-label"}
               className="input"
-              placeholder="Add a note for this transaction"
+              placeholder="Adicione uma nota a esta transação"
               value={descriptionNote}
               onChange={(event) => setDescriptionNote(event.target.value)}
             />
@@ -881,11 +881,11 @@ export function TransactionWizard({
 
       <div className="flex justify-between">
         <button onClick={prev} className="btn btn-ghost" disabled={step === flowSteps[0]}>
-          Back
+          Voltar
         </button>
         {step === flowSteps[flowSteps.length - 1] ? (
           <button onClick={submit} disabled={loading} className="btn btn-primary">
-            {loading ? "Saving..." : "Save"}
+            {loading ? "A guardar..." : "Guardar"}
           </button>
         ) : (
           <button
@@ -906,7 +906,7 @@ export function TransactionWizard({
                 !otherDescription.trim())
             }
           >
-            Next
+            Seguinte
           </button>
         )}
       </div>

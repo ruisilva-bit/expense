@@ -81,7 +81,7 @@ export async function callRecordLoanPaymentRpc(
     return {
       ok: false,
       status: 500,
-      error: "Failed to save payment.",
+      error: "Não foi possível guardar o pagamento.",
       cause: new Error("Unexpected record_loan_payment_v1 result"),
     };
   }

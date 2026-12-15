@@ -20,7 +20,7 @@ export async function materializeRecurringForFamily(familyId: string, today?: st
     p_today: today ?? null,
     p_family_id: familyId,
   });
-  if (error) return { ok: false, error: toPublicError(error, "Failed to materialize recurring transactions.") };
+  if (error) return { ok: false, error: toPublicError(error, "Não foi possível gerar as transações recorrentes.") };
   const inserted = Number(data);
   return { ok: true, inserted: Number.isFinite(inserted) ? inserted : 0 };
 }

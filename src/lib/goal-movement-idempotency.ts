@@ -122,7 +122,7 @@ export function getOrCreateGoalMovementOperation(input: {
 
   const operationId = normalizeIdempotencyKey(input.createOperationId());
   if (!operationId) {
-    throw new Error("Could not create a valid operation identifier.");
+    throw new Error("Não foi possível criar um identificador de operação válido.");
   }
 
   const pending: PendingGoalMovement = {

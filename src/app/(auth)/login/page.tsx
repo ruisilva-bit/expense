@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
+import { authErrorMessage } from "@/lib/auth-errors";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
 export default function LoginPage() {
@@ -18,7 +19,7 @@ export default function LoginPage() {
     event.preventDefault();
     const { error } = await supabaseBrowser().auth.signInWithPassword({ email, password });
     if (error) {
-      setError(error.message);
+      setError(authErrorMessage(error.message, "Não foi possível iniciar sessão. Tente novamente."));
       return;
     }
 

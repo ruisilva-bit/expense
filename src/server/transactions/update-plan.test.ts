@@ -114,7 +114,7 @@ test("expense without any member is refused before any lookup (old message)", ()
   assert.deepEqual(checkExpenseMember(row(), input({ assigned_to: null })), {
     ok: false,
     status: 400,
-    error: "Expense requires at least one member assignment.",
+    error: "A despesa exige pelo menos um membro atribuído.",
   });
   assert.deepEqual(checkExpenseMember(row(), input({ assigned_to: null, type: "income" })), { ok: true });
 });
@@ -215,7 +215,7 @@ test("goal patch: visible text keeps single spaces; amount 0 is refused like bef
   assert.equal(built.ok && built.patch.date, "2026-12-01");
   assert.deepEqual(
     buildGoalMovePatch(row({ amount: 0 }), input({ description: "x" }), { goalId: GOAL, moveType: "allocate", today: "x" }),
-    { ok: false, status: 400, error: "Amount is required." },
+    { ok: false, status: 400, error: "O montante é obrigatório." },
   );
 });
 
@@ -276,7 +276,7 @@ test("transfer patch: tags, expected accounts, same-account refusal", () => {
 
   assert.deepEqual(
     buildTransferPatch(existing, input({ bank_account_id: ACC_Y }), { transfer, editedSide: "source", today: "x" }),
-    { ok: false, status: 400, error: "Transfer accounts must be different." },
+    { ok: false, status: 400, error: "As contas da transferência têm de ser diferentes." },
   );
 });
 
@@ -432,7 +432,7 @@ test("callUpdateTransactionRpc maps errors: known keys, 409, missing function, u
   const args = { userId: USER, familyId: FAMILY, transactionId: TX, patch: normalPatch() };
   assert.deepEqual(
     await callUpdateTransactionRpc(fakeRpc({ data: null, error: { code: "HF400", message: "category_wrong_family" } }).rpc, args),
-    { ok: false, status: 400, error: "Category does not belong to this family." },
+    { ok: false, status: 400, error: "A categoria não pertence a esta família." },
   );
   assert.deepEqual(
     await callUpdateTransactionRpc(fakeRpc({ data: null, error: { code: "HF409", message: "transaction_changed" } }).rpc, args),
@@ -448,7 +448,7 @@ test("callUpdateTransactionRpc maps errors: known keys, 409, missing function, u
   assert.deepEqual(await callUpdateTransactionRpc(fakeRpc({ data: null, error: dbError }).rpc, args), {
     ok: false,
     status: 400,
-    error: "Failed to update transaction.",
+    error: "Não foi possível atualizar a transação.",
     cause: dbError,
   });
   const bad = await callUpdateTransactionRpc(fakeRpc({ data: { nope: true }, error: null }).rpc, args);
@@ -457,16 +457,16 @@ test("callUpdateTransactionRpc maps errors: known keys, 409, missing function, u
 
 test("update error keys keep the old PATCH messages", () => {
   const cases: Array<[string, string, number, string]> = [
-    ["HF400", "goal_spend_not_editable", 400, "Goal spend movements are not editable from Activity yet."],
-    ["HF400", "goal_insufficient_funds", 400, "O goal não tem saldo suficiente para essa alteração."],
-    ["HF404", "goal_not_found", 404, "Goal not found."],
-    ["HF400", "transfer_type_change", 400, "Changing a transfer into another type is not supported. Delete and recreate it."],
-    ["HF400", "transfer_accounts_wrong_family", 400, "Transfer accounts must belong to the same family."],
-    ["HF404", "source_account_not_found", 404, "Source account not found."],
-    ["HF404", "account_not_found", 404, "Bank account not found."],
-    ["HF400", "loan_wrong_family", 400, "Loan does not belong to this family."],
-    ["HF400", "loan_required", 400, "This category affects loan balance. Please select which loan to apply."],
-    ["HF403", "not_family_member", 403, "Forbidden"],
+    ["HF400", "goal_spend_not_editable", 400, "Os movimentos de despesa de poupanças ainda não podem ser editados a partir dos Movimentos."],
+    ["HF400", "goal_insufficient_funds", 400, "A poupança não tem saldo suficiente para essa alteração."],
+    ["HF404", "goal_not_found", 404, "Poupança não encontrada."],
+    ["HF400", "transfer_type_change", 400, "Não é possível converter uma transferência noutro tipo. Elimine-a e crie-a de novo."],
+    ["HF400", "transfer_accounts_wrong_family", 400, "As contas da transferência têm de pertencer à mesma família."],
+    ["HF404", "source_account_not_found", 404, "Conta de origem não encontrada."],
+    ["HF404", "account_not_found", 404, "Conta bancária não encontrada."],
+    ["HF400", "loan_wrong_family", 400, "O empréstimo não pertence a esta família."],
+    ["HF400", "loan_required", 400, "Esta categoria afeta o saldo de um empréstimo. Selecione o empréstimo a aplicar."],
+    ["HF403", "not_family_member", 403, "Acesso negado."],
   ];
   for (const [code, key, status, message] of cases) {
     assert.deepEqual(mapUpdateTransactionRpcError({ code, message: key }, "x"), { kind: "known", status, message });

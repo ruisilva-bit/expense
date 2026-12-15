@@ -86,7 +86,7 @@ test("explicit assigned_to wins and is the only member tagged when member_ids is
 
 test("expense without any member is rejected with the old message", () => {
   const r = buildCreateTransactionPayload(input(), { date: "2026-12-14" });
-  assert.deepEqual(r, { ok: false, status: 400, error: "Expense requires at least one member assignment." });
+  assert.deepEqual(r, { ok: false, status: 400, error: "A despesa exige pelo menos um membro atribuído." });
 });
 
 test("income without member is allowed and has no members tag", () => {
@@ -146,14 +146,14 @@ test("transfer guards: destination required and different", () => {
   assert.deepEqual(buildCreateTransactionPayload(input({ type: "transfer" }), { date: "2026-12-14", transferId: TRANSFER }), {
     ok: false,
     status: 400,
-    error: "to_bank_account_id is required for transfers.",
+    error: "A conta de destino é obrigatória numa transferência.",
   });
   assert.deepEqual(
     buildCreateTransactionPayload(input({ type: "transfer", to_bank_account_id: SRC }), {
       date: "2026-12-14",
       transferId: TRANSFER,
     }),
-    { ok: false, status: 400, error: "Transfer accounts must be different." },
+    { ok: false, status: 400, error: "As contas da transferência têm de ser diferentes." },
   );
   assert.throws(() => buildCreateTransactionPayload(input({ type: "transfer", to_bank_account_id: DST }), { date: "2026-12-14" }));
 });
@@ -162,18 +162,18 @@ test("transfer guards: destination required and different", () => {
 
 test("HF codes map to the old statuses and messages", () => {
   const cases: [string, string, number, string][] = [
-    ["HF403", "not_family_member", 403, "Forbidden"],
-    ["HF404", "source_account_not_found", 404, "Source account not found."],
-    ["HF400", "source_account_wrong_family", 400, "Source account is not in selected family."],
-    ["HF404", "destination_account_not_found", 404, "Destination account not found."],
-    ["HF400", "destination_account_wrong_family", 400, "Destination account is not in selected family."],
-    ["HF400", "assigned_member_not_in_family", 400, "Assigned member does not belong to this family."],
-    ["HF400", "assigned_member_is_system", 400, "System API users cannot be assigned to expenses or income entries."],
-    ["HF404", "category_not_found", 404, "Category not found."],
-    ["HF400", "category_wrong_family", 400, "Category is not in selected family."],
-    ["HF400", "loan_required", 400, "This category affects loan balance. Please select which loan to apply."],
-    ["HF404", "loan_not_found", 404, "Loan not found."],
-    ["HF400", "loan_wrong_family", 400, "Loan is not in selected family."],
+    ["HF403", "not_family_member", 403, "Acesso negado."],
+    ["HF404", "source_account_not_found", 404, "Conta de origem não encontrada."],
+    ["HF400", "source_account_wrong_family", 400, "A conta de origem não pertence à família selecionada."],
+    ["HF404", "destination_account_not_found", 404, "Conta de destino não encontrada."],
+    ["HF400", "destination_account_wrong_family", 400, "A conta de destino não pertence à família selecionada."],
+    ["HF400", "assigned_member_not_in_family", 400, "O membro atribuído não pertence a esta família."],
+    ["HF400", "assigned_member_is_system", 400, "Os utilizadores de sistema da API não podem ser atribuídos a despesas ou receitas."],
+    ["HF404", "category_not_found", 404, "Categoria não encontrada."],
+    ["HF400", "category_wrong_family", 400, "A categoria não pertence à família selecionada."],
+    ["HF400", "loan_required", 400, "Esta categoria afeta o saldo de um empréstimo. Selecione o empréstimo a aplicar."],
+    ["HF404", "loan_not_found", 404, "Empréstimo não encontrado."],
+    ["HF400", "loan_wrong_family", 400, "O empréstimo não pertence à família selecionada."],
   ];
   for (const [code, message, status, publicMessage] of cases) {
     assert.deepEqual(mapCreateTransactionRpcError({ code, message }, "x"), { kind: "known", status, message: publicMessage });
@@ -188,10 +188,10 @@ test("unknown key keeps the class status with a generic message", () => {
 
 test("missing function maps to 503; other errors are unexpected with the fallback", () => {
   assert.equal(mapCreateTransactionRpcError({ code: "PGRST202", message: "Could not find" }, "x").status, 503);
-  assert.deepEqual(mapCreateTransactionRpcError({ code: "23505", message: "dup" }, "Failed to create transaction."), {
+  assert.deepEqual(mapCreateTransactionRpcError({ code: "23505", message: "dup" }, "Não foi possível criar a transação."), {
     kind: "unexpected",
     status: 400,
-    message: "Failed to create transaction.",
+    message: "Não foi possível criar a transação.",
   });
 });
 
@@ -237,7 +237,7 @@ test("callCreateTransactionRpc maps known and unexpected errors", async () => {
     familyId: FAMILY,
     payload,
   });
-  assert.deepEqual(known, { ok: false, status: 404, error: "Loan not found." });
+  assert.deepEqual(known, { ok: false, status: 404, error: "Empréstimo não encontrado." });
 
   const err = { code: "XX000", message: "boom" };
   const transferPayload = build({ type: "transfer", to_bank_account_id: DST }, TRANSFER);
@@ -246,7 +246,7 @@ test("callCreateTransactionRpc maps known and unexpected errors", async () => {
     familyId: FAMILY,
     payload: transferPayload,
   });
-  assert.deepEqual(unexpected, { ok: false, status: 400, error: "Failed to create transfer.", cause: err });
+  assert.deepEqual(unexpected, { ok: false, status: 400, error: "Não foi possível criar a transferência.", cause: err });
 });
 
 test("parseCreateTransactionResult rejects malformed results", () => {

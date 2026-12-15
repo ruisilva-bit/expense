@@ -15,7 +15,7 @@ function errorResponse(error: unknown) {
 
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, createLoanPaymentSchema);
   if (!parsed.ok) return parsed.response;
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, deleteLoanPaymentSchema);
   if (!parsed.ok) return parsed.response;

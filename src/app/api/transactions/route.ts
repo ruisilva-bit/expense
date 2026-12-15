@@ -151,11 +151,11 @@ async function computeBalanceAfterMap(input: {
 export async function GET(request: NextRequest) {
   const familyId = (request.nextUrl.searchParams.get("familyId") ?? "").trim();
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) {
@@ -180,12 +180,12 @@ export async function GET(request: NextRequest) {
 
   const access = await getAccessibleAccountIds(familyId, user.id, { membership: membership.membership });
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const accessibleAccountIds = access.accountIds;
   const accessibleSet = new Set(accessibleAccountIds);
   if (accountId && !accessibleSet.has(accountId)) {
-    return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
+    return NextResponse.json({ error: "Não tem acesso a esta conta." }, { status: 403 });
   }
   if (!accessibleAccountIds.length) {
     return NextResponse.json({
@@ -247,7 +247,7 @@ export async function GET(request: NextRequest) {
 
   const familyMembers = (membersRes.data ?? []) as MemberRow[];
   const memberById = new Map(
-    familyMembers.map((member) => [member.id as string, member.name ?? "Member"])
+    familyMembers.map((member) => [member.id as string, member.name ?? "Membro"])
   );
   const memberByUserId = new Map(
     familyMembers
@@ -271,14 +271,14 @@ export async function GET(request: NextRequest) {
       .filter((value): value is string => Boolean(value));
     return {
       id: account.id as string,
-      name: (account.name as string | null) ?? "Account",
+      name: (account.name as string | null) ?? "Conta",
       is_shared: memberIds.length > 1,
       member_ids: memberIds,
     };
   });
 
   const accountById = new Map(
-    (accountsRes.data ?? []).map((account) => [account.id as string, (account.name as string | null) ?? "Account"])
+    (accountsRes.data ?? []).map((account) => [account.id as string, (account.name as string | null) ?? "Conta"])
   );
   const categoryById = new Map<string, CategoryLookupRow>(
     ((categoriesRes.data ?? []) as CategoryLookupRow[]).map((category) => [category.id, category])
@@ -341,17 +341,17 @@ export async function GET(request: NextRequest) {
       .filter((value): value is string => Boolean(value));
     const memberLabel =
       memberNameList.length > 1
-        ? `All members (${memberNameList.length})`
+        ? `Todos os membros (${memberNameList.length})`
         : memberNameList.length === 1
           ? memberNameList[0]
-          : "Unassigned";
+          : "Sem atribuição";
     const goalCategoryName =
       goalMove?.moveType === "allocate"
-        ? "Reserva para goal"
+        ? "Reserva para poupança"
         : goalMove?.moveType === "release"
-          ? "Libertar do goal"
+          ? "Libertação da poupança"
           : goalMove?.moveType === "spend"
-            ? category?.name ?? "Despesa do goal"
+            ? category?.name ?? "Despesa da poupança"
             : category?.name ?? null;
     return {
       ...txn,
@@ -372,7 +372,7 @@ export async function GET(request: NextRequest) {
             color: category?.color ?? null,
           }
         : null,
-      bank_account: { id: txn.bank_account_id, name: accountById.get(txn.bank_account_id) ?? "Account" },
+      bank_account: { id: txn.bank_account_id, name: accountById.get(txn.bank_account_id) ?? "Conta" },
       member:
         memberNameList.length === 1
           ? { id: transactionMemberIds[0], name: memberNameList[0] }
@@ -410,7 +410,7 @@ export async function GET(request: NextRequest) {
     transactions: transactionsWithBalance,
     page,
     pageSize,
-    members: familyMembers.map((member) => ({ id: member.id, name: member.name ?? "Member" })),
+    members: familyMembers.map((member) => ({ id: member.id, name: member.name ?? "Membro" })),
     accounts: accountsWithMeta,
     categories: ((categoriesRes.data ?? []) as CategoryLookupRow[]).map((category) => ({
       id: category.id,
@@ -425,7 +425,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, createTransactionSchema);
   if (!parsed.ok) return parsed.response;
@@ -445,7 +445,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, updateTransactionSchema);
   if (!parsed.ok) return parsed.response;
@@ -465,7 +465,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, deleteTransactionSchema);
   if (!parsed.ok) return parsed.response;

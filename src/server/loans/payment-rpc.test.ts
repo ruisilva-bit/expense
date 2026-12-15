@@ -108,7 +108,7 @@ test("callRecordLoanPaymentRpc: amount > remaining → 400; unexpected errors ke
     fakeRpc({ data: null, error: dbError }).rpc,
     buildRecordLoanPaymentArgs(parse({ loanId: LOAN, amount: 1 }), { userId: USER, familyId: FAMILY, today: "2026-12-14" }),
   );
-  assert.deepEqual(unexpected, { ok: false, status: 400, error: "Failed to save payment.", cause: dbError });
+  assert.deepEqual(unexpected, { ok: false, status: 400, error: "Não foi possível guardar o pagamento.", cause: dbError });
 
   const bad = await callRecordLoanPaymentRpc(
     fakeRpc({ data: { payment: null }, error: null }).rpc,
@@ -142,7 +142,7 @@ test("callDeleteLoanPaymentRpc sends the three arguments; maps 404/409 and keeps
     fakeRpc({ data: null, error: { code: "HF404", message: "payment_not_found" } }).rpc,
     { userId: USER, familyId: FAMILY, paymentId: PAYMENT },
   );
-  assert.deepEqual(notFound, { ok: false, status: 404, error: "Payment not found." });
+  assert.deepEqual(notFound, { ok: false, status: 404, error: "Pagamento não encontrado." });
 
   const changed = await callDeleteLoanPaymentRpc(
     fakeRpc({ data: null, error: { code: "HF409", message: "payment_changed" } }).rpc,
@@ -156,7 +156,7 @@ test("callDeleteLoanPaymentRpc sends the three arguments; maps 404/409 and keeps
     familyId: FAMILY,
     paymentId: PAYMENT,
   });
-  assert.deepEqual(unexpected, { ok: false, status: 400, error: "Failed to delete payment.", cause: dbError });
+  assert.deepEqual(unexpected, { ok: false, status: 400, error: "Não foi possível eliminar o pagamento.", cause: dbError });
 });
 
 test("SQL 20 not applied (PGRST202) → 503 for both functions", () => {
@@ -171,20 +171,20 @@ test("SQL 20 not applied (PGRST202) → 503 for both functions", () => {
 
 test("mapRecordLoanPaymentRpcError / mapDeleteLoanPaymentRpcError: SQL 20 keys keep the old messages", () => {
   const record: Array<[string, string, number, string]> = [
-    ["HF403", "not_family_member", 403, "Forbidden"],
-    ["HF404", "loan_not_found", 404, "Loan not found."],
-    ["HF404", "account_not_found", 404, "Bank account not found."],
-    ["HF400", "account_wrong_family", 400, "Bank account does not belong to this family."],
-    ["HF404", "category_not_found", 404, "Category not found."],
-    ["HF400", "category_wrong_family", 400, "Category does not belong to this family."],
+    ["HF403", "not_family_member", 403, "Acesso negado."],
+    ["HF404", "loan_not_found", 404, "Empréstimo não encontrado."],
+    ["HF404", "account_not_found", 404, "Conta bancária não encontrada."],
+    ["HF400", "account_wrong_family", 400, "A conta bancária não pertence a esta família."],
+    ["HF404", "category_not_found", 404, "Categoria não encontrada."],
+    ["HF400", "category_wrong_family", 400, "A categoria não pertence a esta família."],
   ];
   for (const [code, key, status, message] of record) {
     assert.deepEqual(mapRecordLoanPaymentRpcError({ code, message: key }), { kind: "known", status, message }, key);
   }
   const del: Array<[string, string, number, string]> = [
-    ["HF403", "not_family_member", 403, "Forbidden"],
-    ["HF404", "payment_not_found", 404, "Payment not found."],
-    ["HF404", "loan_not_found", 404, "Loan not found."],
+    ["HF403", "not_family_member", 403, "Acesso negado."],
+    ["HF404", "payment_not_found", 404, "Pagamento não encontrado."],
+    ["HF404", "loan_not_found", 404, "Empréstimo não encontrado."],
     ["HF404", "account_not_found", 404, "Conta bancária não encontrada."],
   ];
   for (const [code, key, status, message] of del) {

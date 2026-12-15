@@ -11,7 +11,7 @@ type MemberRow = { family_id: string; role: "owner" | "member" | null };
 export async function GET(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const admin = supabaseAdmin();
@@ -74,7 +74,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, createFamilySchema);
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
   const admin = supabaseAdmin();
   const familyInsert = await admin.from("families").insert({ name }).select("id,name").single();
   if (familyInsert.error || !familyInsert.data) {
-    return toErrorResponse(familyInsert.error, { status: 400, publicMessage: "Failed to create family." });
+    return toErrorResponse(familyInsert.error, { status: 400, publicMessage: "Não foi possível criar a família." });
   }
 
   const memberInsert = await admin.from("family_members").insert({
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
           name: familyInsert.data.name,
           role: "owner",
         },
-        warning: `Family created but membership bootstrap failed: ${toPublicError(memberInsert.error)}`,
+        warning: `Família criada, mas falhou a configuração da adesão: ${toPublicError(memberInsert.error)}`,
       },
       { status: 201 }
     );
@@ -123,7 +123,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, updateFamilySchema);
@@ -144,7 +144,7 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (update.error || !update.data) {
-    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update family." });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Não foi possível atualizar a família." });
   }
 
   return NextResponse.json({ family: update.data });
@@ -153,7 +153,7 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, deleteFamilySchema);

@@ -1,5 +1,6 @@
 "use client";
 
+import { MONTHS_PT } from "@/lib/cash-flow-trend";
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
@@ -42,8 +43,7 @@ type LoanTransactionsPayload = {
 
 const monthLabel = (value: string) => {
   const [year, month] = value.split("-");
-  const date = new Date(Number(year), Number(month) - 1, 1);
-  return date.toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
+  return `${MONTHS_PT[Number(month) - 1] ?? month} ${year.slice(-2)}`;
 };
 
 
@@ -85,7 +85,7 @@ export default function LoansPage() {
   const [editingLoanRemaining, setEditingLoanRemaining] = useState("");
   const [deletingLoan, setDeletingLoan] = useState<Loan | null>(null);
   const accountOptions = [
-    { value: "", label: "Choose account" },
+    { value: "", label: "Escolha a conta" },
     ...accounts.map((account) => ({ value: account.id, label: account.name })),
   ];
 
@@ -168,7 +168,7 @@ export default function LoansPage() {
   const activePaymentByMember = useMemo(() => {
     const buckets = new Map<string, number>();
     activeLoanTransactions.forEach((transaction) => {
-      const key = transaction.member?.name ?? "Unassigned";
+      const key = transaction.member?.name ?? "Sem atribuição";
       buckets.set(key, (buckets.get(key) ?? 0) + Number(transaction.amount ?? 0));
     });
     return Array.from(buckets.entries()).map(([member, amount]) => ({ member, amount }));
@@ -210,7 +210,7 @@ export default function LoansPage() {
       setIsCreateOpen(false);
       await mutate();
     } catch (createError) {
-      setErrorMessage(createError instanceof Error ? createError.message : "Failed to create loan.");
+      setErrorMessage(createError instanceof Error ? createError.message : "Não foi possível criar o empréstimo.");
     } finally {
       setIsSaving(false);
     }
@@ -235,7 +235,7 @@ export default function LoansPage() {
       });
       await mutate();
     } catch (updateError) {
-      setErrorMessage(updateError instanceof Error ? updateError.message : "Failed to update loan.");
+      setErrorMessage(updateError instanceof Error ? updateError.message : "Não foi possível atualizar o empréstimo.");
     }
   };
 
@@ -253,7 +253,7 @@ export default function LoansPage() {
       await mutate();
       return true;
     } catch (deleteError) {
-      setErrorMessage(deleteError instanceof Error ? deleteError.message : "Failed to delete loan.");
+      setErrorMessage(deleteError instanceof Error ? deleteError.message : "Não foi possível eliminar o empréstimo.");
       return false;
     }
   };
@@ -264,49 +264,49 @@ export default function LoansPage() {
       <main className="app-main page-loans max-w-6xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Loans</p>
-            <h1 className="page-title">{selectedFamily ? "Debt, made visible" : "Select a family"}</h1>
-            <p className="page-subtitle">Follow the paydown story, monthly rhythm, and each member&apos;s contribution.</p>
+            <p className="page-kicker">Empréstimos</p>
+            <h1 className="page-title">{selectedFamily ? "A dívida, bem visível" : "Selecione uma família"}</h1>
+            <p className="page-subtitle">Acompanhe a evolução da amortização, o ritmo mensal e o contributo de cada membro.</p>
           </div>
         </div>
 
         {(error || errorMessage || txError) && (
           <div className="card border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {error
-              ? `Could not load loans: ${error.message}`
+              ? `Não foi possível carregar os empréstimos: ${error.message}`
               : txError
-                ? `Could not load loan transactions: ${txError.message}`
+                ? `Não foi possível carregar as transações dos empréstimos: ${txError.message}`
                 : errorMessage}
           </div>
         )}
 
-        {!selectedFamily && <div className="card p-4">Select a family first.</div>}
+        {!selectedFamily && <div className="card p-4">Selecione primeiro uma família.</div>}
 
         {selectedFamily && (
           <>
             <section className="loan-summary grid gap-4 sm:grid-cols-3">
               <div className="card p-4">
-                <p className="text-sm text-slate-500">Total loan amount</p>
+                <p className="text-sm text-slate-500">Montante total dos empréstimos</p>
                 <p className="text-2xl font-semibold">{formatEur(loanSummary.total)}</p>
               </div>
               <div className="card p-4">
-                <p className="text-sm text-slate-500">Total paid</p>
+                <p className="text-sm text-slate-500">Total pago</p>
                 <p className="text-2xl font-semibold text-emerald-700">{formatEur(loanSummary.paid)}</p>
               </div>
               <div className="card p-4">
-                <p className="text-sm text-slate-500">Remaining amount</p>
+                <p className="text-sm text-slate-500">Montante em falta</p>
                 <p className="text-2xl font-semibold text-red-600">{formatEur(loanSummary.remaining)}</p>
               </div>
             </section>
 
             {!accounts.length && (
-              <div className="card p-4">Create a bank account first.</div>
+              <div className="card p-4">Crie primeiro uma conta bancária.</div>
             )}
 
             <section className="ledger-selector-list space-y-3">
-              {isLoading && <div className="card p-4">Loading loans...</div>}
+              {isLoading && <div className="card p-4">A carregar empréstimos...</div>}
               {(data?.loans ?? []).map((loan) => {
-                const accountName = accounts.find((account) => account.id === loan.account_id)?.name ?? "Unlinked account";
+                const accountName = accounts.find((account) => account.id === loan.account_id)?.name ?? "Conta não associada";
                 const isSelected = loan.id === activeLoanId;
                 return (
                   <button
@@ -318,28 +318,28 @@ export default function LoansPage() {
                     onClick={() => setActiveLoanId(loan.id)}
                   >
                     <div>
-                      <p className="text-sm text-slate-500">Loan · {accountName}</p>
+                      <p className="text-sm text-slate-500">Empréstimo · {accountName}</p>
                       <p className="text-lg font-semibold">{loan.name}</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-sm text-slate-500">Remaining</p>
+                      <p className="text-sm text-slate-500">Em falta</p>
                       <p className="text-xl font-semibold text-red-600">{formatEur(loan.remaining_amount)}</p>
                       {isSelected && <p className="text-xs text-emerald-700">Selected</p>}
                     </div>
                   </button>
                 );
               })}
-              {!isLoading && !(data?.loans ?? []).length && <div className="card p-4 text-slate-600">No loans yet.</div>}
+              {!isLoading && !(data?.loans ?? []).length && <div className="card p-4 text-slate-600">Ainda não há empréstimos.</div>}
             </section>
 
             {activeLoan && (
               <section className="card space-y-4 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm text-slate-500">Loan details</p>
+                    <p className="text-sm text-slate-500">Detalhes do empréstimo</p>
                     <h2 className="text-xl font-semibold">{activeLoan.name}</h2>
                     <p className="text-sm text-slate-500">
-                      Remaining {formatEur(activeLoan.remaining_amount)} / Total {formatEur(activeLoan.total_amount)}
+                      Em falta {formatEur(activeLoan.remaining_amount)} / Total {formatEur(activeLoan.total_amount)}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -353,7 +353,7 @@ export default function LoansPage() {
                         setEditingLoanRemaining(String(activeLoan.remaining_amount));
                       }}
                     >
-                      Edit loan
+                      Editar empréstimo
                     </button>
                     <button
                       className="btn btn-ghost border border-red-200 text-red-600 hover:bg-red-50"
@@ -362,7 +362,7 @@ export default function LoansPage() {
                         setDeletingLoan(activeLoan);
                       }}
                     >
-                      Delete loan
+                      Eliminar empréstimo
                     </button>
                   </div>
                 </div>
@@ -375,19 +375,19 @@ export default function LoansPage() {
                 <LoanMemberFigure data={activePaymentByMember} />
 
                 <section className="space-y-3">
-                  <h3 className="text-lg font-semibold">Past loan transactions</h3>
+                  <h3 className="text-lg font-semibold">Transações anteriores do empréstimo</h3>
                   {!activeLoanTransactions.length && (
-                    <div className="card p-3 text-sm text-slate-500">No loan transactions yet.</div>
+                    <div className="card p-3 text-sm text-slate-500">Ainda não há transações do empréstimo.</div>
                   )}
                   {!!activeLoanTransactions.length && (
                     <ul className="card divide-y divide-slate-200 px-4">
                       {activeLoanTransactions.slice(0, 30).map((transaction) => (
                         <li key={transaction.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                           <div>
-                            <p className="font-medium text-slate-900">{transaction.category?.name ?? "Loan payment"}</p>
-                            <p className="text-sm text-slate-600">{transaction.description || "No description"}</p>
+                            <p className="font-medium text-slate-900">{transaction.category?.name ?? "Pagamento de empréstimo"}</p>
+                            <p className="text-sm text-slate-600">{transaction.description || "Sem descrição"}</p>
                             <p className="text-xs text-slate-500">
-                              {transaction.date ?? "No date"} · {transaction.member?.name ?? "Unassigned"}
+                              {transaction.date ?? "Sem data"} · {transaction.member?.name ?? "Sem atribuição"}
                             </p>
                           </div>
                           <div className="sm:text-right">
@@ -415,7 +415,7 @@ export default function LoansPage() {
             setErrorMessage(null);
             setIsCreateOpen(true);
           }}
-          aria-label="Create loan"
+          aria-label="Criar empréstimo"
         >
           +
         </button>
@@ -427,23 +427,23 @@ export default function LoansPage() {
           setIsCreateOpen(false);
           setErrorMessage(null);
         }}
-        title="Create loan"
-        subtitle={selectedFamily?.name ?? "Loans"}
+        title="Criar empréstimo"
+        subtitle={selectedFamily?.name ?? "Empréstimos"}
       >
         <form onSubmit={createLoan} className="space-y-4">
           {errorMessage && <div className="status-banner status-banner-error">{errorMessage}</div>}
           <label className="space-y-1">
-            <span className="label !mb-0">Loan name</span>
+            <span className="label !mb-0">Nome do empréstimo</span>
             <input
               className="input"
-              placeholder="e.g. Car loan"
+              placeholder="ex.: Crédito automóvel"
               value={name}
               onChange={(event) => setName(event.target.value)}
               required
             />
           </label>
           <label className="space-y-1">
-            <span className="label !mb-0">Total amount</span>
+            <span className="label !mb-0">Montante total</span>
             <input
               className="input"
               type="number"
@@ -456,16 +456,16 @@ export default function LoansPage() {
             />
           </label>
           <div className="space-y-1">
-            <span className="label !mb-0">Account</span>
-            <PrettySelect aria-label="Account"
+            <span className="label !mb-0">Conta</span>
+            <PrettySelect aria-label="Conta"
               value={accountId}
               onChange={setAccountId}
               options={accountOptions}
-              placeholder="Choose account"
+              placeholder="Escolha a conta"
             />
           </div>
           <p className="text-xs text-slate-500">
-            Payments are tracked through normal expense transactions using categories marked as loan-affecting.
+            Os pagamentos são registados através de transações de despesa normais, com categorias marcadas como afetando empréstimos.
           </p>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button
@@ -476,10 +476,10 @@ export default function LoansPage() {
                 setErrorMessage(null);
               }}
             >
-              Cancel
+              Cancelar
             </button>
             <button className="btn btn-primary" type="submit" disabled={isSaving}>
-              {isSaving ? "Saving..." : "Create loan"}
+              {isSaving ? "A guardar..." : "Criar empréstimo"}
             </button>
           </div>
         </form>
@@ -488,8 +488,8 @@ export default function LoansPage() {
       <AppDialog
         open={Boolean(editingLoan)}
         onClose={() => setEditingLoan(null)}
-        title="Edit loan"
-        subtitle={editingLoan?.name ?? "Loan"}
+        title="Editar empréstimo"
+        subtitle={editingLoan?.name ?? "Empréstimo"}
       >
         <form
           className="space-y-3"
@@ -503,7 +503,7 @@ export default function LoansPage() {
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Name</span>
+            <span className="text-xs font-medium text-slate-600">Nome</span>
             <input
               className="input"
               value={editingLoanName}
@@ -512,7 +512,7 @@ export default function LoansPage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Total amount</span>
+            <span className="text-xs font-medium text-slate-600">Montante total</span>
             <input
               className="input"
               type="number"
@@ -523,7 +523,7 @@ export default function LoansPage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Remaining amount</span>
+            <span className="text-xs font-medium text-slate-600">Montante em falta</span>
             <input
               className="input"
               type="number"
@@ -535,10 +535,10 @@ export default function LoansPage() {
           </label>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingLoan(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -546,9 +546,9 @@ export default function LoansPage() {
 
       <ConfirmDialog
         open={Boolean(deletingLoan)}
-        title="Delete loan"
-        description={`Delete "${deletingLoan?.name ?? "this loan"}"?`}
-        confirmLabel="Delete loan"
+        title="Eliminar empréstimo"
+        description={`Eliminar "${deletingLoan?.name ?? "este empréstimo"}"?`}
+        confirmLabel="Eliminar empréstimo"
         destructive
         onClose={() => setDeletingLoan(null)}
         onConfirm={() => {

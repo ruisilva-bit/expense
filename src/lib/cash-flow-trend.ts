@@ -64,11 +64,13 @@ const startOfWeek = (date: Date) => {
 
 const startOfMonth = (date: Date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 
-const formatDay = (date: Date) =>
-  date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+// Fixed PT-PT abbreviations: deterministic across Node/browser ICU versions.
+export const MONTHS_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+const formatDay = (date: Date) => `${date.getUTCDate()} ${MONTHS_PT[date.getUTCMonth()]}`;
 
 const formatMonth = (date: Date) =>
-  date.toLocaleDateString("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" });
+  `${MONTHS_PT[date.getUTCMonth()]} ${String(date.getUTCFullYear()).slice(-2)}`;
 
 const formatWeek = (dateFrom: Date, dateTo: Date) => {
   if (dateFrom.getTime() === dateTo.getTime()) return formatDay(dateFrom);

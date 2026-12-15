@@ -29,7 +29,7 @@ export async function fetchClientJson<T>(
 
   const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) {
-    throw new ClientFetchError(payload.error ?? "Request failed.", response.status);
+    throw new ClientFetchError(payload.error ?? "O pedido falhou.", response.status);
   }
 
   return payload;

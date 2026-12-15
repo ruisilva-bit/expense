@@ -125,7 +125,7 @@ export default function AccountsPage() {
   const createAccount = async (formData: FormData) => {
     if (!selectedFamily) return;
     setCreateError(null);
-    const name = String(formData.get("name") || "Account");
+    const name = String(formData.get("name") || "Conta");
     const balance = Number(formData.get("balance") || 0);
     try {
       const {
@@ -143,13 +143,13 @@ export default function AccountsPage() {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to create account.");
+        setCreateError(payload.error ?? "Não foi possível criar a conta.");
         return;
       }
 
       refresh();
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to create account.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível criar a conta.");
     }
   };
 
@@ -171,18 +171,18 @@ export default function AccountsPage() {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to update account.");
+        setCreateError(payload.error ?? "Não foi possível atualizar a conta.");
         return;
       }
       refresh();
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to update account.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível atualizar a conta.");
     }
   };
 
   const adjustBalance = async (accountId: string, balance: number) => {
     if (!Number.isFinite(balance)) {
-      setCreateError("Balance must be a valid number.");
+      setCreateError("O saldo tem de ser um número válido.");
       return;
     }
 
@@ -202,12 +202,12 @@ export default function AccountsPage() {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to update balance.");
+        setCreateError(payload.error ?? "Não foi possível atualizar o saldo.");
         return;
       }
       refresh();
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to update balance.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível atualizar o saldo.");
     }
   };
 
@@ -228,12 +228,12 @@ export default function AccountsPage() {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to update account visibility.");
+        setCreateError(payload.error ?? "Não foi possível atualizar a visibilidade da conta.");
         return;
       }
       refresh();
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to update account visibility.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível atualizar a visibilidade da conta.");
     }
   };
 
@@ -254,7 +254,7 @@ export default function AccountsPage() {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to delete account.");
+        setCreateError(payload.error ?? "Não foi possível eliminar a conta.");
         return false;
       }
       if (selectedAccount?.id === accountId) {
@@ -263,7 +263,7 @@ export default function AccountsPage() {
       refresh();
       return true;
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to delete account.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível eliminar a conta.");
       return false;
     }
   };
@@ -274,24 +274,24 @@ export default function AccountsPage() {
       <main className="app-main page-accounts max-w-5xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Accounts</p>
-            <h1 className="page-title">{selectedFamily?.name || "Select a family"}</h1>
-            <p className="page-subtitle">Balances and account access in one clear view.</p>
+            <p className="page-kicker">Contas</p>
+            <h1 className="page-title">{selectedFamily?.name || "Selecione uma família"}</h1>
+            <p className="page-subtitle">Saldos e acesso às contas numa só vista.</p>
           </div>
         </div>
 
-        {!selectedFamily && <div className="card p-4">Choose a family first.</div>}
+        {!selectedFamily && <div className="card p-4">Escolha primeiro uma família.</div>}
 
         {selectedFamily && (
           <>
             <form action={createAccount} className="card editorial-form space-y-3 p-4">
-              <p className="text-sm text-slate-600">Create account</p>
-              <input aria-label="Account name" name="name" className="input" placeholder="Account name" required />
-              <input aria-label="Starting balance" name="balance" type="number" step="0.01" className="input" placeholder="Starting balance" />
-              <button className="btn btn-primary w-fit">Create</button>
+              <p className="text-sm text-slate-600">Criar conta</p>
+              <input aria-label="Nome da conta" name="name" className="input" placeholder="Nome da conta" required />
+              <input aria-label="Saldo inicial" name="balance" type="number" step="0.01" className="input" placeholder="Saldo inicial" />
+              <button className="btn btn-primary w-fit">Criar</button>
               {createError && <p className="text-sm text-red-600">{createError}</p>}
               {transactionsError && (
-                <p className="text-sm text-red-600">Could not load transactions: {transactionsError.message}</p>
+                <p className="text-sm text-red-600">Não foi possível carregar as transações: {transactionsError.message}</p>
               )}
             </form>
 
@@ -310,10 +310,10 @@ export default function AccountsPage() {
                     type="button"
                   >
                     <div>
-                      <p className="text-sm text-slate-500">Bank account</p>
+                      <p className="text-sm text-slate-500">Conta bancária</p>
                       <p className="text-lg font-semibold">{currentAccount.name}</p>
                       {selectedAccount?.id === currentAccount.id && (
-                        <p className="mt-0.5 text-xs font-medium text-emerald-700">Main account</p>
+                        <p className="mt-0.5 text-xs font-medium text-emerald-700">Conta principal</p>
                       )}
                     </div>
                     <p className="text-xl font-semibold">{formatEur(Number(currentAccount.balance || 0))}</p>
@@ -321,8 +321,8 @@ export default function AccountsPage() {
                 );
               })}
 
-              {isAccountsLoading && <div className="card p-4">Loading accounts...</div>}
-              {!isAccountsLoading && !accounts.length && <div className="card p-4">No accounts yet.</div>}
+              {isAccountsLoading && <div className="card p-4">A carregar contas...</div>}
+              {!isAccountsLoading && !accounts.length && <div className="card p-4">Ainda não há contas.</div>}
             </section>
           </>
         )}
@@ -331,7 +331,7 @@ export default function AccountsPage() {
       {activeAccount && (
         <EntityPopover
           title={activeAccount.name}
-          subtitle={`Balance ${formatEur(Number(activeAccount.balance || 0))}`}
+          subtitle={`Saldo ${formatEur(Number(activeAccount.balance || 0))}`}
           onClose={() => setActiveAccountId(null)}
         >
           {(() => {
@@ -357,22 +357,22 @@ export default function AccountsPage() {
               <>
                 <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Total received</p>
+                    <p className="text-xs text-slate-500">Total recebido</p>
                     <p className="text-lg font-semibold">{formatEur(accountTotalReceived)}</p>
-                    <p className="text-[11px] text-slate-500">income - transfer out + transfer in + goal releases</p>
+                    <p className="text-[11px] text-slate-500">receitas - transferências enviadas + transferências recebidas + libertações de poupanças</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Total spent</p>
+                    <p className="text-xs text-slate-500">Total gasto</p>
                     <p className="text-lg font-semibold text-red-600">{formatEur(accountTotalSpent)}</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Net balance</p>
+                    <p className="text-xs text-slate-500">Saldo líquido</p>
                     <p className={`text-lg font-semibold ${accountNetBalance >= 0 ? "text-emerald-700" : "text-red-600"}`}>
                       {formatEur(accountNetBalance)}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Current balance</p>
+                    <p className="text-xs text-slate-500">Saldo atual</p>
                     <p className="text-lg font-semibold">{formatEur(Number(activeAccount.balance || 0))}</p>
                   </div>
                 </section>
@@ -386,7 +386,7 @@ export default function AccountsPage() {
                         if (event.target.checked) setSelectedAccount(activeAccount);
                       }}
                     />
-                    Main account
+                    Conta principal
                   </label>
                   {canAdjustBalance && (
                   <button
@@ -397,7 +397,7 @@ export default function AccountsPage() {
                       setAdjustBalanceValue(String(Number(activeAccount.balance || 0)));
                     }}
                   >
-                    Adjust balance
+                    Ajustar saldo
                   </button>
                   )}
                   {canRename && (
@@ -410,7 +410,7 @@ export default function AccountsPage() {
                       setEditingAccountBalance(String(Number(activeAccount.balance || 0)));
                     }}
                   >
-                    {canAdjustBalance ? "Edit name/balance" : "Edit name"}
+                    {canAdjustBalance ? "Editar nome/saldo" : "Editar nome"}
                   </button>
                   )}
                   {canDelete && (
@@ -421,7 +421,7 @@ export default function AccountsPage() {
                       setDeletingAccount(activeAccount);
                     }}
                   >
-                    Delete account
+                    Eliminar conta
                   </button>
                   )}
                 </section>
@@ -429,8 +429,8 @@ export default function AccountsPage() {
                 {realUsers.length > 1 && (
                   <section className="space-y-3 rounded-xl border border-slate-200 p-3">
                     <div>
-                      <p className="text-sm font-medium text-slate-700">Account visibility</p>
-                      <p className="text-xs text-slate-500">New accounts start owner-only.</p>
+                      <p className="text-sm font-medium text-slate-700">Visibilidade da conta</p>
+                      <p className="text-xs text-slate-500">As contas novas começam visíveis apenas para o proprietário.</p>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                       {realUsers.map((member) => {
@@ -451,11 +451,11 @@ export default function AccountsPage() {
                                   : ownerUserIds;
 
                                 if (!nextVisible.length) {
-                                  setCreateError("At least one user must have account access.");
+                                  setCreateError("Pelo menos um utilizador tem de ter acesso à conta.");
                                   return;
                                 }
                                 if (!nextOwners.length) {
-                                  setCreateError("At least one account owner is required.");
+                                  setCreateError("É necessário pelo menos um proprietário da conta.");
                                   return;
                                 }
 
@@ -469,8 +469,8 @@ export default function AccountsPage() {
                     </div>
 
                     <div>
-                      <p className="text-sm font-medium text-slate-700">Account owners</p>
-                      <p className="text-xs text-slate-500">Only owners can change visibility and owners.</p>
+                      <p className="text-sm font-medium text-slate-700">Proprietários da conta</p>
+                      <p className="text-xs text-slate-500">Só os proprietários podem alterar a visibilidade e os proprietários.</p>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                       {realUsers.map((member) => {
@@ -491,7 +491,7 @@ export default function AccountsPage() {
                                   : [...visibleUserIds, userId];
 
                                 if (!nextOwners.length) {
-                                  setCreateError("At least one account owner is required.");
+                                  setCreateError("É necessário pelo menos um proprietário da conta.");
                                   return;
                                 }
 
@@ -505,16 +505,16 @@ export default function AccountsPage() {
                     </div>
 
                     {!canManageAccess && (
-                      <p className="text-xs text-slate-500">You are not an owner of this account, so settings are read-only.</p>
+                      <p className="text-xs text-slate-500">Não é proprietário desta conta, por isso as definições são só de leitura.</p>
                     )}
                   </section>
                 )}
 
                 <section className="space-y-3">
-                  <h3 className="text-lg font-semibold">Past transactions</h3>
-                  {isTransactionsLoading && <div className="card p-3 text-sm text-slate-500">Loading transactions...</div>}
+                  <h3 className="text-lg font-semibold">Transações anteriores</h3>
+                  {isTransactionsLoading && <div className="card p-3 text-sm text-slate-500">A carregar transações...</div>}
                   {!isTransactionsLoading && !accountTransactions.length && (
-                    <div className="card p-3 text-sm text-slate-500">No transactions yet for this account.</div>
+                    <div className="card p-3 text-sm text-slate-500">Ainda não há transações nesta conta.</div>
                   )}
                   {!!accountTransactions.length && (
                     <ul className="card divide-y divide-slate-200 px-4">
@@ -522,11 +522,11 @@ export default function AccountsPage() {
                         <li key={transaction.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                           <div>
                             <p className="font-medium text-slate-900">
-                              {transaction.category?.name ?? (transaction.type === "transfer" ? "Transfer" : "Uncategorized")}
+                              {transaction.category?.name ?? (transaction.type === "transfer" ? "Transferência" : "Sem categoria")}
                             </p>
-                            <p className="text-sm text-slate-600">{transaction.description || "No description"}</p>
+                            <p className="text-sm text-slate-600">{transaction.description || "Sem descrição"}</p>
                             <p className="text-xs text-slate-500">
-                              {transaction.date ?? "No date"} · {transaction.member?.name ?? "Unassigned"}
+                              {transaction.date ?? "Sem data"} · {transaction.member?.name ?? "Sem atribuição"}
                             </p>
                           </div>
                           <div className="sm:text-right">
@@ -560,8 +560,8 @@ export default function AccountsPage() {
       <AppDialog
         open={Boolean(editingAccount)}
         onClose={() => setEditingAccount(null)}
-        title="Edit bank account"
-        subtitle="Account settings"
+        title="Editar conta bancária"
+        subtitle="Definições da conta"
       >
         <form
           className="space-y-3"
@@ -579,18 +579,18 @@ export default function AccountsPage() {
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Account name</span>
+            <span className="text-xs font-medium text-slate-600">Nome da conta</span>
             <input
               className="input"
               value={editingAccountName}
               onChange={(event) => setEditingAccountName(event.target.value)}
-              placeholder="Account name"
+              placeholder="Nome da conta"
               required
             />
           </label>
           {editingCanAdjustBalance && (
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Current balance</span>
+            <span className="text-xs font-medium text-slate-600">Saldo atual</span>
             <input
               className="input"
               type="number"
@@ -603,10 +603,10 @@ export default function AccountsPage() {
           )}
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingAccount(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -615,8 +615,8 @@ export default function AccountsPage() {
       <AppDialog
         open={Boolean(adjustingAccount)}
         onClose={() => setAdjustingAccount(null)}
-        title="Adjust balance"
-        subtitle={adjustingAccount?.name ?? "Bank account"}
+        title="Ajustar saldo"
+        subtitle={adjustingAccount?.name ?? "Conta bancária"}
       >
         <form
           className="space-y-3"
@@ -630,7 +630,7 @@ export default function AccountsPage() {
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">New current balance</span>
+            <span className="text-xs font-medium text-slate-600">Novo saldo atual</span>
             <input
               className="input"
               type="number"
@@ -642,10 +642,10 @@ export default function AccountsPage() {
           </label>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setAdjustingAccount(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Update balance
+              Atualizar saldo
             </button>
           </div>
         </form>
@@ -653,9 +653,9 @@ export default function AccountsPage() {
 
       <ConfirmDialog
         open={Boolean(deletingAccount)}
-        title="Delete account"
-        description={`Delete "${deletingAccount?.name ?? "this account"}"? This cannot be undone.`}
-        confirmLabel="Delete account"
+        title="Eliminar conta"
+        description={`Eliminar "${deletingAccount?.name ?? "esta conta"}"? Esta ação não pode ser anulada.`}
+        confirmLabel="Eliminar conta"
         destructive
         onClose={() => setDeletingAccount(null)}
         onConfirm={() => {

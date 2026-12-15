@@ -195,9 +195,9 @@ export function buildGoalMovePatch(
   opts: { goalId: string; moveType: "allocate" | "release"; today: string },
 ): { ok: true; patch: GoalMovePatch } | Failure {
   const amount = nextAmountOf(existing, input);
-  if (!amount) return { ok: false, status: 400, error: "Amount is required." };
+  if (!amount) return { ok: false, status: 400, error: "O montante é obrigatório." };
   const bankAccountId = (input.bank_account_id ?? existing.bank_account_id ?? "").trim();
-  if (!bankAccountId) return { ok: false, status: 400, error: "Bank account is required." };
+  if (!bankAccountId) return { ok: false, status: 400, error: "A conta bancária é obrigatória." };
   const visible = nextVisibleDescription(existing, input);
   return {
     ok: true,
@@ -279,8 +279,8 @@ export function buildTransferPatch(
     bankAccountId: input.bank_account_id,
     toBankAccountId: input.to_bank_account_id,
   });
-  if (!destAccountId) return { ok: false, status: 400, error: "Destination account is required for transfer." };
-  if (sourceAccountId === destAccountId) return { ok: false, status: 400, error: "Transfer accounts must be different." };
+  if (!destAccountId) return { ok: false, status: 400, error: "A conta de destino é obrigatória numa transferência." };
+  if (sourceAccountId === destAccountId) return { ok: false, status: 400, error: "As contas da transferência têm de ser diferentes." };
   const members = nextMembersOf(existing, input);
   return {
     ok: true,
@@ -358,7 +358,7 @@ export function checkExpenseMember(
 ): { ok: true } | Failure {
   const nextType = input.type ? normalizeTxnType(input.type) : normalizeTxnType(existing.type);
   if (nextType === "expense" && !nextMembersOf(existing, input).assignedMember) {
-    return { ok: false, status: 400, error: "Expense requires at least one member assignment." };
+    return { ok: false, status: 400, error: "A despesa exige pelo menos um membro atribuído." };
   }
   return { ok: true };
 }
@@ -475,9 +475,9 @@ export type UpdateRpcOutcome =
   | { ok: false; status: number; error: string; cause?: unknown };
 
 const FALLBACK_MESSAGES: Record<UpdateTransactionPatch["kind"], string> = {
-  goal_move: "Failed to update goal movement.",
-  transfer: "Failed to update transfer.",
-  normal: "Failed to update transaction.",
+  goal_move: "Não foi possível atualizar o movimento da poupança.",
+  transfer: "Não foi possível atualizar a transferência.",
+  normal: "Não foi possível atualizar a transação.",
 };
 
 /**

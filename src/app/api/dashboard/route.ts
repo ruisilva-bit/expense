@@ -155,25 +155,25 @@ async function getUserFromAuthHeader(request: Request) {
         data: { user },
         error,
       } = await supabase.auth.getUser();
-      if (error || !user) return { user: null, error: "Missing bearer token." };
+      if (error || !user) return { user: null, error: "Falta o token de autenticação." };
       return { user, error: null };
     } catch {
-      return { user: null, error: "Missing bearer token." };
+      return { user: null, error: "Falta o token de autenticação." };
     }
   }
 
   const token = header.slice(7).trim();
-  if (!token) return { user: null, error: "Missing bearer token." };
+  if (!token) return { user: null, error: "Falta o token de autenticação." };
 
   const { data, error } = await admin.auth.getUser(token);
-  if (error || !data.user) return { user: null, error: toPublicError(error, "Invalid token.") };
+  if (error || !data.user) return { user: null, error: toPublicError(error, "Token inválido.") };
   return { user: data.user, error: null };
 }
 
 export async function GET(request: NextRequest) {
   const familyId = request.nextUrl.searchParams.get("familyId");
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const dateFrom = request.nextUrl.searchParams.get("dateFrom");
@@ -183,7 +183,7 @@ export async function GET(request: NextRequest) {
 
   const { user, error: userError } = await getUserFromAuthHeader(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in" }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const membership = await ensureFamilyMember(familyId, user.id);
@@ -194,13 +194,13 @@ export async function GET(request: NextRequest) {
   const admin = supabaseAdmin();
   const access = await getAccessibleAccountIds(familyId, user.id, { membership: membership.membership });
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const accessibleAccountIds = access.accountIds;
   const accessibleSet = new Set(accessibleAccountIds);
 
   if (accountIds.length && accountIds.some((accountId) => !accessibleSet.has(accountId))) {
-    return NextResponse.json({ error: "One or more selected accounts are not accessible." }, { status: 403 });
+    return NextResponse.json({ error: "Uma ou mais contas selecionadas não estão acessíveis." }, { status: 403 });
   }
 
   if (!accessibleAccountIds.length) {
@@ -438,12 +438,12 @@ export async function GET(request: NextRequest) {
         id: txn.category_id,
         name:
           goalMove?.moveType === "allocate"
-            ? "Reserva para goal"
+            ? "Reserva para poupança"
             : goalMove?.moveType === "release"
-              ? "Libertar do goal"
+              ? "Libertação da poupança"
               : categoryById.get(txn.category_id as string)?.name
                 ?? (goalMove?.moveType === "spend"
-                  ? "Despesa do goal"
+                  ? "Despesa da poupança"
                   : normalizedType === "transfer"
                     ? "Transfer"
                     : "Uncategorized"),

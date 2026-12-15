@@ -39,9 +39,9 @@ export async function getRequestUser(request: Request): Promise<{
 
   if (header?.toLowerCase().startsWith("bearer ")) {
     const token = header.slice(7).trim();
-    if (!token) return { user: null, error: "Missing bearer token." };
+    if (!token) return { user: null, error: "Falta o token de autenticação." };
     const { data, error } = await admin.auth.getUser(token);
-    if (error || !data.user) return { user: null, error: toPublicError(error, "Invalid token.") };
+    if (error || !data.user) return { user: null, error: toPublicError(error, "Token inválido.") };
     return { user: data.user, error: null };
   }
 
@@ -51,10 +51,10 @@ export async function getRequestUser(request: Request): Promise<{
       data: { user },
       error,
     } = await supabase.auth.getUser();
-    if (error || !user) return { user: null, error: "Not signed in." };
+    if (error || !user) return { user: null, error: "Sessão não iniciada." };
     return { user, error: null };
   } catch {
-    return { user: null, error: "Not signed in." };
+    return { user: null, error: "Sessão não iniciada." };
   }
 }
 
@@ -77,7 +77,7 @@ export async function getFamilyMembership(familyId: string, userId: string) {
 export async function ensureFamilyMember(familyId: string, userId: string) {
   const membership = await getFamilyMembership(familyId, userId);
   if (membership.error) return { ok: false as const, status: 400, error: membership.error };
-  if (!membership.data) return { ok: false as const, status: 403, error: "Forbidden" };
+  if (!membership.data) return { ok: false as const, status: 403, error: "Acesso negado." };
   return { ok: true as const, membership: membership.data };
 }
 
@@ -85,7 +85,7 @@ export async function ensureFamilyOwner(familyId: string, userId: string) {
   const membership = await ensureFamilyMember(familyId, userId);
   if (!membership.ok) return membership;
   if (membership.membership.role !== "owner") {
-    return { ok: false as const, status: 403, error: "Only owners can perform this action." };
+    return { ok: false as const, status: 403, error: "Só os proprietários podem executar esta ação." };
   }
   return membership;
 }
@@ -237,10 +237,10 @@ export async function getAccessibleAccountIds(
 export async function ensureAccountAccess(familyId: string, userId: string, accountId: string) {
   const access = await getAccessibleAccountIds(familyId, userId);
   if (access.error || !access.accountIds) {
-    return { ok: false as const, status: 400, error: access.error ?? "Failed to load account access." };
+    return { ok: false as const, status: 400, error: access.error ?? "Não foi possível carregar o acesso às contas." };
   }
   if (!access.accountIds.includes(accountId)) {
-    return { ok: false as const, status: 403, error: "You do not have access to this account." };
+    return { ok: false as const, status: 403, error: "Não tem acesso a esta conta." };
   }
   return { ok: true as const };
 }
@@ -249,7 +249,7 @@ export async function ensureAccountOwner(
   familyId: string,
   userId: string,
   accountId: string,
-  deniedMessage = "Only account owners can change account visibility.",
+  deniedMessage = "Só os proprietários da conta podem alterar a visibilidade da conta.",
   options: { allowSystem?: boolean } = {}
 ) {
   const allowSystem = options.allowSystem ?? true;
@@ -258,7 +258,7 @@ export async function ensureAccountOwner(
     return { ok: false as const, status: 400, error: familyMembership.error };
   }
   if (!familyMembership.data) {
-    return { ok: false as const, status: 403, error: "Forbidden" };
+    return { ok: false as const, status: 403, error: "Acesso negado." };
   }
   if (membershipKindOf(familyMembership.data, familyId, userId) === "system") {
     if (allowSystem && familyMembership.data.role === "owner") {

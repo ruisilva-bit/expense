@@ -100,21 +100,21 @@ const inferActivityFlow = (transaction: Transaction): FlowFilter | null => {
 
 const exportTransactionsToXls = (transactions: Transaction[]) => {
   const headers = [
-    "Date",
-    "Type",
-    "Category",
-    "Member",
-    "Account",
-    "Amount",
-    "Balance after",
-    "Description",
-    "Loan",
+    "Data",
+    "Tipo",
+    "Categoria",
+    "Membro",
+    "Conta",
+    "Montante",
+    "Saldo após",
+    "Descrição",
+    "Empréstimo",
   ];
   const rows = transactions.map((transaction) => [
     transaction.date ?? "",
     transaction.type,
-    transaction.category?.name ?? (transaction.type === "transfer" ? "Transfer" : "Uncategorized"),
-    transaction.member?.name ?? "Unassigned",
+    transaction.category?.name ?? (transaction.type === "transfer" ? "Transferência" : "Sem categoria"),
+    transaction.member?.name ?? "Sem atribuição",
     transaction.bank_account?.name ?? "",
     transaction.amount.toFixed(2),
     transaction.balance_after == null ? "" : Number(transaction.balance_after).toFixed(2),
@@ -205,21 +205,21 @@ export default function TransactionsPage() {
 
   const accountOptions = useMemo(
     () => [
-      { value: "", label: "All accounts" },
+      { value: "", label: "Todas as contas" },
       ...(data?.accounts ?? []).map((account) => ({ value: account.id, label: account.name })),
     ],
     [data?.accounts]
   );
   const memberOptions = useMemo(
     () => [
-      { value: "", label: "All members" },
+      { value: "", label: "Todos os membros" },
       ...(data?.members ?? []).map((member) => ({ value: member.id, label: member.name })),
     ],
     [data?.members]
   );
   const categoryOptions = useMemo(
     () => [
-      { value: "", label: "All categories" },
+      { value: "", label: "Todas as categorias" },
       ...(data?.categories ?? []).map((category) => ({
         value: category.id,
         label: category.name,
@@ -336,7 +336,7 @@ export default function TransactionsPage() {
       });
       await mutate();
     } catch (updateError) {
-      setActionError(updateError instanceof Error ? updateError.message : "Failed to update transaction.");
+      setActionError(updateError instanceof Error ? updateError.message : "Não foi possível atualizar a transação.");
     }
   };
 
@@ -353,7 +353,7 @@ export default function TransactionsPage() {
       });
       await mutate();
     } catch (deleteError) {
-      setActionError(deleteError instanceof Error ? deleteError.message : "Failed to delete transaction.");
+      setActionError(deleteError instanceof Error ? deleteError.message : "Não foi possível eliminar a transação.");
     }
   };
 
@@ -362,7 +362,7 @@ export default function TransactionsPage() {
       <div className="min-h-screen app-shell">
         <AppNav />
         <main className="app-main max-w-5xl">
-          <div className="empty-state">Select a family first.</div>
+          <div className="empty-state">Selecione primeiro uma família.</div>
         </main>
       </div>
     );
@@ -374,24 +374,24 @@ export default function TransactionsPage() {
       <main className="app-main page-transactions max-w-5xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Activity</p>
+            <p className="page-kicker">Movimentos</p>
             <h1 className="page-title">{selectedFamily.name}</h1>
-            <p className="page-subtitle">Review transactions, filter quickly, and export the current list.</p>
+            <p className="page-subtitle">Reveja as transações, filtre rapidamente e exporte a lista atual.</p>
           </div>
         </div>
 
         {(error || actionError) && (
           <div className="status-banner status-banner-error">
-            {error ? `Could not load transactions: ${error.message}` : actionError}
+            {error ? `Não foi possível carregar as transações: ${error.message}` : actionError}
           </div>
         )}
 
         <section className="card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">Activity list</h2>
+            <h2 className="text-lg font-semibold">Lista de movimentos</h2>
             <div className="flex flex-wrap gap-2">
               <Link href="/dashboard" className="btn btn-ghost">
-                Add from dashboard
+                Adicionar a partir do painel
               </Link>
               <button
                 type="button"
@@ -399,18 +399,18 @@ export default function TransactionsPage() {
                 onClick={() => exportTransactionsToXls(visibleTransactions)}
                 disabled={!visibleTransactions.length}
               >
-                Export .xls
+                Exportar .xls
               </button>
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Flow</span>
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Fluxo</span>
               {[
-                { id: "all", label: "All" },
-                { id: "in", label: "In" },
-                { id: "out", label: "Out" },
+                { id: "all", label: "Todos" },
+                { id: "in", label: "Entradas" },
+                { id: "out", label: "Saídas" },
               ].map((option) => (
                 <button
                   key={option.id}
@@ -427,30 +427,30 @@ export default function TransactionsPage() {
                 </button>
               ))}
             </div>
-            <PrettySelect aria-label="Filter by account"
+            <PrettySelect aria-label="Filtrar por conta"
               value={filterAccountId}
               onChange={setFilterAccountId}
               options={accountOptions}
-              placeholder="All accounts"
+              placeholder="Todas as contas"
             />
-            <PrettySelect aria-label="Filter by member"
+            <PrettySelect aria-label="Filtrar por membro"
               value={filterMemberId}
               onChange={setFilterMemberId}
               options={memberOptions}
-              placeholder="All members"
+              placeholder="Todos os membros"
             />
-            <PrettySelect aria-label="Filter by category"
+            <PrettySelect aria-label="Filtrar por categoria"
               value={filterCategoryId}
               onChange={setFilterCategoryId}
               options={categoryOptions}
-              placeholder="All categories"
+              placeholder="Todas as categorias"
             />
             <label className="space-y-1">
-              <span className="label !mb-0">From</span>
+              <span className="label !mb-0">De</span>
               <input className="input" type="date" value={filterDateFrom} onChange={(event) => setFilterDateFrom(event.target.value)} />
             </label>
             <label className="space-y-1">
-              <span className="label !mb-0">To</span>
+              <span className="label !mb-0">Até</span>
               <input className="input" type="date" value={filterDateTo} onChange={(event) => setFilterDateTo(event.target.value)} />
             </label>
             <button
@@ -465,23 +465,23 @@ export default function TransactionsPage() {
                 setFilterDateTo("");
               }}
             >
-              Clear filters
+              Limpar filtros
             </button>
           </div>
         </section>
 
         <section className="card p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Recent activity</h2>
+            <h2 className="text-lg font-semibold">Movimentos recentes</h2>
           </div>
-          {isLoading && <p className="loading-state">Loading transactions...</p>}
+          {isLoading && <p className="loading-state">A carregar transações...</p>}
           {!isLoading && !visibleTransactions.length && (
-            <p className="empty-state">No transactions for the selected filters.</p>
+            <p className="empty-state">Sem transações para os filtros selecionados.</p>
           )}
           <ul className="divide-y divide-slate-200">
             {visibleTransactions.map((transaction) => {
               const categoryName =
-                transaction.category?.name ?? (transaction.type === "transfer" ? "Transfer" : "Uncategorized");
+                transaction.category?.name ?? (transaction.type === "transfer" ? "Transferência" : "Sem categoria");
               const categoryColor = resolveCategoryColor(transaction.category?.color, categoryName);
               const activityFlow = inferActivityFlow(transaction);
               return (
@@ -491,12 +491,12 @@ export default function TransactionsPage() {
                       <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: categoryColor }} />
                       {categoryName}
                     </p>
-                    <p className="text-sm text-slate-600">{transaction.description || "No description"}</p>
+                    <p className="text-sm text-slate-600">{transaction.description || "Sem descrição"}</p>
                     <p className="text-xs text-slate-500">
-                      {transaction.date} · {transaction.bank_account?.name} · {transaction.member?.name ?? "Unassigned"}
+                      {transaction.date} · {transaction.bank_account?.name} · {transaction.member?.name ?? "Sem atribuição"}
                     </p>
                     {transaction.loan?.name && (
-                      <p className="text-xs text-amber-700">Affects loan: {transaction.loan.name}</p>
+                      <p className="text-xs text-amber-700">Afeta empréstimo: {transaction.loan.name}</p>
                     )}
                   </div>
                   <div className="space-y-2 sm:text-right">
@@ -555,7 +555,7 @@ export default function TransactionsPage() {
                           );
                         }}
                       >
-                        Edit
+                        Editar
                       </button>
                       <button
                         type="button"
@@ -564,7 +564,7 @@ export default function TransactionsPage() {
                           setDeletingTransactionId(transaction.id);
                         }}
                       >
-                        Delete
+                        Eliminar
                       </button>
                     </div>
                   </div>
@@ -582,8 +582,8 @@ export default function TransactionsPage() {
           setEditingMemberIds([]);
           setEditingApplyAllMembers(false);
         }}
-        title="Edit transaction"
-        subtitle={editingTransaction?.category?.name ?? editingTransaction?.type ?? "Transaction"}
+        title="Editar transação"
+        subtitle={editingTransaction?.category?.name ?? editingTransaction?.type ?? "Transação"}
       >
         <form
           className="space-y-3"
@@ -591,7 +591,7 @@ export default function TransactionsPage() {
             event.preventDefault();
             if (!editingTransaction) return;
             if (!editingAccountId) {
-              setActionError("Select an account.");
+              setActionError("Selecione uma conta.");
               return;
             }
             const memberIdsForSave = (() => {
@@ -602,7 +602,7 @@ export default function TransactionsPage() {
             })();
             const assignedMemberForSave = memberIdsForSave[0] ?? editingAssignedTo;
             if (!isEditingTransfer && !memberIdsForSave.length && !assignedMemberForSave) {
-              setActionError("Select at least one member.");
+              setActionError("Selecione pelo menos um membro.");
               return;
             }
             void (async () => {
@@ -620,8 +620,8 @@ export default function TransactionsPage() {
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Account</span>
-            <PrettySelect aria-label="Account"
+            <span className="text-xs font-medium text-slate-600">Conta</span>
+            <PrettySelect aria-label="Conta"
               value={editingAccountId}
               onChange={(nextAccountId) => {
                 setEditingAccountId(nextAccountId);
@@ -646,12 +646,12 @@ export default function TransactionsPage() {
                 setEditingAssignedTo(fallback || allowedMemberIds[0] || "");
               }}
               options={editAccountOptions}
-              placeholder="Select account"
+              placeholder="Selecione a conta"
             />
           </label>
           {!isEditingTransfer && (
             <div className="space-y-2">
-              <span className="text-xs font-medium text-slate-600">Member</span>
+              <span className="text-xs font-medium text-slate-600">Membro</span>
               {canApplyAllMembersOnEdit && (
                 <div className="rounded-xl border border-slate-200 p-1">
                   <div className="grid grid-cols-2 gap-1 text-sm">
@@ -668,7 +668,7 @@ export default function TransactionsPage() {
                         setEditingAssignedTo(sharedEditingMemberIds[0] ?? editingMembersPool[0]?.id ?? "");
                       }}
                     >
-                      All members
+                      Todos os membros
                     </button>
                     <button
                       type="button"
@@ -684,7 +684,7 @@ export default function TransactionsPage() {
                         setEditingAssignedTo(fallback);
                       }}
                     >
-                      Choose members
+                      Escolher membros
                     </button>
                   </div>
                 </div>
@@ -695,7 +695,7 @@ export default function TransactionsPage() {
                 </p>
               ) : canApplyAllMembersOnEdit && !editingApplyAllMembers ? (
                 <div className="space-y-2">
-                  <p className="text-xs text-slate-500">Choose one or more members from this shared account.</p>
+                  <p className="text-xs text-slate-500">Escolha um ou mais membros desta conta partilhada.</p>
                   <div className="flex flex-wrap gap-2">
                     {editingMembersPool.map((member) => {
                       const selected = editingMemberIds.includes(member.id);
@@ -723,21 +723,21 @@ export default function TransactionsPage() {
                   </div>
                 </div>
               ) : (
-                <PrettySelect aria-label="Member"
+                <PrettySelect aria-label="Membro"
                   value={editingAssignedTo}
                   onChange={(memberId) => {
                     setEditingAssignedTo(memberId);
                     setEditingMemberIds(memberId ? [memberId] : editingMemberIds);
                   }}
                   options={editMemberOptions}
-                  placeholder="Select member"
+                  placeholder="Selecione o membro"
                 />
               )}
             </div>
           )}
-          {isEditingTransfer && <p className="text-xs text-slate-500">Transfers are not assigned to members.</p>}
+          {isEditingTransfer && <p className="text-xs text-slate-500">As transferências não são atribuídas a membros.</p>}
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Amount</span>
+            <span className="text-xs font-medium text-slate-600">Montante</span>
             <input
               className="input"
               type="number"
@@ -748,7 +748,7 @@ export default function TransactionsPage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Date</span>
+            <span className="text-xs font-medium text-slate-600">Data</span>
             <input
               className="input"
               type="date"
@@ -758,20 +758,20 @@ export default function TransactionsPage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Description</span>
+            <span className="text-xs font-medium text-slate-600">Descrição</span>
             <input
               className="input"
               value={editingDescription}
               onChange={(event) => setEditingDescription(event.target.value)}
-              placeholder="Description"
+              placeholder="Descrição"
             />
           </label>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingTransaction(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -779,9 +779,9 @@ export default function TransactionsPage() {
 
       <ConfirmDialog
         open={Boolean(deletingTransactionId)}
-        title="Delete transaction"
-        description="Delete this transaction? This cannot be undone."
-        confirmLabel="Delete transaction"
+        title="Eliminar transação"
+        description="Eliminar esta transação? Esta ação não pode ser anulada."
+        confirmLabel="Eliminar transação"
         destructive
         onClose={() => setDeletingTransactionId(null)}
         onConfirm={() => {

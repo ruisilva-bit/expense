@@ -110,7 +110,7 @@ export function AppDialog({
             <h3 id={titleId} className="text-xl">{title}</h3>
           </div>
           <button type="button" className="btn btn-ghost px-3 py-1.5 text-sm" onClick={onClose}>
-            Close
+            Fechar
           </button>
         </header>
         <div className="dialog-body max-h-[78vh] space-y-4 overflow-y-auto p-4 sm:p-5">{children}</div>
@@ -135,8 +135,8 @@ export function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel = "Confirmar",
+  cancelLabel = "Cancelar",
   destructive = false,
   onClose,
   onConfirm,

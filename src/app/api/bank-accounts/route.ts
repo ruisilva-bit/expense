@@ -20,12 +20,12 @@ type AccountUpdateRow = { id: string; family_id: string; name: string; balance: 
 export async function GET(request: NextRequest) {
   const familyId = request.nextUrl.searchParams.get("familyId");
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const membership = await ensureFamilyMember(familyId, user.id);
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
 
   const access = await getAccessibleAccountIds(familyId, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const allowedSet = new Set(access.accountIds);
 
@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, createAccountSchema);
@@ -122,7 +122,7 @@ export async function POST(request: Request) {
     .single();
 
   if (insert.error || !insert.data) {
-    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create account." });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Não foi possível criar a conta." });
   }
   const createdAccount = insert.data as AccountUpdateRow;
 
@@ -134,7 +134,7 @@ export async function POST(request: Request) {
   if (ownerInsert.error) {
     await admin.from("bank_accounts").delete().eq("id", createdAccount.id);
     return NextResponse.json(
-      { error: `Account created but owner visibility bootstrap failed: ${toPublicError(ownerInsert.error)}` },
+      { error: `Conta criada, mas falhou a configuração da visibilidade do proprietário: ${toPublicError(ownerInsert.error)}` },
       { status: 400 }
     );
   }
@@ -145,7 +145,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, updateAccountSchema);
@@ -157,7 +157,7 @@ export async function PATCH(request: Request) {
 
   const account = await getAccount(accountId);
   if (account.error || !account.data) {
-    return NextResponse.json({ error: account.error ?? "Account not found." }, { status: 404 });
+    return NextResponse.json({ error: account.error ?? "Conta não encontrada." }, { status: 404 });
   }
 
   const membership = await ensureFamilyMember(account.data.family_id, user.id);
@@ -170,7 +170,7 @@ export async function PATCH(request: Request) {
       account.data.family_id,
       user.id,
       accountId,
-      "Only account owners can change the account balance.",
+      "Só os proprietários da conta podem alterar o saldo da conta.",
       { allowSystem: false }
     );
     if (!balanceCheck.ok) {
@@ -246,19 +246,19 @@ export async function PATCH(request: Request) {
 
     const validUserIds = new Set((familyUsersRes.data ?? []).map((row) => row.user_id as string));
     if (!visibleUserIds.length) {
-      return NextResponse.json({ error: "Select at least one user for visibility." }, { status: 400 });
+      return NextResponse.json({ error: "Selecione pelo menos um utilizador com acesso." }, { status: 400 });
     }
     if (visibleUserIds.some((memberId) => !validUserIds.has(memberId))) {
-      return NextResponse.json({ error: "One or more selected users are not in this family." }, { status: 400 });
+      return NextResponse.json({ error: "Um ou mais utilizadores selecionados não pertencem a esta família." }, { status: 400 });
     }
     if (ownerUserIds.some((memberId) => !validUserIds.has(memberId))) {
-      return NextResponse.json({ error: "One or more selected owners are not in this family." }, { status: 400 });
+      return NextResponse.json({ error: "Um ou mais proprietários selecionados não pertencem a esta família." }, { status: 400 });
     }
     if (!ownerUserIds.length) {
-      return NextResponse.json({ error: "Each account must have at least one owner." }, { status: 400 });
+      return NextResponse.json({ error: "Cada conta tem de ter pelo menos um proprietário." }, { status: 400 });
     }
     if (ownerUserIds.some((memberId) => !visibleUserIds.includes(memberId))) {
-      return NextResponse.json({ error: "All owners must also be visible on this account." }, { status: 400 });
+      return NextResponse.json({ error: "Todos os proprietários também têm de ter acesso a esta conta." }, { status: 400 });
     }
 
     const removeRes = await admin.from("account_members").delete().eq("account_id", accountId);
@@ -288,7 +288,7 @@ export async function PATCH(request: Request) {
       .single();
 
     if (update.error || !update.data) {
-      return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update account." });
+      return toErrorResponse(update.error, { status: 400, publicMessage: "Não foi possível atualizar a conta." });
     }
     updatedAccount = update.data as AccountUpdateRow;
   }
@@ -332,7 +332,7 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, deleteAccountSchema);
@@ -341,7 +341,7 @@ export async function DELETE(request: Request) {
 
   const account = await getAccount(accountId);
   if (account.error || !account.data) {
-    return NextResponse.json({ error: account.error ?? "Account not found." }, { status: 404 });
+    return NextResponse.json({ error: account.error ?? "Conta não encontrada." }, { status: 404 });
   }
 
   const membership = await ensureFamilyMember(account.data.family_id, user.id);
@@ -353,7 +353,7 @@ export async function DELETE(request: Request) {
     account.data.family_id,
     user.id,
     accountId,
-    "Only account owners can delete this account.",
+    "Só os proprietários da conta a podem eliminar.",
     { allowSystem: false }
   );
   if (!ownerCheck.ok) {

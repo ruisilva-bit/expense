@@ -58,7 +58,7 @@ export function CategoryChart({ data }: { data: Datum[] }) {
 
     const top = sorted.slice(0, 6);
     const otherValue = sorted.slice(6).reduce((sum, entry) => sum + entry.value, 0);
-    return otherValue > 0 ? [...top, { name: "Other", value: otherValue, color: "#a99076" }] : top;
+    return otherValue > 0 ? [...top, { name: "Outras", value: otherValue, color: "#a99076" }] : top;
   }, [data]);
   const chartSignature = chartData.map((entry) => `${entry.name}:${entry.value}`).join("|");
   const [selection, setSelection] = useState<{ signature: string; name: string }>({
@@ -80,9 +80,9 @@ export function CategoryChart({ data }: { data: Datum[] }) {
     <section className="card data-viz min-w-0 space-y-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="page-kicker">Breakdown</p>
-          <h3 className="mt-1 text-xl font-semibold">Where the money went</h3>
-          <p className="mt-1 text-sm text-slate-500">Select a category to isolate its share.</p>
+          <p className="page-kicker">Distribuição</p>
+          <h3 className="mt-1 text-xl font-semibold">Para onde foi o dinheiro</h3>
+          <p className="mt-1 text-sm text-slate-500">Selecione uma categoria para isolar o seu peso.</p>
         </div>
         <span className="rounded-full border border-slate-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-300">
           {chartData.length} groups
@@ -90,7 +90,7 @@ export function CategoryChart({ data }: { data: Datum[] }) {
       </div>
 
       {!chartData.length ? (
-        <EmptyChart label="No expense data for the selected filters." />
+        <EmptyChart label="Sem dados de despesas para os filtros selecionados." />
       ) : (
         <div className="grid items-center gap-5 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
           <div className="chart-plot relative h-[19rem] min-w-0 p-2">
@@ -156,7 +156,7 @@ export function CategoryChart({ data }: { data: Datum[] }) {
               className="chart-choice mb-2 flex min-h-11 w-full items-center justify-between px-3.5 text-left transition"
               data-active={selectedName === ALL_KEY}
             >
-              <span className="font-semibold">All expenses</span>
+              <span className="font-semibold">Todas as despesas</span>
               <span className="text-sm">{formatEur(total)}</span>
             </button>
             <ul className="space-y-1.5">
@@ -204,14 +204,14 @@ export function AccountSpendingChart({ data }: { data: Datum[] }) {
   return (
     <section className="card data-viz min-w-0 space-y-4 p-4 sm:p-5">
       <div>
-        <p className="page-kicker">Accounts</p>
-        <h3 className="mt-1 text-xl font-semibold">Spending footprint</h3>
-        <p className="mt-1 text-sm text-slate-500">Compare outflow across accounts.</p>
+        <p className="page-kicker">Contas</p>
+        <h3 className="mt-1 text-xl font-semibold">Pegada de gastos</h3>
+        <p className="mt-1 text-sm text-slate-500">Compare as saídas entre contas.</p>
       </div>
       {!chartData.length ? (
-        <EmptyChart label="No account spending for this period." />
+        <EmptyChart label="Sem gastos por conta neste período." />
       ) : (
-        <div className="chart-plot min-w-0 p-2" style={{ height: chartHeight + 24 }} role="img" aria-label="Spending by account bar chart">
+        <div className="chart-plot min-w-0 p-2" style={{ height: chartHeight + 24 }} role="img" aria-label="Gráfico de barras dos gastos por conta">
           <SafeResponsiveContainer minHeight={chartHeight}>
             <BarChart data={chartData} layout="vertical" margin={{ top: 10, right: 76, bottom: 10, left: 8 }}>
               <XAxis type="number" hide />
@@ -225,7 +225,7 @@ export function AccountSpendingChart({ data }: { data: Datum[] }) {
               />
               <Tooltip
                 cursor={{ fill: "color-mix(in srgb, var(--foreground) 5%, transparent)" }}
-                formatter={(value) => [formatEur(asNumber(value)), "Spent"]}
+                formatter={(value) => [formatEur(asNumber(value)), "Gasto"]}
                 contentStyle={tooltipStyle}
                 labelStyle={{ color: "var(--foreground)", fontWeight: 700 }}
                 itemStyle={{ color: "var(--foreground)" }}
@@ -265,16 +265,16 @@ export function CategoryPercentageChart({ data }: { data: CategoryPercentDatum[]
     <section className="card data-viz min-w-0 space-y-4 p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="page-kicker">Concentration</p>
-          <h3 className="mt-1 text-xl font-semibold">Category share</h3>
-          <p className="mt-1 text-sm text-slate-500">Every category, ranked by weight.</p>
+          <p className="page-kicker">Concentração</p>
+          <h3 className="mt-1 text-xl font-semibold">Peso por categoria</h3>
+          <p className="mt-1 text-sm text-slate-500">Todas as categorias, por ordem de peso.</p>
         </div>
         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
           {chartData.length}
         </span>
       </div>
       {!chartData.length ? (
-        <EmptyChart label="No category spending for this period." />
+        <EmptyChart label="Sem gastos por categoria neste período." />
       ) : (
         <ol className="max-h-[23rem] space-y-3 overflow-y-auto pr-1 sm:pr-2">
           {chartData.map((entry, index) => (
@@ -316,14 +316,14 @@ const cashFlowCopy: Record<
   { subtitle: string; empty: string; ariaLabel: string }
 > = {
   week: {
-    subtitle: "Weekly income, spending and net movement.",
-    empty: "No weekly movement for the selected filters.",
-    ariaLabel: "Weekly income, expenses, and net cash flow chart",
+    subtitle: "Receitas, gastos e movimento líquido por semana.",
+    empty: "Sem movimentos semanais para os filtros selecionados.",
+    ariaLabel: "Gráfico semanal de receitas, despesas e fluxo de caixa líquido",
   },
   month: {
-    subtitle: "Monthly income, spending and net movement.",
-    empty: "No monthly movement for the selected filters.",
-    ariaLabel: "Monthly income, expenses, and net cash flow chart",
+    subtitle: "Receitas, gastos e movimento líquido por mês.",
+    empty: "Sem movimentos mensais para os filtros selecionados.",
+    ariaLabel: "Gráfico mensal de receitas, despesas e fluxo de caixa líquido",
   },
 };
 
@@ -339,8 +339,8 @@ export function CashFlowTrendChart({
   return (
     <section className="card data-viz min-w-0 space-y-5 p-4 sm:p-6">
       <div>
-        <p className="page-kicker">Cash flow</p>
-        <h3 className="mt-1 text-xl font-semibold">Income vs spending</h3>
+        <p className="page-kicker">Fluxo de caixa</p>
+        <h3 className="mt-1 text-xl font-semibold">Receitas vs gastos</h3>
         <p className="mt-1 text-sm text-slate-500">{copy.subtitle}</p>
       </div>
 
@@ -349,9 +349,9 @@ export function CashFlowTrendChart({
       ) : (
         <>
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-slate-600 dark:text-slate-300" aria-hidden="true">
-            <span className="inline-flex items-center gap-2"><span className="h-0.5 w-5 rounded bg-[var(--accent)]" />Income</span>
-            <span className="inline-flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-[var(--coral)]" />Expense</span>
-            <span className="inline-flex items-center gap-2"><span className="h-[3px] w-5 rounded bg-[var(--gold)]" />Net</span>
+            <span className="inline-flex items-center gap-2"><span className="h-0.5 w-5 rounded bg-[var(--accent)]" />Receitas</span>
+            <span className="inline-flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-[var(--coral)]" />Despesas</span>
+            <span className="inline-flex items-center gap-2"><span className="h-[3px] w-5 rounded bg-[var(--gold)]" />Líquido</span>
           </div>
           <div className="chart-plot h-[20rem] min-w-0 px-1 py-3 sm:px-3" role="img" aria-label={copy.ariaLabel}>
             <SafeResponsiveContainer minHeight={280}>
@@ -376,7 +376,7 @@ export function CashFlowTrendChart({
                   cursor={{ stroke: "var(--border-strong)", strokeDasharray: "4 4" }}
                   formatter={(value, name) => [
                     formatEur(asNumber(value)),
-                    name === "income" ? "Income" : name === "expense" ? "Expense" : "Net",
+                    name === "income" ? "Receitas" : name === "expense" ? "Despesas" : "Líquido",
                   ]}
                   contentStyle={tooltipStyle}
                   labelStyle={{ color: "var(--foreground)", fontWeight: 700 }}

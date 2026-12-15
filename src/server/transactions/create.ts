@@ -43,13 +43,13 @@ export async function createTransaction(
 
   const access = await getAccessibleAccountIds(familyId, userId, { membership: membership.membership });
   if (access.error || !access.accountIds) {
-    throw new CreateTransactionError(400, access.error ?? "Failed to load account access.");
+    throw new CreateTransactionError(400, access.error ?? "Não foi possível carregar o acesso às contas.");
   }
   const accountIds = [input.bank_account_id];
   if (input.type === "transfer" && input.to_bank_account_id) accountIds.push(input.to_bank_account_id);
   for (const accountId of accountIds) {
     if (!access.accountIds.includes(accountId)) {
-      throw new CreateTransactionError(403, "You do not have access to this account.");
+      throw new CreateTransactionError(403, "Não tem acesso a esta conta.");
     }
   }
 

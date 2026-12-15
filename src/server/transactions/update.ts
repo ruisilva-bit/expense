@@ -73,7 +73,7 @@ export async function updateTransaction(
 
   const existingRes = await admin.from("transactions").select(ROW_COLUMNS).eq("id", transactionId).maybeSingle();
   if (existingRes.error || !existingRes.data) {
-    throw new UpdateTransactionError(404, "Transaction not found.", existingRes.error ?? undefined);
+    throw new UpdateTransactionError(404, "Transação não encontrada.", existingRes.error ?? undefined);
   }
   const existing = existingRes.data as ExistingTransactionRow;
   const familyId = existing.family_id;
@@ -83,11 +83,11 @@ export async function updateTransaction(
 
   const access = await getAccessibleAccountIds(familyId, userId, { membership: membership.membership });
   if (access.error || !access.accountIds) {
-    throw new UpdateTransactionError(400, access.error ?? "Failed to load account access.");
+    throw new UpdateTransactionError(400, access.error ?? "Não foi possível carregar o acesso às contas.");
   }
   const accessible = access.accountIds;
   if (!accessible.includes(existing.bank_account_id)) {
-    throw new UpdateTransactionError(403, "You do not have access to this account.");
+    throw new UpdateTransactionError(403, "Não tem acesso a esta conta.");
   }
 
   const today = todayIsoDate();
@@ -95,7 +95,7 @@ export async function updateTransaction(
   let patch: UpdateTransactionPatch;
 
   if (plan.kind === "goal_spend") {
-    throw new UpdateTransactionError(400, "Goal spend movements are not editable from Activity yet.");
+    throw new UpdateTransactionError(400, "Os movimentos de despesa de poupanças ainda não podem ser editados a partir dos Movimentos.");
   }
 
   if (plan.kind === "goal_move") {
@@ -111,18 +111,18 @@ export async function updateTransaction(
     if (plan.kind === "transfer_type_change") {
       throw new UpdateTransactionError(
         400,
-        "Changing a transfer into another type is not supported. Delete and recreate it.",
+        "Não é possível converter uma transferência noutro tipo. Elimine-a e crie-a de novo.",
       );
     }
 
     if (plan.kind === "transfer") {
       const transferRes = await resolveTransfer(existing, plan.taggedTransfer?.id ?? null);
       if (transferRes.error || !transferRes.data) {
-        throw new UpdateTransactionError(404, "Transfer metadata not found.", transferRes.error ?? undefined);
+        throw new UpdateTransactionError(404, "Dados da transferência não encontrados.", transferRes.error ?? undefined);
       }
       const transfer = transferRes.data as TransferAccounts;
       if (transfer.family_id !== familyId) {
-        throw new UpdateTransactionError(400, "Transfer does not belong to this family.");
+        throw new UpdateTransactionError(400, "A transferência não pertence a esta família.");
       }
       const editedSide = transferEditedSide(existing, transfer, plan.taggedTransfer?.side);
       const built = buildTransferPatch(existing, input, { transfer, editedSide, today });
@@ -132,13 +132,13 @@ export async function updateTransaction(
         classifyAccount(built.patch.source_account_id, familyId, accessible),
         classifyAccount(built.patch.dest_account_id, familyId, accessible),
       ]);
-      if (sourceProblem === "not_found") throw new UpdateTransactionError(404, "Source account not found.");
-      if (destProblem === "not_found") throw new UpdateTransactionError(404, "Destination account not found.");
+      if (sourceProblem === "not_found") throw new UpdateTransactionError(404, "Conta de origem não encontrada.");
+      if (destProblem === "not_found") throw new UpdateTransactionError(404, "Conta de destino não encontrada.");
       if (sourceProblem === "wrong_family" || destProblem === "wrong_family") {
-        throw new UpdateTransactionError(400, "Transfer accounts must belong to the same family.");
+        throw new UpdateTransactionError(400, "As contas da transferência têm de pertencer à mesma família.");
       }
       if (sourceProblem || destProblem) {
-        throw new UpdateTransactionError(403, "You do not have access to one of the transfer accounts.");
+        throw new UpdateTransactionError(403, "Não tem acesso a uma das contas da transferência.");
       }
       patch = built.patch;
     } else {
@@ -156,7 +156,7 @@ export async function updateTransaction(
 
 async function assertAccountUsable(accountId: string, familyId: string, accessible: readonly string[]) {
   const problem = await classifyAccount(accountId, familyId, accessible);
-  if (problem === "not_found") throw new UpdateTransactionError(404, "Bank account not found.");
-  if (problem === "wrong_family") throw new UpdateTransactionError(400, "Bank account does not belong to this family.");
-  if (problem === "forbidden") throw new UpdateTransactionError(403, "You do not have access to this account.");
+  if (problem === "not_found") throw new UpdateTransactionError(404, "Conta bancária não encontrada.");
+  if (problem === "wrong_family") throw new UpdateTransactionError(400, "A conta bancária não pertence a esta família.");
+  if (problem === "forbidden") throw new UpdateTransactionError(403, "Não tem acesso a esta conta.");
 }

@@ -53,18 +53,18 @@ async function resolveFamilyForGoal(goalId: string) {
   const admin = supabaseAdmin();
   const goalRes = await admin.from("goals").select("*").eq("id", goalId).maybeSingle();
   if (goalRes.error || !goalRes.data) {
-    return { goal: null, familyId: null, error: toPublicError(goalRes.error, "Goal not found.") };
+    return { goal: null, familyId: null, error: toPublicError(goalRes.error, "Poupança não encontrada.") };
   }
 
   const goalData = goalRes.data as GoalRow;
   const accountId = goalData.bank_account_id ?? goalData.account_id ?? null;
   if (!accountId) {
-    return { goal: null, familyId: null, error: "Goal is not attached to any bank account." };
+    return { goal: null, familyId: null, error: "A poupança não está associada a nenhuma conta bancária." };
   }
 
   const account = await getAccount(accountId);
   if (account.error || !account.data) {
-    return { goal: null, familyId: null, error: account.error ?? "Bank account not found." };
+    return { goal: null, familyId: null, error: account.error ?? "Conta bancária não encontrada." };
   }
 
   return {
@@ -101,21 +101,21 @@ const movementRpcError = (error: GoalMovementRpcError) => {
     return { status: 409, message: "A poupança não tem saldo suficiente para esse movimento." };
   }
   if (message.includes("HOMEFUND_FORBIDDEN")) {
-    return { status: 403, message: "Não tens permissão para alterar esta poupança." };
+    return { status: 403, message: "Não tem permissão para alterar esta poupança." };
   }
   if (message.includes("HOMEFUND_NOT_FOUND")) {
     return { status: 404, message: "A poupança ou um dos registos associados já não existe." };
   }
   if (message.includes("HOMEFUND_INVALID")) {
-    return { status: 400, message: "Os dados do movimento são inválidos. Atualiza a página e tenta novamente." };
+    return { status: 400, message: "Os dados do movimento são inválidos. Atualize a página e tente novamente." };
   }
   if (message.includes("HOMEFUND_CONFLICT")) {
-    return { status: 409, message: "Os dados financeiros mudaram durante o pedido. Atualiza a página e tenta novamente." };
+    return { status: 409, message: "Os dados financeiros mudaram durante o pedido. Atualize a página e tente novamente." };
   }
 
   return {
     status: 503,
-    message: "Não foi possível registar o movimento de forma atómica. Nenhum valor foi alterado; podes tentar novamente.",
+    message: "Não foi possível registar o movimento de forma atómica. Nenhum valor foi alterado; pode tentar novamente.",
   };
 };
 
@@ -179,11 +179,11 @@ export async function GET(request: NextRequest) {
   const familyId = (request.nextUrl.searchParams.get("familyId") ?? "").trim();
   const goalId = (request.nextUrl.searchParams.get("goalId") ?? request.nextUrl.searchParams.get("id") ?? "").trim();
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) {
@@ -192,10 +192,10 @@ export async function GET(request: NextRequest) {
 
   const access = await getAccessibleAccountIds(familyId, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   if (!access.accountIds.length) {
-    return goalId ? NextResponse.json({ error: "Goal not found." }, { status: 404 }) : NextResponse.json({ goals: [] });
+    return goalId ? NextResponse.json({ error: "Poupança não encontrada." }, { status: 404 }) : NextResponse.json({ goals: [] });
   }
 
   const listing = await listGoalsForAccounts(access.accountIds);
@@ -204,7 +204,7 @@ export async function GET(request: NextRequest) {
 
   if (goalId) {
     const goal = goals.find((entry) => entry.id === goalId) ?? null;
-    if (!goal) return NextResponse.json({ error: "Goal not found." }, { status: 404 });
+    if (!goal) return NextResponse.json({ error: "Poupança não encontrada." }, { status: 404 });
     return NextResponse.json({ goal });
   }
 
@@ -213,7 +213,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, createGoalSchema);
   if (!parsed.ok) return parsed.response;
@@ -231,10 +231,10 @@ export async function POST(request: Request) {
 
   const account = await getAccount(bankAccountId);
   if (account.error || !account.data) {
-    return NextResponse.json({ error: account.error ?? "Bank account not found." }, { status: 404 });
+    return NextResponse.json({ error: account.error ?? "Conta bancária não encontrada." }, { status: 404 });
   }
   if (account.data.family_id !== familyId) {
-    return NextResponse.json({ error: "Bank account does not belong to selected family." }, { status: 400 });
+    return NextResponse.json({ error: "A conta bancária não pertence à família selecionada." }, { status: 400 });
   }
   // T407: only bank_account_id (no legacy account_id / user_id, no `accounts` mirror).
   const admin = supabaseAdmin();
@@ -251,7 +251,7 @@ export async function POST(request: Request) {
     .single();
 
   if (insert.error || !insert.data) {
-    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create goal." });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Não foi possível criar a poupança." });
   }
 
   return NextResponse.json({ goal: normalizeGoal(insert.data as GoalRow) }, { status: 201 });
@@ -259,7 +259,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, updateGoalSchema);
   if (!parsed.ok) return parsed.response;
@@ -269,7 +269,7 @@ export async function PATCH(request: Request) {
 
   const resolved = await resolveFamilyForGoal(goalId);
   if (resolved.error || !resolved.familyId || !resolved.goal) {
-    return NextResponse.json({ error: resolved.error ?? "Goal not found." }, { status: 404 });
+    return NextResponse.json({ error: resolved.error ?? "Poupança não encontrada." }, { status: 404 });
   }
 
   const membership = await ensureFamilyMember(resolved.familyId, user.id);
@@ -277,12 +277,12 @@ export async function PATCH(request: Request) {
 
   const access = await getAccessibleAccountIds(resolved.familyId, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const accessibleSet = new Set(access.accountIds);
   const existingGoalAccountId = resolved.goal.bank_account_id ?? resolved.goal.account_id ?? null;
   if (existingGoalAccountId && !accessibleSet.has(existingGoalAccountId)) {
-    return NextResponse.json({ error: "You do not have access to this goal account." }, { status: 403 });
+    return NextResponse.json({ error: "Não tem acesso à conta desta poupança." }, { status: 403 });
   }
 
   const movementTypeInput = payload.movement_type ?? (payload.contribution_amount !== undefined ? "allocate" : undefined);
@@ -296,11 +296,11 @@ export async function PATCH(request: Request) {
 
   if (isMovementRequest) {
     if (movementTypeInput !== "allocate" && movementTypeInput !== "release" && movementTypeInput !== "spend") {
-      return NextResponse.json({ error: "movement_type is invalid." }, { status: 400 });
+      return NextResponse.json({ error: "O tipo de movimento é inválido." }, { status: 400 });
     }
     const movementAmount = asNumber(movementAmountRaw);
     if (toMoneyCents(movementAmount) <= 0) {
-      return NextResponse.json({ error: "movement_amount must be greater than zero." }, { status: 400 });
+      return NextResponse.json({ error: "O montante do movimento tem de ser superior a zero." }, { status: 400 });
     }
     if (
       payload.name !== undefined ||
@@ -311,12 +311,12 @@ export async function PATCH(request: Request) {
       payload.accountId !== undefined
     ) {
       return NextResponse.json(
-        { error: "Não combines um movimento financeiro com alterações aos detalhes da poupança." },
+        { error: "Não combine um movimento financeiro com alterações aos detalhes da poupança." },
         { status: 400 }
       );
     }
     if (!existingGoalAccountId) {
-      return NextResponse.json({ error: "Goal has no bank account configured." }, { status: 400 });
+      return NextResponse.json({ error: "A poupança não tem conta bancária configurada." }, { status: 400 });
     }
 
     const operationId = normalizeIdempotencyKey(
@@ -363,13 +363,13 @@ export async function PATCH(request: Request) {
     const accountId = pickBankAccountId();
     const account = await getAccount(accountId);
     if (account.error || !account.data) {
-      return NextResponse.json({ error: account.error ?? "Bank account not found." }, { status: 404 });
+      return NextResponse.json({ error: account.error ?? "Conta bancária não encontrada." }, { status: 404 });
     }
     if (account.data.family_id !== resolved.familyId) {
-      return NextResponse.json({ error: "Bank account does not belong to this family." }, { status: 400 });
+      return NextResponse.json({ error: "A conta bancária não pertence a esta família." }, { status: 400 });
     }
     if (!accessibleSet.has(accountId)) {
-      return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
+      return NextResponse.json({ error: "Não tem acesso a esta conta." }, { status: 403 });
     }
     updatePayload.bank_account_id = accountId;
   }
@@ -379,14 +379,14 @@ export async function PATCH(request: Request) {
   }
 
   if (!Object.keys(updatePayload).length) {
-    return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
+    return NextResponse.json({ error: "Nada para atualizar." }, { status: 400 });
   }
 
   const admin = supabaseAdmin();
   const update = await admin.from("goals").update(updatePayload).eq("id", goalId).select("*").single();
 
   if (update.error || !update.data) {
-    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update goal." });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Não foi possível atualizar a poupança." });
   }
 
   return NextResponse.json({ goal: normalizeGoal(update.data as GoalRow) });
@@ -394,7 +394,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, deleteGoalSchema);
   if (!parsed.ok) return parsed.response;
@@ -402,7 +402,7 @@ export async function DELETE(request: Request) {
 
   const resolved = await resolveFamilyForGoal(goalId);
   if (resolved.error || !resolved.familyId) {
-    return NextResponse.json({ error: resolved.error ?? "Goal not found." }, { status: 404 });
+    return NextResponse.json({ error: resolved.error ?? "Poupança não encontrada." }, { status: 404 });
   }
 
   const membership = await ensureFamilyMember(resolved.familyId, user.id);
@@ -410,11 +410,11 @@ export async function DELETE(request: Request) {
 
   const access = await getAccessibleAccountIds(resolved.familyId, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const goalAccountId = resolved.goal?.bank_account_id ?? resolved.goal?.account_id ?? null;
   if (goalAccountId && !access.accountIds.includes(goalAccountId)) {
-    return NextResponse.json({ error: "You do not have access to this goal account." }, { status: 403 });
+    return NextResponse.json({ error: "Não tem acesso à conta desta poupança." }, { status: 403 });
   }
 
   const admin = supabaseAdmin();

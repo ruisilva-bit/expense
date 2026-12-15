@@ -72,7 +72,7 @@ const fetchJson = async <T,>(input: string, init?: RequestInit): Promise<T> => {
   });
   const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) {
-    throw new Error(payload.error ?? "Request failed.");
+    throw new Error(payload.error ?? "O pedido falhou.");
   }
   return payload;
 };

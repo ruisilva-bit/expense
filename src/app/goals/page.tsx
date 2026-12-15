@@ -102,7 +102,7 @@ const deadlineLabel = (deadline: string | null) => {
   if (days === null) return "Sem prazo";
   if (days < 0) return `${Math.abs(days)} dias em atraso`;
   if (days === 0) return "Termina hoje";
-  return `Faltam ${days} dia${days === 1 ? "" : "s"}`;
+  return `${days === 1 ? "Falta" : "Faltam"} ${days} ${days === 1 ? "dia" : "dias"}`;
 };
 
 export default function GoalsPage() {
@@ -210,7 +210,7 @@ export default function GoalsPage() {
     const current = parseMoney(createDraft.current_amount);
     const accountId = createDraft.bank_account_id;
     if (!name || !accountId || target <= 0) {
-      setErrorMessage("Preenche o nome, a conta e o objetivo de poupança.");
+      setErrorMessage("Preencha o nome, a conta e o objetivo de poupança.");
       return;
     }
 
@@ -236,7 +236,7 @@ export default function GoalsPage() {
     const current = parseMoney(editingDraft.current_amount);
     const accountId = editingDraft.bank_account_id;
     if (!name || !accountId || target <= 0) {
-      setErrorMessage("Preenche o nome, a conta e o objetivo de poupança.");
+      setErrorMessage("Preencha o nome, a conta e o objetivo de poupança.");
       return;
     }
 
@@ -368,7 +368,7 @@ export default function GoalsPage() {
     if (!movementGoal || !selectedFamily || isMovementSaving || movementSubmitLock.current) return;
     const amount = parseMoney(movementDraft.amount);
     if (amount <= 0) {
-      setErrorMessage("Indica um valor válido.");
+      setErrorMessage("Indique um valor válido.");
       return;
     }
     if (movementDraft.type === "release" && amount > Number(movementGoal.current_amount ?? 0)) {
@@ -417,7 +417,7 @@ export default function GoalsPage() {
       setErrorMessage(
         saveError instanceof Error
           ? saveError.message
-          : "Não foi possível atualizar a poupança. Podes tentar novamente sem risco de duplicar."
+          : "Não foi possível atualizar a poupança. Pode tentar novamente sem risco de duplicar."
       );
     } finally {
       movementSubmitLock.current = false;
@@ -431,9 +431,9 @@ export default function GoalsPage() {
       <main className="app-main page-goals max-w-6xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Savings</p>
-            <h1 className="page-title">Your savings</h1>
-            <p className="page-subtitle">See the money you have already set aside, organised by purpose.</p>
+            <p className="page-kicker">Poupança</p>
+            <h1 className="page-title">As suas poupanças</h1>
+            <p className="page-subtitle">Veja o dinheiro que já reservou, organizado por objetivo.</p>
           </div>
           <button
             type="button"
@@ -442,7 +442,7 @@ export default function GoalsPage() {
             disabled={!accountOptions.length || resumingMovement}
           >
             <span aria-hidden="true">+</span>
-            New saving
+            Nova poupança
           </button>
         </div>
 
@@ -458,27 +458,27 @@ export default function GoalsPage() {
             role="status"
             aria-live="polite"
           >
-            A confirmar um movimento pendente. Não voltes a submeter enquanto esta mensagem estiver visível.
+            A confirmar um movimento pendente. Não volte a submeter enquanto esta mensagem estiver visível.
           </div>
         )}
 
-        {!selectedFamily && <div className="card p-4 text-slate-700">Escolhe primeiro a família onde queres gerir as poupanças.</div>}
+        {!selectedFamily && <div className="card p-4 text-slate-700">Escolha primeiro a família onde quer gerir as poupanças.</div>}
 
         {selectedFamily && (
           <>
             <section className="goal-summary grid gap-4 sm:grid-cols-2">
               <div className="card rounded-[24px] p-5">
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total saved</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total poupado</p>
                 <p className="mt-2 text-3xl font-semibold text-slate-900">{formatEur(totals.reserved)}</p>
               </div>
               <div className="card rounded-[24px] p-5">
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Savings pots</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Cofres de poupança</p>
                 <p className="mt-2 text-3xl font-semibold text-slate-900">{totals.count}</p>
               </div>
             </section>
 
             {isLoading && <div className="card rounded-[24px] p-4 text-sm text-slate-500">A carregar poupanças...</div>}
-            {!isLoading && !sortedGoals.length && <div className="card rounded-[24px] p-6 text-sm text-slate-500">Ainda não tens poupanças.</div>}
+            {!isLoading && !sortedGoals.length && <div className="card rounded-[24px] p-6 text-sm text-slate-500">Ainda não tem poupanças.</div>}
 
             <section className="ledger-gallery grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {sortedGoals.map((goal) => {
@@ -530,8 +530,8 @@ export default function GoalsPage() {
           setIsCreateOpen(false);
           setErrorMessage(null);
         }}
-        title="New saving"
-        subtitle={selectedFamily?.name ?? "Savings"}
+        title="Nova poupança"
+        subtitle={selectedFamily?.name ?? "Poupança"}
       >
         <form
           className="space-y-4"
@@ -567,7 +567,7 @@ export default function GoalsPage() {
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-xs font-medium text-slate-600">Deadline</span>
+              <span className="text-xs font-medium text-slate-600">Prazo</span>
               <input
                 className="input"
                 type="date"
@@ -578,7 +578,7 @@ export default function GoalsPage() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1">
-              <span className="text-xs font-medium text-slate-600">Savings target (€)</span>
+              <span className="text-xs font-medium text-slate-600">Objetivo de poupança (€)</span>
               <input
                 className="input"
                 type="number"
@@ -606,7 +606,7 @@ export default function GoalsPage() {
               Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Create saving
+              Criar poupança
             </button>
           </div>
         </form>
@@ -615,7 +615,7 @@ export default function GoalsPage() {
       <AppDialog
         open={Boolean(activeGoal)}
         onClose={() => setActiveGoal(null)}
-        title={activeGoal?.name ?? "Saving"}
+        title={activeGoal?.name ?? "Poupança"}
         subtitle={activeGoal?.bank_account_id ? accountById.get(activeGoal.bank_account_id)?.name ?? "Conta" : "Conta"}
       >
         <div className="space-y-4">
@@ -626,11 +626,11 @@ export default function GoalsPage() {
 
           <div className="grid grid-cols-2 gap-3 rounded-[24px] bg-slate-50 p-4 text-sm">
             <div>
-              <p className="text-slate-500">Target</p>
+              <p className="text-slate-500">Objetivo</p>
               <p className="font-semibold text-slate-900">{formatEur(Number(activeGoal?.target_amount ?? 0))}</p>
             </div>
             <div>
-              <p className="text-slate-500">Deadline</p>
+              <p className="text-slate-500">Prazo</p>
               <p className="font-semibold text-slate-900">{activeGoal?.deadline ?? "Sem prazo"}</p>
             </div>
           </div>
@@ -691,8 +691,8 @@ export default function GoalsPage() {
           setEditingGoal(null);
           setErrorMessage(null);
         }}
-        title="Edit saving"
-        subtitle={editingGoal?.name ?? "Saving"}
+        title="Editar poupança"
+        subtitle={editingGoal?.name ?? "Poupança"}
       >
         <form
           className="space-y-4"
@@ -727,7 +727,7 @@ export default function GoalsPage() {
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-xs font-medium text-slate-600">Deadline</span>
+              <span className="text-xs font-medium text-slate-600">Prazo</span>
               <input
                 className="input"
                 type="date"
@@ -738,7 +738,7 @@ export default function GoalsPage() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1">
-              <span className="text-xs font-medium text-slate-600">Savings target (€)</span>
+              <span className="text-xs font-medium text-slate-600">Objetivo de poupança (€)</span>
               <input
                 className="input"
                 type="number"
@@ -779,8 +779,8 @@ export default function GoalsPage() {
           setMovementGoal(null);
           setErrorMessage(null);
         }}
-        title={movementDraft.type === "allocate" ? "Add money to savings" : "Withdraw from savings"}
-        subtitle={movementGoal?.name ?? "Saving"}
+        title={movementDraft.type === "allocate" ? "Adicionar dinheiro à poupança" : "Retirar dinheiro da poupança"}
+        subtitle={movementGoal?.name ?? "Poupança"}
       >
         <form
           className="space-y-4"
@@ -870,9 +870,9 @@ export default function GoalsPage() {
       <ConfirmDialog
         open={Boolean(deletingGoal)}
         onClose={() => setDeletingGoal(null)}
-        title="Delete saving"
-        description={`Delete the saving "${deletingGoal?.name ?? ""}"?`}
-        confirmLabel="Apagar"
+        title="Eliminar poupança"
+        description={`Eliminar a poupança "${deletingGoal?.name ?? ""}"?`}
+        confirmLabel="Eliminar"
         destructive
         onConfirm={async () => {
           if (!deletingGoal) return;

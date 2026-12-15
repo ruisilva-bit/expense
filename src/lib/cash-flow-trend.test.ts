@@ -43,9 +43,9 @@ test("buildCashFlowTrend creates Monday-based weekly buckets and clips edge labe
 
   assert.equal(trend.granularity, "week");
   assert.equal(trend.data[0]?.periodStart, "2026-01-26");
-  assert.equal(trend.data[0]?.period, "28 Jan–1 Feb");
+  assert.equal(trend.data[0]?.period, "28 jan–1 fev");
   assert.equal(trend.data.at(-1)?.periodStart, "2026-03-16");
-  assert.equal(trend.data.at(-1)?.period, "16–20 Mar");
+  assert.equal(trend.data.at(-1)?.period, "16–20 mar");
   assert.equal(trend.data.length, 8);
   assert.equal(trend.data[2]?.expense, 4);
 });
@@ -85,7 +85,7 @@ test("buildCashFlowTrend counts account transfers once and applies goal movement
   });
 
   assert.deepEqual(trend.data[0], {
-    period: "Jul 26",
+    period: "jul 26",
     periodStart: "2026-07-01",
     income: 98,
     expense: 20,

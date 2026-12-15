@@ -67,17 +67,17 @@ export function buildCreateTransactionPayload(
   );
 
   if (type === "expense" && !effectiveAssignedTo) {
-    return { ok: false, status: 400, error: "Expense requires at least one member assignment." };
+    return { ok: false, status: 400, error: "A despesa exige pelo menos um membro atribuído." };
   }
 
   const isTransfer = type === "transfer";
   let transferId: string | null = null;
   if (isTransfer) {
     if (!toBankAccountId) {
-      return { ok: false, status: 400, error: "to_bank_account_id is required for transfers." };
+      return { ok: false, status: 400, error: "A conta de destino é obrigatória numa transferência." };
     }
     if (toBankAccountId === bankAccountId) {
-      return { ok: false, status: 400, error: "Transfer accounts must be different." };
+      return { ok: false, status: 400, error: "As contas da transferência têm de ser diferentes." };
     }
     if (!opts.transferId) throw new Error("transferId is required for transfers.");
     transferId = opts.transferId;
@@ -151,7 +151,7 @@ export async function callCreateTransactionRpc(
   rpc: RpcCaller,
   args: { userId: string; familyId: string; payload: CreateTransactionRpcPayload },
 ): Promise<CreateRpcOutcome> {
-  const fallback = args.payload.kind === "transfer" ? "Failed to create transfer." : "Failed to create transaction.";
+  const fallback = args.payload.kind === "transfer" ? "Não foi possível criar a transferência." : "Não foi possível criar a transação.";
   const { data, error } = await rpc("create_transaction_v1", {
     p_user_id: args.userId,
     p_family_id: args.familyId,

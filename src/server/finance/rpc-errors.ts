@@ -48,27 +48,27 @@ export const RPC_ERROR_STATUS: Record<string, number> = { HF400: 400, HF403: 403
 
 /** Public messages per key: the same texts POST /api/transactions returned before T302. */
 const CREATE_TRANSACTION_MESSAGES: Record<string, string> = {
-  not_family_member: "Forbidden",
-  source_account_not_found: "Source account not found.",
-  source_account_wrong_family: "Source account is not in selected family.",
-  destination_account_not_found: "Destination account not found.",
-  destination_account_wrong_family: "Destination account is not in selected family.",
-  assigned_member_not_in_family: "Assigned member does not belong to this family.",
-  assigned_member_is_system: "System API users cannot be assigned to expenses or income entries.",
-  expense_requires_member: "Expense requires at least one member assignment.",
-  category_not_found: "Category not found.",
-  category_wrong_family: "Category is not in selected family.",
-  loan_required: "This category affects loan balance. Please select which loan to apply.",
-  loan_not_found: "Loan not found.",
-  loan_wrong_family: "Loan is not in selected family.",
-  transfer_destination_required: "to_bank_account_id is required for transfers.",
-  transfer_same_account: "Transfer accounts must be different.",
+  not_family_member: "Acesso negado.",
+  source_account_not_found: "Conta de origem não encontrada.",
+  source_account_wrong_family: "A conta de origem não pertence à família selecionada.",
+  destination_account_not_found: "Conta de destino não encontrada.",
+  destination_account_wrong_family: "A conta de destino não pertence à família selecionada.",
+  assigned_member_not_in_family: "O membro atribuído não pertence a esta família.",
+  assigned_member_is_system: "Os utilizadores de sistema da API não podem ser atribuídos a despesas ou receitas.",
+  expense_requires_member: "A despesa exige pelo menos um membro atribuído.",
+  category_not_found: "Categoria não encontrada.",
+  category_wrong_family: "A categoria não pertence à família selecionada.",
+  loan_required: "Esta categoria afeta o saldo de um empréstimo. Selecione o empréstimo a aplicar.",
+  loan_not_found: "Empréstimo não encontrado.",
+  loan_wrong_family: "O empréstimo não pertence à família selecionada.",
+  transfer_destination_required: "A conta de destino é obrigatória numa transferência.",
+  transfer_same_account: "As contas da transferência têm de ser diferentes.",
   invalid_payload: "Dados da transação inválidos.",
 };
 
 const GENERIC_BY_STATUS: Record<number, string> = {
   400: "Dados da transação inválidos.",
-  403: "Forbidden",
+  403: "Acesso negado.",
   404: "Registo não encontrado.",
   409: "Os dados mudaram. Atualize a página e tente novamente.",
 };
@@ -103,7 +103,7 @@ function mapHfRpcError(
 
 /**
  * Maps a create_transaction_v1 error to an HTTP status + public message.
- * `fallbackMessage` is the generic text for unexpected errors ("Failed to create transaction.").
+ * `fallbackMessage` is the generic text for unexpected errors ("Não foi possível criar a transação.").
  */
 export function mapCreateTransactionRpcError(error: RpcErrorLike, fallbackMessage: string): MappedRpcError {
   return mapHfRpcError(error, {
@@ -119,14 +119,14 @@ export function mapCreateTransactionRpcError(error: RpcErrorLike, fallbackMessag
 
 /** Public messages per key: the same texts DELETE /api/transactions returned before T303. */
 const DELETE_TRANSACTION_MESSAGES: Record<string, string> = {
-  not_family_member: "Forbidden",
-  transaction_not_found: "Transaction not found.",
+  not_family_member: "Acesso negado.",
+  transaction_not_found: "Transação não encontrada.",
   account_not_found: "Conta bancária não encontrada.",
-  goal_spend_not_deletable: "Goal spend movements are not deletable from Activity yet.",
-  goal_not_found: "Goal not found.",
-  goal_insufficient_funds: "O goal não tem saldo suficiente para apagar este movimento.",
-  transfer_not_found: "Transfer metadata not found.",
-  transfer_wrong_family: "Transfer does not belong to this family.",
+  goal_spend_not_deletable: "Os movimentos de despesa de poupanças ainda não podem ser eliminados a partir dos Movimentos.",
+  goal_not_found: "Poupança não encontrada.",
+  goal_insufficient_funds: "A poupança não tem saldo suficiente para eliminar este movimento.",
+  transfer_not_found: "Dados da transferência não encontrados.",
+  transfer_wrong_family: "A transferência não pertence a esta família.",
   transfer_mismatch: "Os dados da transferência mudaram. Atualize a página e tente novamente.",
   invalid_payload: "Dados da transação inválidos.",
 };
@@ -137,7 +137,7 @@ export function mapDeleteTransactionRpcError(error: RpcErrorLike): MappedRpcErro
     fn: "delete_transaction_v1",
     messages: DELETE_TRANSACTION_MESSAGES,
     missingMessage: "A eliminação atómica de transações ainda não está instalada. Nenhum valor foi alterado.",
-    fallbackMessage: "Failed to delete transaction.",
+    fallbackMessage: "Não foi possível eliminar a transação.",
   });
 }
 
@@ -146,39 +146,39 @@ export function mapDeleteTransactionRpcError(error: RpcErrorLike): MappedRpcErro
 
 /** Public messages per key: the same texts PATCH /api/transactions returned before T304. */
 const UPDATE_TRANSACTION_MESSAGES: Record<string, string> = {
-  not_family_member: "Forbidden",
-  transaction_not_found: "Transaction not found.",
+  not_family_member: "Acesso negado.",
+  transaction_not_found: "Transação não encontrada.",
   transaction_changed: "Os dados da transação mudaram. Atualize a página e tente novamente.",
   old_account_not_found: "Conta bancária não encontrada.",
-  account_not_found: "Bank account not found.",
-  account_wrong_family: "Bank account does not belong to this family.",
-  goal_spend_not_editable: "Goal spend movements are not editable from Activity yet.",
-  goal_not_found: "Goal not found.",
-  goal_amount_required: "Amount is required.",
-  goal_insufficient_funds: "O goal não tem saldo suficiente para essa alteração.",
-  assigned_member_not_in_family: "Assigned member does not belong to this family.",
-  assigned_member_is_system: "System API users cannot be assigned to expenses or income entries.",
-  expense_requires_member: "Expense requires at least one member assignment.",
-  transfer_type_change: "Changing a transfer into another type is not supported. Delete and recreate it.",
-  transfer_not_found: "Transfer metadata not found.",
-  transfer_wrong_family: "Transfer does not belong to this family.",
+  account_not_found: "Conta bancária não encontrada.",
+  account_wrong_family: "A conta bancária não pertence a esta família.",
+  goal_spend_not_editable: "Os movimentos de despesa de poupanças ainda não podem ser editados a partir dos Movimentos.",
+  goal_not_found: "Poupança não encontrada.",
+  goal_amount_required: "O montante é obrigatório.",
+  goal_insufficient_funds: "A poupança não tem saldo suficiente para essa alteração.",
+  assigned_member_not_in_family: "O membro atribuído não pertence a esta família.",
+  assigned_member_is_system: "Os utilizadores de sistema da API não podem ser atribuídos a despesas ou receitas.",
+  expense_requires_member: "A despesa exige pelo menos um membro atribuído.",
+  transfer_type_change: "Não é possível converter uma transferência noutro tipo. Elimine-a e crie-a de novo.",
+  transfer_not_found: "Dados da transferência não encontrados.",
+  transfer_wrong_family: "A transferência não pertence a esta família.",
   transfer_mismatch: "Os dados da transferência mudaram. Atualize a página e tente novamente.",
-  transfer_destination_required: "Destination account is required for transfer.",
-  transfer_same_account: "Transfer accounts must be different.",
-  source_account_not_found: "Source account not found.",
-  destination_account_not_found: "Destination account not found.",
-  transfer_accounts_wrong_family: "Transfer accounts must belong to the same family.",
-  category_not_found: "Category not found.",
-  category_wrong_family: "Category does not belong to this family.",
-  loan_required: "This category affects loan balance. Please select which loan to apply.",
-  loan_not_found: "Loan not found.",
-  loan_wrong_family: "Loan does not belong to this family.",
+  transfer_destination_required: "A conta de destino é obrigatória numa transferência.",
+  transfer_same_account: "As contas da transferência têm de ser diferentes.",
+  source_account_not_found: "Conta de origem não encontrada.",
+  destination_account_not_found: "Conta de destino não encontrada.",
+  transfer_accounts_wrong_family: "As contas da transferência têm de pertencer à mesma família.",
+  category_not_found: "Categoria não encontrada.",
+  category_wrong_family: "A categoria não pertence a esta família.",
+  loan_required: "Esta categoria afeta o saldo de um empréstimo. Selecione o empréstimo a aplicar.",
+  loan_not_found: "Empréstimo não encontrado.",
+  loan_wrong_family: "O empréstimo não pertence a esta família.",
   invalid_payload: "Dados da transação inválidos.",
 };
 
 /**
  * Maps an update_transaction_v1 error to an HTTP status + public message.
- * `fallbackMessage` is the generic text for unexpected errors ("Failed to update transaction.").
+ * `fallbackMessage` is the generic text for unexpected errors ("Não foi possível atualizar a transação.").
  */
 export function mapUpdateTransactionRpcError(error: RpcErrorLike, fallbackMessage: string): MappedRpcError {
   return mapHfRpcError(error, {
@@ -194,13 +194,13 @@ export function mapUpdateTransactionRpcError(error: RpcErrorLike, fallbackMessag
 
 /** Public messages per key: the texts POST /api/loan-payments returned before T305 (+ new rule). */
 const RECORD_LOAN_PAYMENT_MESSAGES: Record<string, string> = {
-  not_family_member: "Forbidden",
-  loan_not_found: "Loan not found.",
-  loan_wrong_family: "Loan does not belong to this family.",
-  account_not_found: "Bank account not found.",
-  account_wrong_family: "Bank account does not belong to this family.",
-  category_not_found: "Category not found.",
-  category_wrong_family: "Category does not belong to this family.",
+  not_family_member: "Acesso negado.",
+  loan_not_found: "Empréstimo não encontrado.",
+  loan_wrong_family: "O empréstimo não pertence a esta família.",
+  account_not_found: "Conta bancária não encontrada.",
+  account_wrong_family: "A conta bancária não pertence a esta família.",
+  category_not_found: "Categoria não encontrada.",
+  category_wrong_family: "A categoria não pertence a esta família.",
   amount_exceeds_remaining: "O pagamento excede o valor em dívida do empréstimo.",
   invalid_payload: "Dados do pagamento inválidos.",
 };
@@ -211,20 +211,20 @@ export function mapRecordLoanPaymentRpcError(error: RpcErrorLike): MappedRpcErro
     fn: "record_loan_payment_v1",
     messages: RECORD_LOAN_PAYMENT_MESSAGES,
     missingMessage: "O registo atómico de pagamentos ainda não está instalado. Nenhum valor foi alterado.",
-    fallbackMessage: "Failed to save payment.",
+    fallbackMessage: "Não foi possível guardar o pagamento.",
   });
 }
 
 /** Public messages per key: the texts DELETE /api/loan-payments returned before T305 (+ HF409). */
 const DELETE_LOAN_PAYMENT_MESSAGES: Record<string, string> = {
-  not_family_member: "Forbidden",
-  payment_not_found: "Payment not found.",
+  not_family_member: "Acesso negado.",
+  payment_not_found: "Pagamento não encontrado.",
   payment_changed: "Os dados do pagamento mudaram. Atualize a página e tente novamente.",
   payment_transaction_changed:
-    "A transação deste pagamento foi alterada e não pode ser revertida aqui. Apague-a primeiro na Atividade.",
+    "A transação deste pagamento foi alterada e não pode ser revertida aqui. Elimine-a primeiro nos Movimentos.",
   account_not_found: "Conta bancária não encontrada.",
-  loan_not_found: "Loan not found.",
-  loan_wrong_family: "Loan does not belong to this family.",
+  loan_not_found: "Empréstimo não encontrado.",
+  loan_wrong_family: "O empréstimo não pertence a esta família.",
   invalid_payload: "Dados do pagamento inválidos.",
 };
 
@@ -234,6 +234,6 @@ export function mapDeleteLoanPaymentRpcError(error: RpcErrorLike): MappedRpcErro
     fn: "delete_loan_payment_v1",
     messages: DELETE_LOAN_PAYMENT_MESSAGES,
     missingMessage: "A eliminação atómica de pagamentos ainda não está instalada. Nenhum valor foi alterado.",
-    fallbackMessage: "Failed to delete payment.",
+    fallbackMessage: "Não foi possível eliminar o pagamento.",
   });
 }

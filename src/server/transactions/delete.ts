@@ -66,7 +66,7 @@ export async function deleteTransaction(transactionId: string, ctx: { userId: st
     .eq("id", transactionId)
     .maybeSingle();
   if (existingRes.error || !existingRes.data) {
-    throw new DeleteTransactionError(404, "Transaction not found.", existingRes.error ?? undefined);
+    throw new DeleteTransactionError(404, "Transação não encontrada.", existingRes.error ?? undefined);
   }
   const row = existingRes.data as DeletableTransactionRow;
   const familyId = row.family_id;
@@ -76,22 +76,22 @@ export async function deleteTransaction(transactionId: string, ctx: { userId: st
 
   const access = await getAccessibleAccountIds(familyId, userId, { membership: membership.membership });
   if (access.error || !access.accountIds) {
-    throw new DeleteTransactionError(400, access.error ?? "Failed to load account access.");
+    throw new DeleteTransactionError(400, access.error ?? "Não foi possível carregar o acesso às contas.");
   }
   if (!access.accountIds.includes(row.bank_account_id)) {
-    throw new DeleteTransactionError(403, "You do not have access to this account.");
+    throw new DeleteTransactionError(403, "Não tem acesso a esta conta.");
   }
 
   const plan = planTransactionDelete(row);
   if (plan.kind === "goal_spend") {
-    throw new DeleteTransactionError(400, "Goal spend movements are not deletable from Activity yet.");
+    throw new DeleteTransactionError(400, "Os movimentos de despesa de poupanças ainda não podem ser eliminados a partir dos Movimentos.");
   }
 
   let transferId: string | null = null;
   if (plan.kind === "transfer") {
     const transferRes = await resolveTransfer(row, plan.taggedTransferId);
     if (transferRes.error || !transferRes.data) {
-      throw new DeleteTransactionError(404, "Transfer metadata not found.", transferRes.error ?? undefined);
+      throw new DeleteTransactionError(404, "Dados da transferência não encontrados.", transferRes.error ?? undefined);
     }
     const transfer = transferRes.data as TransferRef;
     const check = checkTransferForDelete(transfer, familyId, access.accountIds);

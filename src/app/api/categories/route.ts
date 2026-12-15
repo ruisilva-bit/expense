@@ -35,12 +35,12 @@ const normalizeColor = (value: unknown) => {
 export async function GET(request: NextRequest) {
   const familyId = request.nextUrl.searchParams.get("familyId") ?? "";
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const membership = await ensureFamilyMember(familyId, user.id);
@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, createCategorySchema);
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
     .single()) as CategorySingleResult;
 
   if (insert.error || !insert.data) {
-    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create category." });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Não foi possível criar a categoria." });
   }
 
   const categoryData = insert.data;
@@ -125,7 +125,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, updateCategorySchema);
@@ -135,7 +135,7 @@ export async function PATCH(request: Request) {
 
   const category = await getCategory(categoryId);
   if (category.error || !category.data) {
-    return NextResponse.json({ error: category.error ?? "Category not found." }, { status: 404 });
+    return NextResponse.json({ error: category.error ?? "Categoria não encontrada." }, { status: 404 });
   }
 
   const membership = await ensureFamilyMember(category.data.family_id, user.id);
@@ -158,7 +158,7 @@ export async function PATCH(request: Request) {
     .single()) as CategorySingleResult;
 
   if (update.error || !update.data) {
-    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update category." });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Não foi possível atualizar a categoria." });
   }
 
   const updatedCategory = update.data;
@@ -178,7 +178,7 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const parsed = await parseJsonBody(request, deleteCategorySchema);
@@ -187,7 +187,7 @@ export async function DELETE(request: Request) {
 
   const category = await getCategory(categoryId);
   if (category.error || !category.data) {
-    return NextResponse.json({ error: category.error ?? "Category not found." }, { status: 404 });
+    return NextResponse.json({ error: category.error ?? "Categoria não encontrada." }, { status: 404 });
   }
 
   const membership = await ensureFamilyMember(category.data.family_id, user.id);

@@ -78,15 +78,15 @@ export default function CategoriesPage() {
       await mutate();
       setIsCreateOpen(false);
     } catch (createError) {
-      setErrorMessage(createError instanceof Error ? createError.message : "Failed to create category.");
+      setErrorMessage(createError instanceof Error ? createError.message : "Não foi possível criar a categoria.");
     } finally {
       setIsSaving(false);
     }
   };
   const typeOptions = [
-    { value: "expense", label: "Expense" },
-    { value: "income", label: "Income" },
-    { value: "transfer", label: "Transfer" },
+    { value: "expense", label: "Despesa" },
+    { value: "income", label: "Receita" },
+    { value: "transfer", label: "Transferência" },
   ];
 
   const editCategory = async (
@@ -115,7 +115,7 @@ export default function CategoriesPage() {
       });
       await mutate();
     } catch (updateError) {
-      setErrorMessage(updateError instanceof Error ? updateError.message : "Failed to update category.");
+      setErrorMessage(updateError instanceof Error ? updateError.message : "Não foi possível atualizar a categoria.");
     }
   };
 
@@ -132,7 +132,7 @@ export default function CategoriesPage() {
       });
       await mutate();
     } catch (deleteError) {
-      setErrorMessage(deleteError instanceof Error ? deleteError.message : "Failed to delete category.");
+      setErrorMessage(deleteError instanceof Error ? deleteError.message : "Não foi possível eliminar a categoria.");
     }
   };
 
@@ -152,7 +152,7 @@ export default function CategoriesPage() {
       });
       await mutate();
     } catch (updateError) {
-      setErrorMessage(updateError instanceof Error ? updateError.message : "Failed to update category color.");
+      setErrorMessage(updateError instanceof Error ? updateError.message : "Não foi possível atualizar a cor da categoria.");
     }
   };
 
@@ -162,9 +162,9 @@ export default function CategoriesPage() {
       <main className="app-main page-categories max-w-5xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Categories</p>
-            <h1 className="page-title">{selectedFamily ? "Organise your spending" : "Select a family"}</h1>
-            <p className="page-subtitle">Keep income and expenses clear with simple, consistent categories.</p>
+            <p className="page-kicker">Categorias</p>
+            <h1 className="page-title">{selectedFamily ? "Organize os seus gastos" : "Selecione uma família"}</h1>
+            <p className="page-subtitle">Mantenha as receitas e despesas claras com categorias simples e consistentes.</p>
           </div>
           {selectedFamily && (
             <button
@@ -176,34 +176,34 @@ export default function CategoriesPage() {
               }}
             >
               <span aria-hidden="true">+</span>
-              New category
+              Nova categoria
             </button>
           )}
         </div>
 
         {(error || errorMessage) && (
           <div className="card p-3 text-sm text-red-700 bg-red-50 border-red-200">
-            {error ? `Could not load categories: ${error.message}` : errorMessage}
+            {error ? `Não foi possível carregar as categorias: ${error.message}` : errorMessage}
           </div>
         )}
 
         {selectedFamily && data?.color_supported === false && (
           <div className="card p-3 text-sm text-amber-800 bg-amber-50 border-amber-200">
-            Category color persistence is not enabled in the database yet. Run{" "}
-            <code>supabase/sql/10_categories_color.sql</code> in Supabase SQL Editor, then run{" "}
+            A persistência da cor das categorias ainda não está ativada na base de dados. Execute{" "}
+            <code>supabase/sql/10_categories_color.sql</code> no Editor SQL do Supabase e, em seguida, execute{" "}
             <code>{"notify pgrst, 'reload schema';"}</code>.
           </div>
         )}
 
-        {!selectedFamily && <div className="card p-4">Select a family first.</div>}
+        {!selectedFamily && <div className="card p-4">Selecione primeiro uma família.</div>}
 
         {selectedFamily && (
           <>
             <section className="card p-4 space-y-3">
-              <h2 className="text-lg font-semibold">All categories</h2>
-              {isLoading && <p className="text-sm text-slate-500">Loading categories...</p>}
+              <h2 className="text-lg font-semibold">Todas as categorias</h2>
+              {isLoading && <p className="text-sm text-slate-500">A carregar categorias...</p>}
               {!isLoading && !(data?.categories ?? []).length && (
-                <p className="text-sm text-slate-500">No categories yet.</p>
+                <p className="text-sm text-slate-500">Ainda não há categorias.</p>
               )}
               <ul className="space-y-2">
                 {(data?.categories ?? []).map((category) => (
@@ -222,8 +222,8 @@ export default function CategoriesPage() {
                         );
                       })()}
                       <p className="text-xs text-slate-500">
-                        {category.type}
-                        {category.affects_loan ? " · affects loan" : ""}
+                        {typeOptions.find((option) => option.value === category.type)?.label ?? category.type}
+                        {category.affects_loan ? " · afeta empréstimo" : ""}
                       </p>
                     </div>
                     <div className="grid grid-cols-[minmax(96px,auto)_1fr_1fr] gap-2 sm:flex sm:items-center">
@@ -249,14 +249,14 @@ export default function CategoriesPage() {
                           setEditingColor(resolveCategoryColor(category.color, category.name));
                         }}
                       >
-                        Edit
+                        Editar
                       </button>
                       <button
                         type="button"
                         className="btn btn-ghost text-xs text-red-600"
                         onClick={() => setDeletingCategory(category)}
                       >
-                        Delete
+                        Eliminar
                       </button>
                     </div>
                   </li>
@@ -273,13 +273,13 @@ export default function CategoriesPage() {
           setIsCreateOpen(false);
           setErrorMessage(null);
         }}
-        title="New category"
-        subtitle={selectedFamily?.name ?? "Categories"}
+        title="Nova categoria"
+        subtitle={selectedFamily?.name ?? "Categorias"}
       >
         <form onSubmit={createCategory} className="space-y-4">
           {errorMessage && <div className="status-banner status-banner-error">{errorMessage}</div>}
           <label className="space-y-1">
-            <span className="label !mb-0">Name</span>
+            <span className="label !mb-0">Nome</span>
             <input
               className="input"
               placeholder="e.g. Groceries"
@@ -291,12 +291,12 @@ export default function CategoriesPage() {
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1">
-              <span className="label !mb-0">Type</span>
-              <PrettySelect aria-label="Type"
+              <span className="label !mb-0">Tipo</span>
+              <PrettySelect aria-label="Tipo"
                 value={type}
                 onChange={(value) => setType(value as CategoryType)}
                 options={typeOptions}
-                placeholder="Type"
+                placeholder="Tipo"
               />
             </label>
             <label className="form-choice">
@@ -306,24 +306,24 @@ export default function CategoriesPage() {
                 onChange={(event) => setAffectsLoan(event.target.checked)}
               />
               <span>
-                <strong>Affects loan</strong>
-                <small>Use this category in loan calculations.</small>
+                <strong>Afeta empréstimo</strong>
+                <small>Use esta categoria nos cálculos de empréstimos.</small>
               </span>
             </label>
           </div>
           <label className="color-field">
             <span>
-              <strong>Category colour</strong>
-              <small>Used in charts and activity lists.</small>
+              <strong>Cor da categoria</strong>
+              <small>Usada nos gráficos e nas listas de movimentos.</small>
             </span>
             <input type="color" value={color} onChange={(event) => setColor(event.target.value)} />
           </label>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button type="button" className="btn btn-ghost" onClick={() => setIsCreateOpen(false)}>
-              Cancel
+              Cancelar
             </button>
             <button className="btn btn-primary" type="submit" disabled={isSaving}>
-              {isSaving ? "Saving..." : "Create category"}
+              {isSaving ? "A guardar..." : "Criar categoria"}
             </button>
           </div>
         </form>
@@ -332,8 +332,8 @@ export default function CategoriesPage() {
       <AppDialog
         open={Boolean(editingCategory)}
         onClose={() => setEditingCategory(null)}
-        title="Edit category"
-        subtitle="Category settings"
+        title="Editar categoria"
+        subtitle="Definições da categoria"
       >
         <form
           className="space-y-3"
@@ -353,7 +353,7 @@ export default function CategoriesPage() {
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Name</span>
+            <span className="text-xs font-medium text-slate-600">Nome</span>
             <input
               className="input"
               value={editingName}
@@ -362,12 +362,12 @@ export default function CategoriesPage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Type</span>
-            <PrettySelect aria-label="Type"
+            <span className="text-xs font-medium text-slate-600">Tipo</span>
+            <PrettySelect aria-label="Tipo"
               value={editingType}
               onChange={(value) => setEditingType(value as CategoryType)}
               options={typeOptions}
-              placeholder="Type"
+              placeholder="Tipo"
             />
           </label>
           <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
@@ -376,7 +376,7 @@ export default function CategoriesPage() {
               checked={editingAffectsLoan}
               onChange={(event) => setEditingAffectsLoan(event.target.checked)}
             />
-            Affects loan
+            Afeta empréstimo
           </label>
           <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
             <span>Color</span>
@@ -384,10 +384,10 @@ export default function CategoriesPage() {
           </label>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingCategory(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -395,9 +395,9 @@ export default function CategoriesPage() {
 
       <ConfirmDialog
         open={Boolean(deletingCategory)}
-        title="Delete category"
-        description={`Delete "${deletingCategory?.name ?? "this category"}"?`}
-        confirmLabel="Delete category"
+        title="Eliminar categoria"
+        description={`Eliminar "${deletingCategory?.name ?? "esta categoria"}"?`}
+        confirmLabel="Eliminar categoria"
         destructive
         onClose={() => setDeletingCategory(null)}
         onConfirm={() => {

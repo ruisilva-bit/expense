@@ -240,7 +240,7 @@ export default function DashboardPage() {
     const sums = new Map<string, { value: number; color: string }>();
     filteredTxns.forEach((txn) => {
       if (txn.type !== "expense") return;
-      const key = txn.category?.name ?? "Uncategorized";
+      const key = txn.category?.name ?? "Sem categoria";
       const color = resolveTxnColor(txn.category);
       const current = sums.get(key);
       if (current) {
@@ -260,7 +260,7 @@ export default function DashboardPage() {
     const sums = new Map<string, number>();
     filteredTxns.forEach((txn) => {
       if (txn.type !== "expense") return;
-      const accountName = txn.bank_account?.name ?? "Account";
+      const accountName = txn.bank_account?.name ?? "Conta";
       sums.set(accountName, (sums.get(accountName) ?? 0) + Number(txn.amount ?? 0));
     });
     return Array.from(sums.entries())
@@ -302,10 +302,10 @@ export default function DashboardPage() {
 
   const recentTransactions = flowFilteredTxns.slice(0, 10);
   const excludedCategoryNames = useMemo(() => {
-    if (!excludedCategoryIds.length) return "None";
+    if (!excludedCategoryIds.length) return "Nenhuma";
     const map = new Map((data?.categories ?? []).map((category) => [category.id, category.name]));
     const names = excludedCategoryIds.map((id) => map.get(id)).filter(Boolean) as string[];
-    if (!names.length) return `${excludedCategoryIds.length} selected`;
+    if (!names.length) return `${excludedCategoryIds.length} selecionadas`;
     if (names.length <= 2) return names.join(", ");
     return `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
   }, [excludedCategoryIds, data?.categories]);
@@ -316,9 +316,9 @@ export default function DashboardPage() {
       <main className="app-main page-dashboard max-w-6xl space-y-8 pb-24">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Dashboard</p>
-            <h1 className="page-title">{selectedFamily?.name ?? "Select a family"}</h1>
-            <p className="page-subtitle">Household balances, goals, recurring costs, and recent movement.</p>
+            <p className="page-kicker">Painel</p>
+            <h1 className="page-title">{selectedFamily?.name ?? "Selecione uma família"}</h1>
+            <p className="page-subtitle">Saldos da casa, poupanças, custos recorrentes e movimentos recentes.</p>
           </div>
         </div>
 
@@ -335,7 +335,7 @@ export default function DashboardPage() {
         )}
 
         {!selectedFamily && !isFamiliesLoading && (
-          <div className="empty-state">Select a family first.</div>
+          <div className="empty-state">Selecione primeiro uma família.</div>
         )}
 
         {(isFamiliesLoading || (!data && !error && selectedFamily)) && (
@@ -353,23 +353,23 @@ export default function DashboardPage() {
           <>
             <section className="card ledger-control-sheet space-y-2 p-3 bg-white text-slate-900 dark:bg-slate-900/60">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-100">Quick and custom filters</h2>
+                <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-100">Filtros rápidos e personalizados</h2>
                 <button
                   type="button"
                   className="text-sm text-slate-600 hover:text-slate-900 dark:text-slate-200 dark:hover:text-slate-50 flex items-center gap-1"
                   onClick={() => setShowAdvancedFilters((value) => !value)}
                 >
-                  {showAdvancedFilters ? "Hide filters" : "More filters"}
+                  {showAdvancedFilters ? "Ocultar filtros" : "Mais filtros"}
                   <span className={`transition-transform ${showAdvancedFilters ? "rotate-180" : ""}`}>▾</span>
                 </button>
               </div>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { id: "this_month", label: "This month" },
-                  { id: "last_month", label: "Last month" },
-                  { id: "this_year", label: "This year" },
-                  { id: "all", label: "All" },
-                  { id: "custom", label: "Custom range" },
+                  { id: "this_month", label: "Este mês" },
+                  { id: "last_month", label: "Mês passado" },
+                  { id: "this_year", label: "Este ano" },
+                  { id: "all", label: "Todos" },
+                  { id: "custom", label: "Intervalo personalizado" },
                 ].map((option) => (
                   <button
                     key={option.id}
@@ -392,14 +392,14 @@ export default function DashboardPage() {
                   <input
                     className="input h-9 text-sm"
                     type="date"
-                    aria-label="From date"
+                    aria-label="Data de início"
                     value={customFromDraft}
                     onChange={(event) => setCustomFromDraft(event.target.value)}
                   />
                   <input
                     className="input h-9 text-sm"
                     type="date"
-                    aria-label="To date"
+                    aria-label="Data de fim"
                     value={customToDraft}
                     onChange={(event) => setCustomToDraft(event.target.value)}
                   />
@@ -411,7 +411,7 @@ export default function DashboardPage() {
                       setCustomTo(customToDraft);
                     }}
                   >
-                    Apply range
+                    Aplicar intervalo
                   </button>
                 </div>
               )}
@@ -420,9 +420,9 @@ export default function DashboardPage() {
                 <div className="grid gap-2 pb-1 md:grid-cols-3">
                 <div className="rounded-md border border-slate-300 dark:border-slate-200/30 bg-slate-50 dark:bg-slate-900/30 p-2 space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-100">Account(s)</p>
+                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-100">Conta(s)</p>
                     <button type="button" className="text-sm text-emerald-700 dark:text-emerald-400" onClick={() => setSelectedAccountIds([])}>
-                      All
+                      Todas
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -457,9 +457,9 @@ export default function DashboardPage() {
 
                 <div className="rounded-md border border-slate-300 dark:border-slate-200/30 bg-slate-50 dark:bg-slate-900/30 p-2 space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-100">User(s)</p>
+                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-100">Utilizador(es)</p>
                     <button type="button" className="text-sm text-emerald-700 dark:text-emerald-400" onClick={() => setSelectedMemberIds([])}>
-                      All
+                      Todos
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -494,21 +494,21 @@ export default function DashboardPage() {
 
                 <div className="rounded-md border border-slate-300 dark:border-slate-200/30 bg-slate-50 dark:bg-slate-900/30 p-1.5">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="text-slate-700 dark:text-slate-200">Exclude categories (charts)</span>
+                    <span className="text-slate-700 dark:text-slate-200">Excluir categorias (gráficos)</span>
                     <button
                       type="button"
                       className="px-2 py-1.5 text-xs rounded-full border border-slate-400 bg-white text-slate-800 hover:bg-slate-100 dark:border-slate-600/50 dark:bg-transparent dark:text-slate-200 dark:hover:bg-slate-800/60"
                       onClick={() => setIsCategoryFilterOpen(true)}
                     >
-                      Picklist
+                      Escolher
                     </button>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">Excluded: {excludedCategoryNames}</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">Excluídas: {excludedCategoryNames}</span>
                     <button
                       type="button"
                       className="ml-auto text-xs text-emerald-700 dark:text-emerald-400"
                       onClick={() => setExcludedCategoryIds([])}
                     >
-                      Clear
+                      Limpar
                     </button>
                   </div>
                 </div>
@@ -519,40 +519,40 @@ export default function DashboardPage() {
             <section className="space-y-4">
               <div className="ledger-metrics grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 <div className="card p-4 border border-emerald-200 dark:border-emerald-400/20 bg-emerald-50 dark:bg-emerald-500/[0.08]">
-                  <p className="text-xs uppercase tracking-wide text-emerald-700 dark:text-emerald-200/90">Total received</p>
+                  <p className="text-xs uppercase tracking-wide text-emerald-700 dark:text-emerald-200/90">Total recebido</p>
                   <p className="mt-2 text-2xl font-semibold text-emerald-900 dark:text-emerald-50">{formatEur(totalReceived)}</p>
                 </div>
                 <div className="card p-4 border border-rose-200 dark:border-rose-400/20 bg-rose-50 dark:bg-rose-500/[0.08]">
-                  <p className="text-xs uppercase tracking-wide text-rose-700 dark:text-rose-200/90">Total spent</p>
+                  <p className="text-xs uppercase tracking-wide text-rose-700 dark:text-rose-200/90">Total gasto</p>
                   <p className="mt-2 text-2xl font-semibold text-rose-900 dark:text-rose-50">{formatEur(totalSpent)}</p>
                 </div>
                 <div className="card p-4 border border-sky-200 dark:border-sky-400/20 bg-sky-50 dark:bg-sky-500/[0.08]">
-                  <p className="text-xs uppercase tracking-wide text-sky-700 dark:text-sky-200/90">Net balance</p>
+                  <p className="text-xs uppercase tracking-wide text-sky-700 dark:text-sky-200/90">Saldo líquido</p>
                   <p className={`mt-2 text-2xl font-semibold ${net >= 0 ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}`}>
                     {formatEur(net)}
                   </p>
                 </div>
                 <div className="card p-4 border border-slate-300 dark:border-slate-200/20 bg-slate-100 dark:bg-slate-500/[0.08]">
-                  <p className="text-xs uppercase tracking-wide text-slate-700 dark:text-slate-300">Account balance</p>
+                  <p className="text-xs uppercase tracking-wide text-slate-700 dark:text-slate-300">Saldo das contas</p>
                   <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-slate-50">{formatEur(currentBalance)}</p>
                 </div>
                 <div className="card p-4 border border-violet-200 dark:border-violet-400/20 bg-gradient-to-br from-violet-50 to-fuchsia-50 dark:from-violet-500/[0.10] dark:to-fuchsia-500/[0.06]">
-                  <p className="text-xs uppercase tracking-wide text-violet-700 dark:text-violet-200/90">Savings</p>
+                  <p className="text-xs uppercase tracking-wide text-violet-700 dark:text-violet-200/90">Poupanças</p>
                   <p className="mt-2 text-2xl font-semibold text-violet-900 dark:text-violet-50">{formatEur(reservedGoals)}</p>
                 </div>
               </div>
 
               <div className="card p-4 border border-indigo-300 dark:border-indigo-300/20 bg-indigo-50 dark:bg-slate-900/60 text-slate-900 dark:text-slate-50 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-base font-semibold text-slate-800 dark:text-slate-50">Recurring this month</h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-300">{recurringProgress.toFixed(0)}% completed</span>
+                  <h3 className="text-base font-semibold text-slate-800 dark:text-slate-50">Recorrentes este mês</h3>
+                  <span className="text-xs text-slate-500 dark:text-slate-300">{recurringProgress.toFixed(0)}% concluído</span>
                 </div>
                 <div className="recurring-progress-track h-2 w-full overflow-hidden rounded-full bg-slate-300 dark:bg-slate-700/70">
                   <div
                     className="recurring-progress-fill h-full rounded-full transition-all"
                     style={{ width: `${Math.min(Math.max(recurringProgress, 0), 100)}%` }}
                     role="progressbar"
-                    aria-label="Recurring expenses completed this month"
+                    aria-label="Despesas recorrentes concluídas este mês"
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={Math.round(recurringProgress)}
@@ -589,11 +589,11 @@ export default function DashboardPage() {
             <section className="card p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-semibold">Recent activity</h3>
+                  <h3 className="text-lg font-semibold">Movimentos recentes</h3>
                   {[
-                    { id: "all", label: "All" },
-                    { id: "in", label: "In" },
-                    { id: "out", label: "Out" },
+                    { id: "all", label: "Todos" },
+                    { id: "in", label: "Entradas" },
+                    { id: "out", label: "Saídas" },
                   ].map((option) => (
                     <button
                       key={option.id}
@@ -622,11 +622,11 @@ export default function DashboardPage() {
                       <div>
                         <p className="font-medium flex items-center gap-2">
                           <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: categoryColor }} />
-                          {txn.category?.name ?? "Uncategorized"}
+                          {txn.category?.name ?? "Sem categoria"}
                         </p>
-                        <p className="text-sm text-slate-600">{txn.description || "No description"}</p>
+                        <p className="text-sm text-slate-600">{txn.description || "Sem descrição"}</p>
                         <p className="text-xs text-slate-500">{txn.date} · {txn.bank_account?.name}</p>
-                        {txn.loan?.name && <p className="text-xs text-amber-700">Loan: {txn.loan.name}</p>}
+                        {txn.loan?.name && <p className="text-xs text-amber-700">Empréstimo: {txn.loan.name}</p>}
                       </div>
                       <div className="text-right">
                         <p
@@ -660,7 +660,7 @@ export default function DashboardPage() {
                     </li>
                   );
                 })}
-                {!recentTransactions.length && <li className="py-2 text-sm text-slate-500">No transactions for selected filters.</li>}
+                {!recentTransactions.length && <li className="py-2 text-sm text-slate-500">Sem transações para os filtros selecionados.</li>}
               </ul>
             </section>
 
@@ -670,7 +670,7 @@ export default function DashboardPage() {
                   type="button"
                   className="fixed bottom-4 right-4 z-40 h-14 w-14 rounded-full bg-emerald-700 text-3xl leading-none text-white shadow-lg hover:bg-emerald-800 sm:bottom-6 sm:right-6 lg:right-8"
                   onClick={() => setIsWizardOpen(true)}
-                  aria-label="Create transaction"
+                  aria-label="Criar transação"
                 >
                   +
                 </button>
@@ -679,7 +679,7 @@ export default function DashboardPage() {
                   <AppDialog
                     open={isWizardOpen}
                     onClose={() => setIsWizardOpen(false)}
-                    title="Create transaction"
+                    title="Criar transação"
                     subtitle={selectedFamily.name}
                     maxWidthClassName="max-w-2xl"
                   >
@@ -709,8 +709,8 @@ export default function DashboardPage() {
                   <AppDialog
                     open={isCategoryFilterOpen}
                     onClose={() => setIsCategoryFilterOpen(false)}
-                    title="Exclude categories"
-                    subtitle="Hidden from dashboard totals and charts"
+                    title="Excluir categorias"
+                    subtitle="Ocultas dos totais e gráficos do painel"
                     maxWidthClassName="max-w-xl"
                   >
                     <div className="space-y-3">
@@ -744,19 +744,19 @@ export default function DashboardPage() {
                             );
                           })}
                         {!(data.categories ?? []).filter((category) => category.type === "expense").length && (
-                          <span className="text-sm text-slate-500">No expense categories yet.</span>
+                          <span className="text-sm text-slate-500">Ainda não há categorias de despesa.</span>
                         )}
                       </div>
                       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
                         <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setIsCategoryFilterOpen(false)}>
-                          Close
+                          Fechar
                         </button>
                         <button
                           type="button"
                           className="btn btn-ghost border border-slate-200"
                           onClick={() => setExcludedCategoryIds([])}
                         >
-                          Clear all
+                          Limpar tudo
                         </button>
                       </div>
                     </div>
@@ -765,7 +765,7 @@ export default function DashboardPage() {
               </>
             ) : (
               <div className="card p-4 text-sm text-slate-600">
-                You do not have access to any bank account in this family yet.
+                Ainda não tem acesso a nenhuma conta bancária desta família.
               </div>
             )}
           </>

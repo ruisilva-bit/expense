@@ -1,5 +1,6 @@
 "use client";
 
+import { authErrorMessage } from "@/lib/auth-errors";
 import {
   createContext,
   useCallback,
@@ -159,7 +160,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         (error: unknown) => {
           if (!mountedRef.current || version !== saveVersionRef.current) return;
           setIsSavingPreference(false);
-          setPreferenceError(error instanceof Error ? error.message : "Não foi possível guardar a sua preferência de aspeto.");
+          setPreferenceError(authErrorMessage(error instanceof Error ? error.message : null, "Não foi possível guardar a sua preferência de aspeto."));
         }
       );
     },

@@ -18,9 +18,9 @@ export function calculateGoalMovementState(input: {
   const baseGoalCents = toMoneyCents(input.baseGoalAmount ?? input.currentGoalAmount);
   const accountBeforeCents = toMoneyCents(input.currentAccountBalance);
 
-  if (amountCents <= 0) throw new Error("Movement amount must be greater than zero.");
+  if (amountCents <= 0) throw new Error("O montante do movimento tem de ser superior a zero.");
   if ((input.moveType === "release" || input.moveType === "spend") && amountCents > baseGoalCents) {
-    throw new Error("O goal não tem saldo suficiente para esse movimento.");
+    throw new Error("A poupança não tem saldo suficiente para esse movimento.");
   }
 
   const goalDirection = input.moveType === "allocate" ? 1 : -1;

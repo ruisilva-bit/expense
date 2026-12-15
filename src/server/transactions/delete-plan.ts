@@ -59,13 +59,13 @@ export function checkTransferForDelete(
   accessibleAccountIds: readonly string[],
 ): CheckResult {
   if (transfer.family_id !== familyId) {
-    return { ok: false, status: 400, error: "Transfer does not belong to this family." };
+    return { ok: false, status: 400, error: "A transferência não pertence a esta família." };
   }
   if (
     !accessibleAccountIds.includes(transfer.source_account_id) ||
     !accessibleAccountIds.includes(transfer.dest_account_id)
   ) {
-    return { ok: false, status: 403, error: "You do not have access to one of the transfer accounts." };
+    return { ok: false, status: 403, error: "Não tem acesso a uma das contas da transferência." };
   }
   return { ok: true };
 }

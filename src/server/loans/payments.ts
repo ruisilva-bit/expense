@@ -41,22 +41,22 @@ async function loadLoanContext(loanId: string, userId: string) {
   const admin = supabaseAdmin();
   const loanRes = await admin.from("loans").select("id,family_id").eq("id", loanId).maybeSingle();
   if (loanRes.error || !loanRes.data) {
-    throw new LoanPaymentError(404, "Loan not found.", loanRes.error ?? undefined);
+    throw new LoanPaymentError(404, "Empréstimo não encontrado.", loanRes.error ?? undefined);
   }
   const familyId = (loanRes.data.family_id as string | null) ?? null;
-  if (!familyId) throw new LoanPaymentError(400, "Loan is missing family_id.");
+  if (!familyId) throw new LoanPaymentError(400, "O empréstimo não tem família associada.");
 
   const membership = await ensureFamilyMember(familyId, userId);
   if (!membership.ok) throw new LoanPaymentError(membership.status, membership.error);
 
   const access = await getAccessibleAccountIds(familyId, userId, { membership: membership.membership });
   if (access.error || !access.accountIds) {
-    throw new LoanPaymentError(400, access.error ?? "Failed to load account access.");
+    throw new LoanPaymentError(400, access.error ?? "Não foi possível carregar o acesso às contas.");
   }
 
   const loanAccountRes = await getLoanAccountRef(loanId);
   if (loanAccountRes.error) {
-    throw new LoanPaymentError(400, "Failed to load loan account.", loanAccountRes.error);
+    throw new LoanPaymentError(400, "Não foi possível carregar a conta do empréstimo.", loanAccountRes.error);
   }
   return { familyId, accountIds: access.accountIds, loanAccountId: loanAccountIdOf(loanAccountRes.data) };
 }
@@ -75,10 +75,10 @@ export async function recordLoanPayment(
   const { familyId, accountIds, loanAccountId } = await loadLoanContext(input.loanId, userId);
 
   if (loanAccountId && !accountIds.includes(loanAccountId)) {
-    throw new LoanPaymentError(403, "You do not have access to this loan account.");
+    throw new LoanPaymentError(403, "Não tem acesso à conta deste empréstimo.");
   }
   if (input.bank_account_id && !accountIds.includes(input.bank_account_id)) {
-    throw new LoanPaymentError(403, "You do not have access to this account.");
+    throw new LoanPaymentError(403, "Não tem acesso a esta conta.");
   }
 
   const args = buildRecordLoanPaymentArgs(input, { userId, familyId, today: todayIsoDate() });
@@ -99,13 +99,13 @@ export async function deleteLoanPayment(paymentId: string, ctx: { userId: string
   // "*": transaction_id only exists once SQL 20 is applied (without it the RPC answers 503).
   const paymentRes = await admin.from("loan_payments").select("*").eq("id", paymentId).maybeSingle();
   if (paymentRes.error || !paymentRes.data) {
-    throw new LoanPaymentError(404, "Payment not found.", paymentRes.error ?? undefined);
+    throw new LoanPaymentError(404, "Pagamento não encontrado.", paymentRes.error ?? undefined);
   }
   const payment = paymentRes.data as { id: string; loan_id: string; transaction_id?: string | null };
 
   const { familyId, accountIds, loanAccountId } = await loadLoanContext(payment.loan_id, userId);
   if (loanAccountId && !accountIds.includes(loanAccountId)) {
-    throw new LoanPaymentError(403, "You do not have access to this account.");
+    throw new LoanPaymentError(403, "Não tem acesso a esta conta.");
   }
 
   // New: the linked transaction is deleted too, so its account must be visible (as in Activity).
@@ -115,10 +115,10 @@ export async function deleteLoanPayment(paymentId: string, ctx: { userId: string
       .select("id,bank_account_id")
       .eq("id", payment.transaction_id)
       .maybeSingle();
-    if (txRes.error) throw new LoanPaymentError(400, "Failed to delete payment.", txRes.error);
+    if (txRes.error) throw new LoanPaymentError(400, "Não foi possível eliminar o pagamento.", txRes.error);
     const txAccountId = (txRes.data as { bank_account_id?: string | null } | null)?.bank_account_id ?? null;
     if (txAccountId && !accountIds.includes(txAccountId)) {
-      throw new LoanPaymentError(403, "You do not have access to this account.");
+      throw new LoanPaymentError(403, "Não tem acesso a esta conta.");
     }
   }
 

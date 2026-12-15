@@ -89,18 +89,18 @@ async function loadFamilyLoanBundle(familyId: string) {
 export async function GET(request: NextRequest) {
   const familyId = (request.nextUrl.searchParams.get("familyId") ?? "").trim();
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
 
   const access = await getAccessibleAccountIds(familyId, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const accessibleSet = new Set(access.accountIds);
 
@@ -119,7 +119,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, createLoanSchema);
   if (!parsed.ok) return parsed.response;
@@ -137,10 +137,10 @@ export async function POST(request: Request) {
 
   const account = await getAccount(accountId);
   if (account.error || !account.data) {
-    return NextResponse.json({ error: account.error ?? "Bank account not found." }, { status: 404 });
+    return NextResponse.json({ error: account.error ?? "Conta bancária não encontrada." }, { status: 404 });
   }
   if (account.data.family_id !== familyId) {
-    return NextResponse.json({ error: "Bank account does not belong to this family." }, { status: 400 });
+    return NextResponse.json({ error: "A conta bancária não pertence a esta família." }, { status: 400 });
   }
   // T407: one insert with bank_account_id (no legacy account_id, no `accounts` mirror).
   const admin = supabaseAdmin();
@@ -158,7 +158,7 @@ export async function POST(request: Request) {
     .single();
 
   if (insert.error || !insert.data) {
-    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create loan." });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Não foi possível criar o empréstimo." });
   }
 
   return NextResponse.json({ loan: normalizeLoan(insert.data as LoanRow) }, { status: 201 });
@@ -166,7 +166,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, updateLoanSchema);
   if (!parsed.ok) return parsed.response;
@@ -176,13 +176,13 @@ export async function PATCH(request: Request) {
   const admin = supabaseAdmin();
   const existing = await admin.from("loans").select("*").eq("id", loanId).maybeSingle();
   if (existing.error || !existing.data) {
-    return toErrorResponse(existing.error, { status: 404, publicMessage: "Loan not found." });
+    return toErrorResponse(existing.error, { status: 404, publicMessage: "Empréstimo não encontrado." });
   }
 
   const existingLoan = existing.data as LoanRow;
   const familyId = existingLoan.family_id ?? null;
   if (!familyId) {
-    return NextResponse.json({ error: "Loan is missing family_id." }, { status: 400 });
+    return NextResponse.json({ error: "O empréstimo não tem família associada." }, { status: 400 });
   }
 
   const membership = await ensureFamilyMember(familyId, user.id);
@@ -205,10 +205,10 @@ export async function PATCH(request: Request) {
   if (nextAccountId) {
     const account = await getAccount(nextAccountId);
     if (account.error || !account.data) {
-      return NextResponse.json({ error: account.error ?? "Bank account not found." }, { status: 404 });
+      return NextResponse.json({ error: account.error ?? "Conta bancária não encontrada." }, { status: 404 });
     }
     if (account.data.family_id !== familyId) {
-      return NextResponse.json({ error: "Bank account does not belong to this family." }, { status: 400 });
+      return NextResponse.json({ error: "A conta bancária não pertence a esta família." }, { status: 400 });
     }
     const accountAccess = await ensureAccountAccess(familyId, user.id, nextAccountId);
     if (!accountAccess.ok) {
@@ -221,12 +221,12 @@ export async function PATCH(request: Request) {
   }
 
   if (!Object.keys(updatePayload).length) {
-    return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
+    return NextResponse.json({ error: "Nada para atualizar." }, { status: 400 });
   }
 
   const update = await admin.from("loans").update(updatePayload).eq("id", loanId).select("*").single();
   if (update.error || !update.data) {
-    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update loan." });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Não foi possível atualizar o empréstimo." });
   }
 
   return NextResponse.json({ loan: normalizeLoan(update.data as LoanRow) });
@@ -234,7 +234,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, deleteLoanSchema);
   if (!parsed.ok) return parsed.response;
@@ -243,19 +243,19 @@ export async function DELETE(request: Request) {
   const admin = supabaseAdmin();
   const existing = await admin.from("loans").select("id,family_id").eq("id", loanId).maybeSingle();
   if (existing.error || !existing.data) {
-    return toErrorResponse(existing.error, { status: 404, publicMessage: "Loan not found." });
+    return toErrorResponse(existing.error, { status: 404, publicMessage: "Empréstimo não encontrado." });
   }
 
   const existingLoan = existing.data as { id: string; family_id: string | null };
   const familyId = existingLoan.family_id ?? null;
-  if (!familyId) return NextResponse.json({ error: "Loan is missing family_id." }, { status: 400 });
+  if (!familyId) return NextResponse.json({ error: "O empréstimo não tem família associada." }, { status: 400 });
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
 
   const loanDetails = await getLoanAccountRef(loanId);
   if (loanDetails.error || !loanDetails.data) {
-    return toErrorResponse(loanDetails.error, { status: 404, publicMessage: "Loan not found." });
+    return toErrorResponse(loanDetails.error, { status: 404, publicMessage: "Empréstimo não encontrado." });
   }
   const currentLoanAccountId = loanAccountId(loanDetails.data) ?? "";
   if (currentLoanAccountId) {

@@ -64,7 +64,8 @@ const unique = (values: string[]) => Array.from(new Set(values));
 
 const frequencyLabel = (frequency: string | null | undefined) => {
   const parsed = parseFrequency(frequency);
-  return `Every ${parsed.interval} ${parsed.unit}${parsed.interval > 1 ? "s" : ""}`;
+  const names = { day: ["dia", "dias"], week: ["semana", "semanas"], month: ["mês", "meses"], year: ["ano", "anos"] } as const;
+  return `A cada ${parsed.interval} ${names[parsed.unit][parsed.interval > 1 ? 1 : 0]}`;
 };
 
 export default function RecurringPage() {
@@ -118,11 +119,11 @@ export default function RecurringPage() {
     })
   );
   const accountSelectOptions = [
-    { value: "", label: "Choose account" },
+    { value: "", label: "Escolha a conta" },
     ...accountOptions.map((account) => ({ value: account.id, label: account.name })),
   ];
   const categorySelectOptions = [
-    { value: "", label: "No category" },
+    { value: "", label: "Sem categoria" },
     ...(data?.categories ?? []).map((category) => ({
       value: category.id,
       label: category.name,
@@ -130,10 +131,10 @@ export default function RecurringPage() {
     })),
   ];
   const frequencyUnitOptions = [
-    { value: "day", label: "Day(s)" },
-    { value: "week", label: "Week(s)" },
-    { value: "month", label: "Month(s)" },
-    { value: "year", label: "Year(s)" },
+    { value: "day", label: "Dia(s)" },
+    { value: "week", label: "Semana(s)" },
+    { value: "month", label: "Mês(es)" },
+    { value: "year", label: "Ano(s)" },
   ];
 
   useEffect(() => {
@@ -193,7 +194,7 @@ export default function RecurringPage() {
         ? selectableRecurringMembers[0]?.id ?? ""
         : memberId;
     if (!effectiveMemberId) {
-      setErrorMessage("Select a member.");
+      setErrorMessage("Selecione um membro.");
       return;
     }
 
@@ -229,7 +230,7 @@ export default function RecurringPage() {
       await mutate();
       setIsCreateOpen(false);
     } catch (createError) {
-      setErrorMessage(createError instanceof Error ? createError.message : "Failed to create recurring transaction.");
+      setErrorMessage(createError instanceof Error ? createError.message : "Não foi possível criar a transação recorrente.");
     } finally {
       setIsSaving(false);
     }
@@ -261,7 +262,7 @@ export default function RecurringPage() {
       });
       await mutate();
     } catch (updateError) {
-      setErrorMessage(updateError instanceof Error ? updateError.message : "Failed to update recurring transaction.");
+      setErrorMessage(updateError instanceof Error ? updateError.message : "Não foi possível atualizar a transação recorrente.");
     }
   };
 
@@ -278,7 +279,7 @@ export default function RecurringPage() {
       });
       await mutate();
     } catch (deleteError) {
-      setErrorMessage(deleteError instanceof Error ? deleteError.message : "Failed to delete recurring transaction.");
+      setErrorMessage(deleteError instanceof Error ? deleteError.message : "Não foi possível eliminar a transação recorrente.");
     }
   };
 
@@ -299,12 +300,12 @@ export default function RecurringPage() {
       });
 
       const issues = result.errors?.length ?? 0;
-      const summary = `Created ${result.inserted_occurrences} missing occurrence${result.inserted_occurrences === 1 ? "" : "s"}.`;
-      const suffix = issues ? ` (${issues} item${issues === 1 ? "" : "s"} with warnings)` : "";
+      const summary = `${result.inserted_occurrences} ${result.inserted_occurrences === 1 ? "ocorrência em falta criada" : "ocorrências em falta criadas"}.`;
+      const suffix = issues ? ` (${issues} ${issues === 1 ? "item com avisos" : "itens com avisos"})` : "";
       setRecalculateMessage(`${summary}${suffix}`);
       await mutate();
     } catch (recalcError) {
-      setErrorMessage(recalcError instanceof Error ? recalcError.message : "Failed to recalculate recurring expenses.");
+      setErrorMessage(recalcError instanceof Error ? recalcError.message : "Não foi possível recalcular as despesas recorrentes.");
     } finally {
       setIsRecalculating(false);
     }
@@ -316,9 +317,9 @@ export default function RecurringPage() {
       <main className="app-main page-recurring max-w-5xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Recurring</p>
-            <h1 className="page-title">{selectedFamily ? "Recurring expenses" : "Select a family"}</h1>
-            <p className="page-subtitle">Review upcoming household costs and keep every schedule under control.</p>
+            <p className="page-kicker">Recorrentes</p>
+            <h1 className="page-title">{selectedFamily ? "Despesas recorrentes" : "Selecione uma família"}</h1>
+            <p className="page-subtitle">Reveja os próximos custos da casa e mantenha cada agendamento sob controlo.</p>
           </div>
           {selectedFamily && (
             <button
@@ -331,18 +332,18 @@ export default function RecurringPage() {
               }}
             >
               <span aria-hidden="true">+</span>
-              New recurring expense
+              Nova despesa recorrente
             </button>
           )}
         </div>
 
         {(error || errorMessage) && (
           <div className="card p-3 text-sm text-red-700 bg-red-50 border-red-200">
-            {error ? `Could not load recurring transactions: ${error.message}` : errorMessage}
+            {error ? `Não foi possível carregar as transações recorrentes: ${error.message}` : errorMessage}
           </div>
         )}
 
-        {!selectedFamily && <div className="card p-4">Select a family first.</div>}
+        {!selectedFamily && <div className="card p-4">Selecione primeiro uma família.</div>}
 
         {selectedFamily && (
           <>
@@ -353,26 +354,26 @@ export default function RecurringPage() {
                   setIsCreateOpen(false);
                   setErrorMessage(null);
                 }}
-                title="New recurring expense"
+                title="Nova despesa recorrente"
                 subtitle={selectedFamily.name}
                 maxWidthClassName="max-w-4xl"
               >
               <form onSubmit={createRecurring} className="space-y-4">
                 {errorMessage && <div className="status-banner status-banner-error">{errorMessage}</div>}
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <PrettySelect aria-label="Account" value={accountId} onChange={setAccountId} options={accountSelectOptions} placeholder="Choose account" />
-                  <PrettySelect aria-label="Category" value={categoryId} onChange={setCategoryId} options={categorySelectOptions} placeholder="No category" />
-                  <input aria-label="Amount"
+                  <PrettySelect aria-label="Conta" value={accountId} onChange={setAccountId} options={accountSelectOptions} placeholder="Escolha a conta" />
+                  <PrettySelect aria-label="Categoria" value={categoryId} onChange={setCategoryId} options={categorySelectOptions} placeholder="Sem categoria" />
+                  <input aria-label="Montante"
                     className="input"
                     type="number"
                     step="0.01"
-                    placeholder="Amount"
+                    placeholder="Montante"
                     value={amount}
                     onChange={(event) => setAmount(event.target.value)}
                     required
                   />
                   <label className="space-y-1">
-                    <span className="label !mb-0">Next date</span>
+                    <span className="label !mb-0">Próxima data</span>
                     <input
                       className="input"
                       type="date"
@@ -397,7 +398,7 @@ export default function RecurringPage() {
                             }`}
                             onClick={() => setApplyToAllSharedMembers(true)}
                           >
-                            All members
+                            Todos os membros
                           </button>
                           <button
                             type="button"
@@ -412,16 +413,16 @@ export default function RecurringPage() {
                               setMemberId(fallback);
                             }}
                           >
-                            Choose member
+                            Escolher membro
                           </button>
                         </div>
                       </div>
                     ) : (
-                      <PrettySelect aria-label="Member"
+                      <PrettySelect aria-label="Membro"
                         value={memberId}
                         onChange={setMemberId}
                         options={memberSelectOptions}
-                        placeholder="Select member"
+                        placeholder="Selecione o membro"
                       />
                     )}
                     {canApplyAllSharedMembers && applyToAllSharedMembers && (
@@ -430,63 +431,63 @@ export default function RecurringPage() {
                       </p>
                     )}
                     {canApplyAllSharedMembers && !applyToAllSharedMembers && (
-                      <PrettySelect aria-label="Member"
+                      <PrettySelect aria-label="Membro"
                         value={memberId}
                         onChange={setMemberId}
                         options={memberSelectOptions}
-                        placeholder="Select member"
+                        placeholder="Selecione o membro"
                       />
                     )}
                   </div>
 
                   <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
-                    <span className="text-sm text-slate-600">Every</span>
+                    <span className="text-sm text-slate-600">A cada</span>
                     <input
                       className="input w-24"
                       type="number"
                       min="1"
-                      aria-label="Repeat interval"
+                      aria-label="Intervalo de repetição"
                       value={everyInterval}
                       onChange={(event) => setEveryInterval(event.target.value)}
                       required
                     />
-                    <PrettySelect aria-label="Unit"
+                    <PrettySelect aria-label="Unidade"
                       value={everyUnit}
                       onChange={(value) => setEveryUnit(value as FrequencyUnit)}
                       options={frequencyUnitOptions}
-                      placeholder="Unit"
+                      placeholder="Unidade"
                       className="w-full"
                     />
                   </div>
                 </div>
                 {!selectableRecurringMembers.length && (
                   <p className="text-xs text-amber-600">
-                    No members have visibility to the selected account.
+                    Nenhum membro tem acesso à conta selecionada.
                   </p>
                 )}
-                <input aria-label="Description"
+                <input aria-label="Descrição"
                   className="input"
-                  placeholder="Description"
+                  placeholder="Descrição"
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                 />
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <button type="button" className="btn btn-ghost" onClick={() => setIsCreateOpen(false)}>
-                    Cancel
+                    Cancelar
                   </button>
                   <button
                     className="btn btn-primary"
                     type="submit"
                     disabled={isSaving || !selectableRecurringMembers.length}
                   >
-                    {isSaving ? "Saving..." : "Create recurring expense"}
+                    {isSaving ? "A guardar..." : "Criar despesa recorrente"}
                   </button>
                 </div>
               </form>
               </AppDialog>
             ) : (
               <div className="card p-4 text-sm text-slate-600">
-                You do not have access to any bank account in this family yet.
+                Ainda não tem acesso a nenhuma conta bancária desta família.
               </div>
             )}
 
@@ -499,13 +500,13 @@ export default function RecurringPage() {
                   onClick={() => void recalculateRecurring()}
                   disabled={isRecalculating || isLoading}
                 >
-                  {isRecalculating ? "Recalculating..." : "Recalculate now"}
+                  {isRecalculating ? "A recalcular..." : "Recalcular agora"}
                 </button>
               </div>
               {recalculateMessage && <p className="text-xs text-emerald-700">{recalculateMessage}</p>}
-              {isLoading && <p className="text-sm text-slate-500">Loading recurring transactions...</p>}
+              {isLoading && <p className="text-sm text-slate-500">A carregar transações recorrentes...</p>}
               {!isLoading && !(data?.recurring ?? []).length && (
-                <p className="text-sm text-slate-500">No recurring transactions yet.</p>
+                <p className="text-sm text-slate-500">Ainda não há transações recorrentes.</p>
               )}
               <ul className="space-y-2">
                 {(data?.recurring ?? []).map((row) => (
@@ -516,10 +517,10 @@ export default function RecurringPage() {
                     <div>
                       <p className="font-medium">{formatEur(row.amount)}</p>
                       <p className="text-sm text-slate-600">
-                        {row.account_name} · {row.member_name ?? "Unassigned"} · {frequencyLabel(row.frequency)}
+                        {row.account_name} · {row.member_name ?? "Sem atribuição"} · {frequencyLabel(row.frequency)}
                       </p>
                       <p className="text-xs text-slate-500 inline-flex items-center gap-1.5">
-                        <span>Next: {row.next_execution_date}</span>
+                        <span>Próxima: {row.next_execution_date}</span>
                         {row.category_name && (
                           <>
                             <span>·</span>
@@ -549,14 +550,14 @@ export default function RecurringPage() {
                           setEditingDescription(row.description ?? "");
                         }}
                       >
-                        Edit
+                        Editar
                       </button>
                       <button
                         type="button"
                         className="btn btn-ghost text-xs text-red-600"
                         onClick={() => setDeletingRecurringId(row.id)}
                       >
-                        Delete
+                        Eliminar
                       </button>
                     </div>
                   </li>
@@ -570,8 +571,8 @@ export default function RecurringPage() {
       <AppDialog
         open={Boolean(editingRecurring)}
         onClose={() => setEditingRecurring(null)}
-        title="Edit recurring transaction"
-        subtitle={editingRecurring?.account_name ?? "Recurring"}
+        title="Editar transação recorrente"
+        subtitle={editingRecurring?.account_name ?? "Recorrente"}
       >
         <form
           className="space-y-3"
@@ -592,7 +593,7 @@ export default function RecurringPage() {
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Amount</span>
+            <span className="text-xs font-medium text-slate-600">Montante</span>
             <input
               className="input"
               type="number"
@@ -604,7 +605,7 @@ export default function RecurringPage() {
           </label>
           <div className="grid gap-3 sm:grid-cols-[120px,1fr]">
             <label className="space-y-1">
-              <span className="text-xs font-medium text-slate-600">Every</span>
+              <span className="text-xs font-medium text-slate-600">A cada</span>
               <input
                 className="input"
                 type="number"
@@ -615,17 +616,17 @@ export default function RecurringPage() {
               />
             </label>
             <label className="space-y-1">
-              <span className="text-xs font-medium text-slate-600">Unit</span>
-              <PrettySelect aria-label="Unit"
+              <span className="text-xs font-medium text-slate-600">Unidade</span>
+              <PrettySelect aria-label="Unidade"
                 value={editingUnit}
                 onChange={(value) => setEditingUnit(value as FrequencyUnit)}
                 options={frequencyUnitOptions}
-                placeholder="Unit"
+                placeholder="Unidade"
               />
             </label>
           </div>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Next date</span>
+            <span className="text-xs font-medium text-slate-600">Próxima data</span>
             <input
               className="input"
               type="date"
@@ -635,20 +636,20 @@ export default function RecurringPage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Description</span>
+            <span className="text-xs font-medium text-slate-600">Descrição</span>
             <input
               className="input"
               value={editingDescription}
               onChange={(event) => setEditingDescription(event.target.value)}
-              placeholder="Description"
+              placeholder="Descrição"
             />
           </label>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingRecurring(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -656,9 +657,9 @@ export default function RecurringPage() {
 
       <ConfirmDialog
         open={Boolean(deletingRecurringId)}
-        title="Delete recurring transaction"
-        description="Delete this recurring item? Future runs will stop."
-        confirmLabel="Delete recurring"
+        title="Eliminar transação recorrente"
+        description="Eliminar este item recorrente? As execuções futuras deixam de ocorrer."
+        confirmLabel="Eliminar recorrente"
         destructive
         onClose={() => setDeletingRecurringId(null)}
         onConfirm={() => {

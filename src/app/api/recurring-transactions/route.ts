@@ -66,25 +66,25 @@ async function memberBelongsToFamily(memberId: string, familyId: string) {
     .eq("family_id", familyId)
     .maybeSingle();
   if (member.error) return { ok: false as const, error: toPublicError(member.error) };
-  if (!member.data) return { ok: false as const, error: "Member does not belong to this family." };
+  if (!member.data) return { ok: false as const, error: "O membro não pertence a esta família." };
   return { ok: true as const };
 }
 
 export async function GET(request: NextRequest) {
   const familyId = (request.nextUrl.searchParams.get("familyId") ?? "").trim();
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
 
   const access = await getAccessibleAccountIds(familyId, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const accessibleAccountIds = access.accountIds;
   if (!accessibleAccountIds.length) {
@@ -145,7 +145,7 @@ export async function GET(request: NextRequest) {
       .filter((value): value is string => Boolean(value));
     return {
       id: account.id,
-      name: account.name ?? "Account",
+      name: account.name ?? "Conta",
       is_shared: memberIds.length > 1,
       member_ids: memberIds,
     };
@@ -161,23 +161,23 @@ export async function GET(request: NextRequest) {
       ...normalized,
       member_name:
         memberNames.length > 1
-          ? `All members (${memberNames.length})`
+          ? `Todos os membros (${memberNames.length})`
           : memberNames.length === 1
             ? memberNames[0]
             : null,
-      account_name: accountsById.get(normalized.bank_account_id) ?? "Account",
-      category_name: normalized.category_id ? categoriesById.get(normalized.category_id) ?? "Category" : null,
+      account_name: accountsById.get(normalized.bank_account_id) ?? "Conta",
+      category_name: normalized.category_id ? categoriesById.get(normalized.category_id) ?? "Categoria" : null,
       description: stripMemberTag(normalized.description),
     };
   });
 
   return NextResponse.json({
     recurring,
-    members: familyMembers.map((member) => ({ id: member.id, name: member.name ?? "Member" })),
+    members: familyMembers.map((member) => ({ id: member.id, name: member.name ?? "Membro" })),
     accounts: accountsWithMeta,
     categories: ((categoriesRes.data ?? []) as CategoryRow[]).map((category) => ({
       id: category.id,
-      name: category.name ?? "Category",
+      name: category.name ?? "Categoria",
       color: category.color ?? null,
     })),
   });
@@ -185,7 +185,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, postRecurringSchema);
   if (!parsed.ok) return parsed.response;
@@ -198,7 +198,7 @@ export async function POST(request: Request) {
 
     const access = await getAccessibleAccountIds(familyId, user.id);
     if (access.error || !access.accountIds) {
-      return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+      return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
     }
     if (!access.accountIds.length) {
       return NextResponse.json({ success: true, inserted_occurrences: 0, errors: [] as string[] });
@@ -233,10 +233,10 @@ export async function POST(request: Request) {
 
   const account = await getAccount(bankAccountId);
   if (account.error || !account.data) {
-    return NextResponse.json({ error: account.error ?? "Bank account not found." }, { status: 404 });
+    return NextResponse.json({ error: account.error ?? "Conta bancária não encontrada." }, { status: 404 });
   }
   if (account.data.family_id !== familyId) {
-    return NextResponse.json({ error: "Bank account does not belong to this family." }, { status: 400 });
+    return NextResponse.json({ error: "A conta bancária não pertence a esta família." }, { status: 400 });
   }
 
   if (assignedTo) {
@@ -249,7 +249,7 @@ export async function POST(request: Request) {
   }
   const effectiveAssignedTo = assignedTo || memberIds[0] || null;
   if (!effectiveAssignedTo) {
-    return NextResponse.json({ error: "Recurring expense requires at least one member assignment." }, { status: 400 });
+    return NextResponse.json({ error: "A despesa recorrente exige pelo menos um membro atribuído." }, { status: 400 });
   }
   const descriptionWithMembers = withMemberIdsTag(
     description,
@@ -259,10 +259,10 @@ export async function POST(request: Request) {
   if (categoryId) {
     const category = await getCategory(categoryId);
     if (category.error || !category.data) {
-      return NextResponse.json({ error: category.error ?? "Category not found." }, { status: 404 });
+      return NextResponse.json({ error: category.error ?? "Categoria não encontrada." }, { status: 404 });
     }
     if (category.data.family_id !== familyId) {
-      return NextResponse.json({ error: "Category does not belong to this family." }, { status: 400 });
+      return NextResponse.json({ error: "A categoria não pertence a esta família." }, { status: 400 });
     }
   }
 
@@ -286,7 +286,7 @@ export async function POST(request: Request) {
     .single();
 
   if (insert.error || !insert.data) {
-    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create recurring transaction." });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Não foi possível criar a transação recorrente." });
   }
 
   // T405: due occurrences (start date today or in the past) come from the SQL executor.
@@ -304,7 +304,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, updateRecurringSchema);
   if (!parsed.ok) return parsed.response;
@@ -314,7 +314,7 @@ export async function PATCH(request: Request) {
   const admin = supabaseAdmin();
   const existingRes = await admin.from("recurring_transactions").select("*").eq("id", recurringId).maybeSingle();
   if (existingRes.error || !existingRes.data) {
-    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Recurring transaction not found." });
+    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Transação recorrente não encontrada." });
   }
 
   const existing = existingRes.data as RecurringRow;
@@ -323,24 +323,24 @@ export async function PATCH(request: Request) {
 
   const access = await getAccessibleAccountIds(existing.family_id, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const accessibleSet = new Set(access.accountIds);
   if (!accessibleSet.has(existing.bank_account_id)) {
-    return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
+    return NextResponse.json({ error: "Não tem acesso a esta conta." }, { status: 403 });
   }
 
   const nextAccountId = payload.bank_account_id || existing.bank_account_id;
   if (nextAccountId !== existing.bank_account_id) {
     const account = await getAccount(nextAccountId);
     if (account.error || !account.data) {
-      return NextResponse.json({ error: account.error ?? "Bank account not found." }, { status: 404 });
+      return NextResponse.json({ error: account.error ?? "Conta bancária não encontrada." }, { status: 404 });
     }
     if (account.data.family_id !== existing.family_id) {
-      return NextResponse.json({ error: "Bank account does not belong to this family." }, { status: 400 });
+      return NextResponse.json({ error: "A conta bancária não pertence a esta família." }, { status: 400 });
     }
     if (!accessibleSet.has(nextAccountId)) {
-      return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
+      return NextResponse.json({ error: "Não tem acesso a esta conta." }, { status: 403 });
     }
   }
 
@@ -354,7 +354,7 @@ export async function PATCH(request: Request) {
       ?? (payload.assigned_to !== undefined ? (nextAssignedTo ? [nextAssignedTo] : []) : existingMemberIds);
   const nextAssignedMember = nextAssignedTo || nextMemberIds[0] || null;
   if (!nextAssignedMember) {
-    return NextResponse.json({ error: "Recurring expense requires at least one member assignment." }, { status: 400 });
+    return NextResponse.json({ error: "A despesa recorrente exige pelo menos um membro atribuído." }, { status: 400 });
   }
   if (nextAssignedTo) {
     const memberCheck = await memberBelongsToFamily(nextAssignedTo, existing.family_id);
@@ -370,10 +370,10 @@ export async function PATCH(request: Request) {
   if (nextCategoryId) {
     const category = await getCategory(nextCategoryId);
     if (category.error || !category.data) {
-      return NextResponse.json({ error: category.error ?? "Category not found." }, { status: 404 });
+      return NextResponse.json({ error: category.error ?? "Categoria não encontrada." }, { status: 404 });
     }
     if (category.data.family_id !== existing.family_id) {
-      return NextResponse.json({ error: "Category does not belong to this family." }, { status: 400 });
+      return NextResponse.json({ error: "A categoria não pertence a esta família." }, { status: 400 });
     }
   }
 
@@ -404,7 +404,7 @@ export async function PATCH(request: Request) {
     .single();
 
   if (update.error || !update.data) {
-    return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update recurring transaction." });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Não foi possível atualizar a transação recorrente." });
   }
 
   return NextResponse.json({ recurring: normalizeRow(update.data as RecurringRow) });
@@ -412,7 +412,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
 
   const parsed = await parseJsonBody(request, deleteRecurringSchema);
   if (!parsed.ok) return parsed.response;
@@ -425,7 +425,7 @@ export async function DELETE(request: Request) {
     .eq("id", recurringId)
     .maybeSingle();
   if (existingRes.error || !existingRes.data) {
-    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Recurring transaction not found." });
+    return toErrorResponse(existingRes.error, { status: 404, publicMessage: "Transação recorrente não encontrada." });
   }
 
   const membership = await ensureFamilyMember(existingRes.data.family_id as string, user.id);
@@ -433,7 +433,7 @@ export async function DELETE(request: Request) {
 
   const access = await getAccessibleAccountIds(existingRes.data.family_id as string, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
 
   const accountLookup = await admin
@@ -442,10 +442,10 @@ export async function DELETE(request: Request) {
     .eq("id", recurringId)
     .maybeSingle();
   if (accountLookup.error || !accountLookup.data) {
-    return toErrorResponse(accountLookup.error, { status: 404, publicMessage: "Recurring transaction not found." });
+    return toErrorResponse(accountLookup.error, { status: 404, publicMessage: "Transação recorrente não encontrada." });
   }
   if (!access.accountIds.includes((accountLookup.data.bank_account_id as string) ?? "")) {
-    return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
+    return NextResponse.json({ error: "Não tem acesso a esta conta." }, { status: 403 });
   }
 
   const del = await admin.from("recurring_transactions").delete().eq("id", recurringId);

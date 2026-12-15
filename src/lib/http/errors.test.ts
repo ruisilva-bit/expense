@@ -72,7 +72,7 @@ describe("toPublicError", () => {
 
   it("returns only the message for a null error, without logging", () => {
     const m = mock.method(console, "error", () => {});
-    assert.equal(toPublicError(null, "Goal not found."), "Goal not found.");
+    assert.equal(toPublicError(null, "Poupança não encontrada."), "Poupança não encontrada.");
     assert.equal(m.mock.calls.length, 0);
   });
 
