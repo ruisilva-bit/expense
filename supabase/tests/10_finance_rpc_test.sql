@@ -210,8 +210,10 @@ begin
   assert found, 'income row inserted';
   assert hf_test.balance('b0000000-0000-0000-0000-00000000000a') = 1200, 'A = 1000 + 200';
   assert t.amount = 200 and t.type::text = 'income' and t.date = '2026-01-05';
-  assert t.account_id = t.bank_account_id and t.user_id = '11111111-1111-1111-1111-111111111111';
-  assert t.category = 'Salary' and t.assigned_to = 'a1000000-0000-0000-0000-000000000001';
+  assert t.created_by = '11111111-1111-1111-1111-111111111111' and t.category_id = 'c0000000-0000-0000-0000-000000000003';
+  -- T407 (SQL 23b): legacy columns are no longer written.
+  assert t.account_id is null and t.user_id is null and t.category is null, 'legacy columns NULL';
+  assert t.assigned_to = 'a1000000-0000-0000-0000-000000000001';
   assert t.description = 'Salário [members:a1000000-0000-0000-0000-000000000001]', t.description;
   assert (r -> 'transaction' ->> 'bank_account_id')::uuid = 'b0000000-0000-0000-0000-00000000000a';
   raise notice 'ok   create_transaction_v1 normal income';
@@ -233,7 +235,7 @@ begin
   assert hf_test.remaining('d0000000-0000-0000-0000-000000000001') = 4900, 'Casa = 5000 - 100';
   assert t.assigned_to = 'a1000000-0000-0000-0000-000000000001', 'first member id is the assignee';
   assert t.description = 'Prestação [members:a1000000-0000-0000-0000-000000000001,a2000000-0000-0000-0000-000000000002] [loan:d0000000-0000-0000-0000-000000000001]', t.description;
-  assert t.category = 'Mortgage';
+  assert t.category_id = 'c0000000-0000-0000-0000-000000000002' and t.category is null;
   raise notice 'ok   create_transaction_v1 expense with loan';
 end $$;
 
@@ -328,7 +330,7 @@ begin
   select * into t from public.transactions where id = v_tx;
   assert hf_test.balance('b0000000-0000-0000-0000-00000000000a') = 850, 'A = 1100 - 250';
   assert hf_test.balance('b0000000-0000-0000-0000-00000000000b') = 800, 'B = 550 + 250';
-  assert t.bank_account_id = 'b0000000-0000-0000-0000-00000000000b' and t.account_id = t.bank_account_id;
+  assert t.bank_account_id = 'b0000000-0000-0000-0000-00000000000b' and t.account_id is null and t.category is null;
   assert t.date = '2026-01-09';
   raise notice 'ok   update_transaction_v1 normal (amount, account)';
 end $$;
@@ -484,10 +486,10 @@ begin
   assert hf_test.balance('b0000000-0000-0000-0000-00000000000a') = 770, 'A = 770 + 80 - 80';
   assert hf_test.balance('b0000000-0000-0000-0000-00000000000b') = 750, 'B = 830 - 80';
   assert hf_test.balance('b0000000-0000-0000-0000-00000000000c') = 80, 'C = 0 + 80';
-  assert d.bank_account_id = 'b0000000-0000-0000-0000-00000000000c' and d.account_id = d.bank_account_id;
+  assert d.bank_account_id = 'b0000000-0000-0000-0000-00000000000c' and d.account_id is null;
   assert d.description = format('Transfer from Conta A [transfer:%s:dest]', v_tr), d.description;
   assert (select dest_account_id from public.transfers where id = v_tr) = 'b0000000-0000-0000-0000-00000000000c';
-  assert exists (select 1 from public.accounts where id = 'b0000000-0000-0000-0000-00000000000c'), 'legacy mirror created';
+  assert not exists (select 1 from public.accounts where id = 'b0000000-0000-0000-0000-00000000000c'), 'T407: no legacy mirror';
   raise notice 'ok   update_transaction_v1 transfer destination';
 end $$;
 
@@ -704,7 +706,8 @@ begin
   v_payment := (r -> 'payment' ->> 'id')::uuid;
   v_tx := (r ->> 'transaction_id')::uuid;
   select * into t from public.transactions where id = v_tx;
-  assert found and t.type::text = 'expense' and t.amount = 200 and t.description = 'Loan payment' and t.category = 'Mortgage';
+  assert found and t.type::text = 'expense' and t.amount = 200 and t.description = 'Loan payment'
+     and t.category_id = 'c0000000-0000-0000-0000-000000000002' and t.category is null and t.account_id is null and t.user_id is null;
   assert (select transaction_id from public.loan_payments where id = v_payment) = v_tx;
   assert hf_test.balance('b0000000-0000-0000-0000-00000000000a') = 800, 'A = 1000 - 200';
   assert hf_test.remaining('d0000000-0000-0000-0000-000000000001') = 4800, 'Casa = 5000 - 200';

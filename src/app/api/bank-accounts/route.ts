@@ -3,7 +3,6 @@ import {
   ensureAccountAccess,
   ensureAccountOwner,
   ensureFamilyMember,
-  ensureLegacyAccountForBankAccount,
   getAccount,
   getAccountMembershipMap,
   getAccessibleAccountIds,
@@ -127,15 +126,6 @@ export async function POST(request: Request) {
   }
   const createdAccount = insert.data as AccountUpdateRow;
 
-  const legacyAccount = await ensureLegacyAccountForBankAccount(createdAccount.id);
-  if (!legacyAccount.ok) {
-    await admin.from("bank_accounts").delete().eq("id", createdAccount.id);
-    return NextResponse.json(
-      { error: `Account created but visibility bootstrap failed: ${legacyAccount.error}` },
-      { status: 400 }
-    );
-  }
-
   const ownerInsert = await admin.from("account_members").insert({
     account_id: createdAccount.id,
     user_id: user.id,
@@ -143,7 +133,6 @@ export async function POST(request: Request) {
   });
   if (ownerInsert.error) {
     await admin.from("bank_accounts").delete().eq("id", createdAccount.id);
-    await admin.from("accounts").delete().eq("id", createdAccount.id);
     return NextResponse.json(
       { error: `Account created but owner visibility bootstrap failed: ${toPublicError(ownerInsert.error)}` },
       { status: 400 }
@@ -204,14 +193,6 @@ export async function PATCH(request: Request) {
     const ownerCheck = await ensureAccountOwner(account.data.family_id, user.id, accountId);
     if (!ownerCheck.ok) {
       return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
-    }
-
-    const legacyAccount = await ensureLegacyAccountForBankAccount(accountId);
-    if (!legacyAccount.ok) {
-      return NextResponse.json(
-        { error: `Could not sync account visibility mapping: ${legacyAccount.error}` },
-        { status: 400 }
-      );
     }
 
     const [familyUsersRes, currentMembersRes] = await Promise.all([

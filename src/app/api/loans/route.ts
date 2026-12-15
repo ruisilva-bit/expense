@@ -3,7 +3,6 @@ import {
   asNumber,
   ensureAccountAccess,
   ensureFamilyMember,
-  ensureLegacyAccountForBankAccount,
   getAccessibleAccountIds,
   getAccount,
   getRequestUser,
@@ -27,27 +26,17 @@ type LoanRow = {
 type LoanPayment = { id: string; loan_id: string; amount: number; paid_at: string | null };
 type LoanPaymentRow = { id: string; loan_id: string; amount: number | string | null; paid_at: string | null };
 
-const isMissingLoanBankAccountColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  return lower.includes("bank_account_id") && lower.includes("does not exist");
-};
+/**
+ * The loan's bank account. loans.bank_account_id is guaranteed by SQL 23b (T407); the legacy
+ * account_id is only a READ fallback for loans written by the old code and not yet back-filled
+ * (re-running 23b after the deploy fills them).
+ */
+const loanAccountId = (loan: Pick<LoanRow, "account_id" | "bank_account_id">) =>
+  (loan.bank_account_id || loan.account_id || "").trim() || null;
 
 async function getLoanAccountRef(loanId: string) {
   const admin = supabaseAdmin();
   const res = await admin.from("loans").select("id,account_id,bank_account_id").eq("id", loanId).maybeSingle();
-  if (res.error && isMissingLoanBankAccountColumnError(res.error.message)) {
-    const fallback = await admin.from("loans").select("id,account_id").eq("id", loanId).maybeSingle();
-    return {
-      data: (fallback.data as { id: string; account_id?: string | null } | null)
-        ? {
-            id: (fallback.data as { id: string; account_id?: string | null }).id,
-            account_id: (fallback.data as { id: string; account_id?: string | null }).account_id ?? null,
-            bank_account_id: null,
-          }
-        : null,
-      error: fallback.error,
-    };
-  }
   return {
     data: res.data as { id: string; account_id?: string | null; bank_account_id?: string | null } | null,
     error: res.error,
@@ -61,21 +50,15 @@ const normalizeLoan = (loan: LoanRow) => ({
   total_amount: asNumber(loan.total_amount),
   remaining_amount: asNumber(loan.remaining_amount, asNumber(loan.total_amount)),
   monthly_payment: asNumber(loan.monthly_payment),
-  account_id: loan.account_id ?? loan.bank_account_id ?? null,
+  account_id: loanAccountId(loan),
 });
 
 async function loadFamilyLoanBundle(familyId: string) {
   const admin = supabaseAdmin();
-  let loansRes = await admin.from("loans").select("*").eq("family_id", familyId).order("created_at", { ascending: false });
-  if (loansRes.error) {
-    loansRes = await admin.from("loans").select("*");
-    if (loansRes.error) return { loans: null, payments: null, error: toPublicError(loansRes.error) };
-  }
+  const loansRes = await admin.from("loans").select("*").eq("family_id", familyId).order("created_at", { ascending: false });
+  if (loansRes.error) return { loans: null, payments: null, error: toPublicError(loansRes.error) };
 
-  const loans = ((loansRes.data ?? []) as LoanRow[]).filter((loan) => {
-    if (loan.family_id) return loan.family_id === familyId;
-    return false;
-  });
+  const loans = (loansRes.data ?? []) as LoanRow[];
 
   const loanIds = loans.map((loan) => loan.id);
   if (!loanIds.length) {
@@ -159,68 +142,26 @@ export async function POST(request: Request) {
   if (account.data.family_id !== familyId) {
     return NextResponse.json({ error: "Bank account does not belong to this family." }, { status: 400 });
   }
-  const legacyAccount = await ensureLegacyAccountForBankAccount(accountId);
-  if (!legacyAccount.ok) {
-    return NextResponse.json({ error: legacyAccount.error }, { status: 400 });
-  }
-
+  // T407: one insert with bank_account_id (no legacy account_id, no `accounts` mirror).
   const admin = supabaseAdmin();
-  const variants: Array<Record<string, unknown>> = [
-    {
-      family_id: familyId,
-      name,
-      total_amount: totalAmount,
-      remaining_amount: remainingAmount,
-      monthly_payment: monthlyPayment,
-      account_id: accountId,
-    },
-    {
-      family_id: familyId,
-      name,
-      total_amount: totalAmount,
-      monthly_payment: monthlyPayment,
-      account_id: accountId,
-    },
-    {
-      name,
-      total_amount: totalAmount,
-      monthly_payment: monthlyPayment,
-      account_id: accountId,
-    },
-    {
+  const insert = await admin
+    .from("loans")
+    .insert({
       family_id: familyId,
       name,
       total_amount: totalAmount,
       remaining_amount: remainingAmount,
       monthly_payment: monthlyPayment,
       bank_account_id: accountId,
-    },
-    {
-      family_id: familyId,
-      name,
-      total_amount: totalAmount,
-      monthly_payment: monthlyPayment,
-      bank_account_id: accountId,
-    },
-  ];
+    })
+    .select("*")
+    .single();
 
-  let insertError: string | null = null;
-  let inserted: LoanRow | null = null;
-  for (const variant of variants) {
-    const attempt = await admin.from("loans").insert(variant).select("*").single();
-    if (!attempt.error && attempt.data) {
-      inserted = attempt.data as LoanRow;
-      insertError = null;
-      break;
-    }
-    insertError = toPublicError(attempt.error, "Failed to create loan.");
+  if (insert.error || !insert.data) {
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create loan." });
   }
 
-  if (!inserted) {
-    return NextResponse.json({ error: insertError ?? "Failed to create loan." }, { status: 400 });
-  }
-
-  return NextResponse.json({ loan: normalizeLoan(inserted) }, { status: 201 });
+  return NextResponse.json({ loan: normalizeLoan(insert.data as LoanRow) }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -247,7 +188,7 @@ export async function PATCH(request: Request) {
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
 
-  const currentLoanAccountId = (existingLoan.account_id ?? existingLoan.bank_account_id ?? "").trim();
+  const currentLoanAccountId = loanAccountId(existingLoan) ?? "";
   if (currentLoanAccountId) {
     const accountAccess = await ensureAccountAccess(familyId, user.id, currentLoanAccountId);
     if (!accountAccess.ok) {
@@ -273,12 +214,10 @@ export async function PATCH(request: Request) {
     if (!accountAccess.ok) {
       return NextResponse.json({ error: accountAccess.error }, { status: accountAccess.status });
     }
-    const legacyAccount = await ensureLegacyAccountForBankAccount(nextAccountId);
-    if (!legacyAccount.ok) {
-      return NextResponse.json({ error: legacyAccount.error }, { status: 400 });
-    }
-    updatePayload.account_id = nextAccountId;
     updatePayload.bank_account_id = nextAccountId;
+    // T407: clear the stale legacy account_id. Since SQL 23 its FK cascades from bank_accounts, so
+    // keeping the old id would delete this loan when the OLD account is deleted.
+    updatePayload.account_id = null;
   }
 
   if (!Object.keys(updatePayload).length) {
@@ -318,11 +257,7 @@ export async function DELETE(request: Request) {
   if (loanDetails.error || !loanDetails.data) {
     return toErrorResponse(loanDetails.error, { status: 404, publicMessage: "Loan not found." });
   }
-  const currentLoanAccountId =
-    ((loanDetails.data as { account_id?: string | null; bank_account_id?: string | null }).account_id ??
-      (loanDetails.data as { account_id?: string | null; bank_account_id?: string | null }).bank_account_id ??
-      "")
-      .trim();
+  const currentLoanAccountId = loanAccountId(loanDetails.data) ?? "";
   if (currentLoanAccountId) {
     const accountAccess = await ensureAccountAccess(familyId, user.id, currentLoanAccountId);
     if (!accountAccess.ok) {

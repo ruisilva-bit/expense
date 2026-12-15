@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   asNumber,
   ensureAccountAccess,
-  ensureLegacyAccountForBankAccount,
   ensureFamilyMember,
   getAccessibleAccountIds,
   getAccount,
@@ -237,18 +236,12 @@ export async function POST(request: Request) {
   if (account.data.family_id !== familyId) {
     return NextResponse.json({ error: "Bank account does not belong to selected family." }, { status: 400 });
   }
-  const legacyAccount = await ensureLegacyAccountForBankAccount(bankAccountId);
-  if (!legacyAccount.ok) {
-    return NextResponse.json({ error: legacyAccount.error }, { status: 400 });
-  }
-
+  // T407: only bank_account_id (no legacy account_id / user_id, no `accounts` mirror).
   const admin = supabaseAdmin();
-  let insert = await admin
+  const insert = await admin
     .from("goals")
     .insert({
       bank_account_id: bankAccountId,
-      account_id: bankAccountId,
-      user_id: user.id,
       name,
       target_amount: safeTarget,
       current_amount: current,
@@ -256,20 +249,6 @@ export async function POST(request: Request) {
     })
     .select("*")
     .single();
-
-  if (insert.error) {
-    insert = await admin
-      .from("goals")
-      .insert({
-        account_id: bankAccountId,
-        user_id: user.id,
-        name,
-        target_amount: safeTarget,
-        current_amount: current,
-      })
-      .select("*")
-      .single();
-  }
 
   if (insert.error || !insert.data) {
     return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create goal." });
@@ -350,11 +329,6 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const legacyAccount = await ensureLegacyAccountForBankAccount(existingGoalAccountId);
-    if (!legacyAccount.ok) {
-      return NextResponse.json({ error: legacyAccount.error }, { status: 400 });
-    }
-
     const movement = await registerGoalMovement({
       operationId,
       familyId: resolved.familyId,
@@ -397,10 +371,6 @@ export async function PATCH(request: Request) {
     if (!accessibleSet.has(accountId)) {
       return NextResponse.json({ error: "You do not have access to this account." }, { status: 403 });
     }
-    const legacyAccount = await ensureLegacyAccountForBankAccount(accountId);
-    if (!legacyAccount.ok) {
-      return NextResponse.json({ error: legacyAccount.error }, { status: 400 });
-    }
     updatePayload.bank_account_id = accountId;
   }
 
@@ -413,15 +383,7 @@ export async function PATCH(request: Request) {
   }
 
   const admin = supabaseAdmin();
-  let update = await admin.from("goals").update(updatePayload).eq("id", goalId).select("*").single();
-  if (update.error && updatePayload.bank_account_id) {
-    const fallbackPayload: Record<string, unknown> = {};
-    Object.entries(updatePayload).forEach(([key, value]) => {
-      if (key !== "bank_account_id") fallbackPayload[key] = value;
-    });
-    fallbackPayload.account_id = updatePayload.bank_account_id;
-    update = await admin.from("goals").update(fallbackPayload).eq("id", goalId).select("*").single();
-  }
+  const update = await admin.from("goals").update(updatePayload).eq("id", goalId).select("*").single();
 
   if (update.error || !update.data) {
     return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update goal." });

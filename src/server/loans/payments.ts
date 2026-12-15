@@ -7,7 +7,6 @@ import {
   buildRecordLoanPaymentArgs,
   callDeleteLoanPaymentRpc,
   callRecordLoanPaymentRpc,
-  isMissingLoanBankAccountColumnError,
   loanAccountIdOf,
   type LoanAccountRef,
   type RecordedLoanPayment,
@@ -32,12 +31,8 @@ const rpc: RpcCaller = (fn, args) => (supabaseAdmin() as unknown as { rpc: RpcCa
 
 async function getLoanAccountRef(loanId: string): Promise<{ data: LoanAccountRef; error: unknown }> {
   const admin = supabaseAdmin();
+  // loans.bank_account_id is guaranteed by SQL 23b; account_id is only a read fallback.
   const res = await admin.from("loans").select("account_id,bank_account_id").eq("id", loanId).maybeSingle();
-  if (res.error && isMissingLoanBankAccountColumnError(res.error.message)) {
-    const fallback = await admin.from("loans").select("account_id").eq("id", loanId).maybeSingle();
-    const row = fallback.data as { account_id?: string | null } | null;
-    return { data: row ? { account_id: row.account_id ?? null, bank_account_id: null } : null, error: fallback.error };
-  }
   return { data: res.data as LoanAccountRef, error: res.error };
 }
 

@@ -5,7 +5,7 @@
 > schema `auth`. Recusa correr sem `PGURL`, com um URL do Supabase, com um servidor que não esteja em
 > socket Unix/loopback, ou com um utilizador que não seja superuser.
 
-Valida a sério os ficheiros `supabase/sql/15`–`23` (T207, T301–T305, T401–T406): aplica-os, chama as funções
+Valida a sério os ficheiros `supabase/sql/15`–`23b` (T207, T301–T305, T401–T407): aplica-os, chama as funções
 diretamente e confirma saldos, `remaining_amount`, metas e linhas com `ASSERT`.
 
 ## Como correr
@@ -29,8 +29,9 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    do Supabase em `public` — tudo concedido a `anon`/`authenticated`/`service_role`, para que os
    `REVOKE` dos ficheiros sejam realmente testados).
 2. Aplica os SQL legados `01`–`14` instrução a instrução e **reporta** os erros sem parar (ver abaixo).
-3. Aplica `15`–`21`, `21b`, `21c`, `22` e `23`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
-   Antes do primeiro `21b` guarda o `md5` de `pg_get_functiondef` + ACL das 5 funções que o `21b` redefine.
+3. Aplica `15`–`21`, `21b`, `21c`, `22`, `23` e `23b`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
+   Antes do primeiro `21b` guarda o `md5` de `pg_get_functiondef` + ACL das 5 funções que o `21b` redefine;
+   antes do primeiro `23b`, o mesmo para as 5 que o `23b` redefine.
 4. Corre os testes `NN_*.sql` (10–89) por ordem:
    - `10_finance_rpc_test.sql` — `apply_account_balance_delta_v1`, `apply_loan_remaining_delta_v1`,
      `create_transaction_v1` (normal, despesa com empréstimo, transferência), `update_transaction_v1`
@@ -74,6 +75,16 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
      `account_id` em `bank_accounts` (validadas, ON DELETE cascade / set null), colunas legadas nullable, insert sem
      `account_id`/`user_id`/`category`, id só em `accounts` recusado; órfãos (linha só no espelho) → NOTICE e a FK
      fica em `accounts`, nada apagado; FK com outro nome encontrada por `pg_constraint`; rollback com e sem NULLs.
+   - `45_rpc_no_legacy_test.sql` — SQL 23b (T407), numa família própria com contas SEM espelho em `accounts`:
+     `create_transaction_v1` (normal com empréstimo, transferência), `update_transaction_v1` (linha antiga com
+     colunas legadas movida de conta → `account_id`/`category` limpos; transferência), `apply_goal_movement_v1`
+     (allocate e spend com empréstimo — antes falhava sem espelho), `record_loan_payment_v1` e
+     `materialize_recurring_v1`: nenhuma linha com `account_id`/`user_id`/`category`, nenhuma linha nova em
+     `accounts`, saldos/empréstimos/metas/tags iguais. Parte A: `loans.bank_account_id` com FK (cascade) validada,
+     índice e back-fill a partir de `account_id` (idempotente, nunca sobrescreve). Guarda: o 23b recusa correr com
+     `account_members.account_id` ainda a referenciar `accounts`.
+   Desde o 23b, os testes 10/43 esperam colunas legadas a NULL; o 43 reaplica o 23b depois de reaplicar o 22; o 44
+   testa o caminho NOT NULL do rollback 23 numa transação desfeita (apaga temporariamente as linhas com NULL).
 5. T306: `balance-concurrency.sh` — 20 sessões `psql` em paralelo chamam
    `apply_account_balance_delta_v1(+1)` no mesmo instante (depois 20 × ±1) e o saldo final tem de
    ser exato; corre também o antigo *read-modify-write* como controlo (perde atualizações; só
@@ -82,9 +93,9 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    (insert com id determinístico, delta só se inseriu) ao mesmo tempo, para uma regra diária com 60 ocorrências em
    atraso: 60 linhas, 60 inserções reportadas no total, saldo exato; uma 3.ª chamada cria 0; com a regra bloqueada
    por outra sessão, a chamada devolve 0 de imediato (`SKIP LOCKED`).
-6. Corre o rollback `23` duas vezes (FK de volta a `accounts`, `NOT NULL` reposto) e o rollback `22` duas vezes (função e índice removidos, `anchor_day` fica) e o rollback `21c`/`21b` duas vezes e confirma que as 5 definições voltam a ser exatamente as de 14/17–20;
+6. Corre o rollback `23b` duas vezes (as 5 definições voltam a ser exatamente as de 21b/21c/20/22), o rollback `23` duas vezes (FK de volta a `accounts`, `NOT NULL` reposto só onde não há NULLs) e o rollback `22` duas vezes (função e índice removidos, `anchor_day` fica) e o rollback `21c`/`21b` duas vezes e confirma que as 5 definições voltam a ser exatamente as de 14/17–20;
    depois os rollbacks `21` → `15` duas vezes e verifica-os (`90_rollback_check.sql`).
-7. Volta a aplicar `15`–`23` depois dos rollbacks.
+7. Volta a aplicar `15`–`23b` depois dos rollbacks.
 
 ## Problemas conhecidos nos SQL legados (01–14)
 

@@ -37,7 +37,7 @@ Validações, por ordem:
 4. `nextAccount = payload.bank_account_id ?? old.bank_account_id`: não existe → 404
    `Bank account not found.`; outra família → 400 `Bank account does not belong to this family.`;
    não visível → 403 `You do not have access to this account.`
-5. Espelho legado `accounts` (`ensureLegacyAccountForBankAccount`) → 400 se falhar.
+5. Espelho legado `accounts` → 400 se falhar. (Comportamento antigo; o espelho deixou de existir na T407.)
 6. `goalNext = goal.current_amount + reserveDelta`, com
    `reserveDelta = allocate ? next − old : old − next`; `goalNext < 0` → 400
    `O goal não tem saldo suficiente para essa alteração.`
@@ -147,7 +147,7 @@ Validações, por ordem (depois de B):
    `Category does not belong to this family.`
 3. Conta nova (`payload.bank_account_id ?? old.bank_account_id`): 404 `Bank account not found.` /
    400 `Bank account does not belong to this family.` / 403
-   `You do not have access to this account.`; espelho legado → 400 se falhar.
+   `You do not have access to this account.`; espelho legado → 400 se falhar (antigo; removido na T407).
 4. `requestedLoanId = payload.loan_id` (se enviado) senão a tag `[loan:]` antiga.
    `expense` + categoria nova `affects_loan` + sem empréstimo → 400
    `This category affects loan balance. Please select which loan to apply.`

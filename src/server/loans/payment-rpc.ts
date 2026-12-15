@@ -12,14 +12,11 @@ import {
 
 export type LoanAccountRef = { account_id?: string | null; bank_account_id?: string | null } | null;
 
-/** The loan's own account (legacy account_id, else bank_account_id), trimmed; "" when none. */
-export const loanAccountIdOf = (ref: LoanAccountRef) => (ref?.account_id ?? ref?.bank_account_id ?? "").trim();
-
-/** PostgREST error when loans.bank_account_id does not exist (old schemas): retry without it. */
-export const isMissingLoanBankAccountColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  return lower.includes("bank_account_id") && lower.includes("does not exist");
-};
+/**
+ * The loan's own account, trimmed; "" when none. bank_account_id (SQL 23b, T407) first; the legacy
+ * account_id is a READ fallback for loans written by the old code and not yet back-filled.
+ */
+export const loanAccountIdOf = (ref: LoanAccountRef) => (ref?.bank_account_id || ref?.account_id || "").trim();
 
 /** Payment as POST /api/loan-payments has always answered it (`{ payment }`). */
 export type RecordedLoanPayment = { id: string; loan_id: string; amount: number; paid_at: string };

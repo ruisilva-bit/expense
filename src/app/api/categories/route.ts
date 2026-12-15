@@ -31,12 +31,6 @@ const normalizeColor = (value: unknown) => {
   return HEX_COLOR_REGEX.test(color) ? color.toLowerCase() : null;
 };
 
-const isMissingColorColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  const mentionsColorColumn = lower.includes("color") && (lower.includes("column") || lower.includes("schema cache"));
-  const missingSignal = lower.includes("does not exist") || lower.includes("could not find");
-  return mentionsColorColumn && missingSignal;
-};
 
 export async function GET(request: NextRequest) {
   const familyId = request.nextUrl.searchParams.get("familyId") ?? "";
@@ -55,21 +49,12 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = supabaseAdmin();
-  let includeColor = true;
-  let rows = (await admin
+  // T407: categories.color (SQL 10) exists; no fallback without it.
+  const rows = (await admin
     .from("categories")
     .select("id,family_id,name,type,affects_loan,color")
     .eq("family_id", familyId)
     .order("name", { ascending: true })) as CategoryQueryResult;
-
-  if (rows.error && isMissingColorColumnError(rows.error.message)) {
-    includeColor = false;
-    rows = (await admin
-      .from("categories")
-      .select("id,family_id,name,type,affects_loan")
-      .eq("family_id", familyId)
-      .order("name", { ascending: true })) as CategoryQueryResult;
-  }
 
   if (rows.error) {
     return toErrorResponse(rows.error, { status: 400 });
@@ -81,10 +66,10 @@ export async function GET(request: NextRequest) {
     name: category.name,
     type: normalizeType(category.type as string | null),
     affects_loan: Boolean(category.affects_loan),
-    color: includeColor ? normalizeColor((category as { color?: string | null }).color) : null,
+    color: normalizeColor((category as { color?: string | null }).color),
   }));
 
-  return NextResponse.json({ categories, color_supported: includeColor });
+  return NextResponse.json({ categories, color_supported: true });
 }
 
 export async function POST(request: Request) {
@@ -104,7 +89,7 @@ export async function POST(request: Request) {
   }
 
   const admin = supabaseAdmin();
-  let insert = (await admin
+  const insert = (await admin
     .from("categories")
     .insert({
       family_id: familyId,
@@ -115,28 +100,6 @@ export async function POST(request: Request) {
     })
     .select("id,family_id,name,type,affects_loan,color")
     .single()) as CategorySingleResult;
-
-  if (insert.error && isMissingColorColumnError(insert.error.message)) {
-    if (color !== null) {
-      return NextResponse.json(
-        {
-          error:
-            "Category color is not available in this database yet. Run migration supabase/sql/10_categories_color.sql.",
-        },
-        { status: 400 }
-      );
-    }
-    insert = (await admin
-      .from("categories")
-      .insert({
-        family_id: familyId,
-        name,
-        type,
-        affects_loan: affectsLoan,
-      })
-      .select("id,family_id,name,type,affects_loan")
-      .single()) as CategorySingleResult;
-  }
 
   if (insert.error || !insert.data) {
     return toErrorResponse(insert.error, { status: 400, publicMessage: "Failed to create category." });
@@ -187,46 +150,12 @@ export async function PATCH(request: Request) {
   if (payload.color !== undefined) updatePayload.color = payload.color;
 
   const admin = supabaseAdmin();
-  let update = (await admin
+  const update = (await admin
     .from("categories")
     .update(updatePayload)
     .eq("id", categoryId)
     .select("id,family_id,name,type,affects_loan,color")
     .single()) as CategorySingleResult;
-
-  if (update.error && isMissingColorColumnError(update.error.message)) {
-    if (payload.color !== undefined) {
-      return NextResponse.json(
-        {
-          error:
-            "Category color is not available in this database yet. Run migration supabase/sql/10_categories_color.sql.",
-        },
-        { status: 400 }
-      );
-    }
-    const fallbackPayload: Record<string, unknown> = { ...updatePayload };
-    delete fallbackPayload.color;
-    if (!Object.keys(fallbackPayload).length) {
-      return NextResponse.json(
-        {
-          category: {
-            id: category.data.id,
-            family_id: category.data.family_id,
-            name: category.data.name,
-            type: normalizeType(category.data.type),
-            affects_loan: Boolean(category.data.affects_loan),
-            color: null,
-          },
-        }
-      );
-    }
-    update = (await admin
-      .from("categories")
-      .update(fallbackPayload)
-      .eq("id", categoryId)
-      .select("id,family_id,name,type,affects_loan")
-      .single()) as CategorySingleResult;
-  }
 
   if (update.error || !update.data) {
     return toErrorResponse(update.error, { status: 400, publicMessage: "Failed to update category." });

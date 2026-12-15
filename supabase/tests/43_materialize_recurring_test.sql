@@ -66,6 +66,8 @@ delete from public.transactions t
           from public.transactions where recurring_id is not null) d
  where t.id = d.id and d.rn > 1;
 \ir ../sql/22_materialize_recurring_v1.sql
+-- Re-applying 22 put back its materialize_recurring_v1 body; 23b (T407) must follow it (as in a deploy).
+\ir ../sql/23b_rpc_no_legacy.sql
 
 -- ============================================================================ schema
 do $$
@@ -163,13 +165,14 @@ begin
   assert v_t.description = c_desc || ' [recurring:c4040000-0000-0000-0000-000000000001:2026-02-28]', v_t.description;
   assert pg_temp.cols(v_t.id) = '{"recurring_id": "c4040000-0000-0000-0000-000000000001", "recurring_occurrence_date": "2026-02-28"}'::jsonb,
     pg_temp.cols(v_t.id)::text;
-  assert v_t.type::text = 'expense' and v_t.amount = 10 and v_t.category = 'Food'
+  assert v_t.type::text = 'expense' and v_t.amount = 10
      and v_t.category_id = 'c0000000-0000-0000-0000-000000000001' and v_t.date = '2026-02-28'
-     and v_t.family_id = 'f1000000-0000-0000-0000-000000000001' and v_t.bank_account_id = c_acc and v_t.account_id = c_acc
+     and v_t.family_id = 'f1000000-0000-0000-0000-000000000001' and v_t.bank_account_id = c_acc
      and v_t.assigned_to = 'a1000000-0000-0000-0000-000000000001'
-     and v_t.created_by = '11111111-1111-1111-1111-111111111111' and v_t.user_id = '11111111-1111-1111-1111-111111111111';
-  -- Legacy mirror created for the account (transactions.account_id → accounts).
-  assert exists (select 1 from public.accounts where id = c_acc);
+     and v_t.created_by = '11111111-1111-1111-1111-111111111111';
+  -- T407 (SQL 23b): no legacy columns and no legacy mirror for the account.
+  assert v_t.account_id is null and v_t.user_id is null and v_t.category is null, 'legacy columns stay NULL';
+  assert not exists (select 1 from public.accounts where id = c_acc), 'no legacy mirror created';
 
   -- Second call, same day: nothing at all changes.
   v_before := hf_test.snapshot() || jsonb_build_object('rules', (select jsonb_agg(to_jsonb(r) order by r.id) from public.recurring_transactions r));
@@ -230,7 +233,8 @@ begin
 
   v_id := public.recurring_occurrence_id_v1('c4040000-0000-0000-0000-000000000002', '2026-04-27', c_acc);
   assert (select type::text from public.transactions where id = v_id) = 'income';
-  assert (select category from public.transactions where id = v_id) = 'Salary';
+  assert (select category_id from public.transactions where id = v_id) = 'c0000000-0000-0000-0000-000000000003'
+     and (select category from public.transactions where id = v_id) is null;
   assert pg_temp.cols(v_id) = jsonb_build_object('goal_id', c_goal, 'goal_move_type', 'allocate',
     'recurring_id', 'c4040000-0000-0000-0000-000000000002', 'recurring_occurrence_date', '2026-04-27'), pg_temp.cols(v_id)::text;
 
@@ -247,7 +251,7 @@ begin
   assert (select description from public.transactions where id = v_id)
          = 'Ginásio [recurring:c4040000-0000-0000-0000-000000000005:2026-05-15]',
     (select description from public.transactions where id = v_id);
-  assert (select category from public.transactions where id = v_id) = 'Recurring'
+  assert (select category from public.transactions where id = v_id) is null  -- T407: was the 'Recurring' label
      and (select type::text from public.transactions where id = v_id) = 'expense'
      and (select category_id from public.transactions where id = v_id) is null;
   raise notice 'ok   materialize: income + goal delta, loan delta (own family only), no category, rule tag replaced';
@@ -262,6 +266,8 @@ declare
   v_n integer;
 begin
   perform pg_temp.rule(c_rule, 'Luz', 5, 'c0000000-0000-0000-0000-000000000001', 'daily', '2026-05-10');
+  -- The old rows below carry the legacy account_id; the old code always wrote the mirror with them.
+  insert into public.accounts (id, name, type) values (c_acc, 'Conta R', 'personal') on conflict do nothing;
   -- 10 May: a row written before SQL 21 (tag only, no columns) on the same account/day.
   insert into public.transactions (family_id, bank_account_id, account_id, created_by, user_id, amount, type, category, description, date)
   values ('f1000000-0000-0000-0000-000000000001', c_acc, c_acc, '11111111-1111-1111-1111-111111111111',
@@ -329,7 +335,8 @@ begin
   v_n := public.materialize_recurring_v1('2026-03-31');
   assert v_n = 1 and pg_temp.occurrences('c4040000-0000-0000-0000-0000000000f2') = array['2026-03-01'];
   assert hf_test.balance('b0000000-0000-0000-0000-0000000004a2') = -4;
-  assert (select category from public.transactions where recurring_id = 'c4040000-0000-0000-0000-0000000000f2') = 'Food X';
+  assert (select category_id from public.transactions where recurring_id = 'c4040000-0000-0000-0000-0000000000f2')
+         = 'c0000000-0000-0000-0000-0000000000ff';
   raise notice 'ok   materialize: yearly 29 Feb, NULL anchor_day stored, created_by NULL → owner, not due, p_family_id scope';
 end $$;
 

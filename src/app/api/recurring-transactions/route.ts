@@ -42,12 +42,6 @@ type CategoryRow = { id: string; name: string | null; color?: string | null };
 type QueryError = { message: string } | null;
 type CategoryQueryResult = { data: CategoryRow[] | null; error: QueryError };
 
-const isMissingColorColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  const mentionsColorColumn = lower.includes("color") && (lower.includes("column") || lower.includes("schema cache"));
-  const missingSignal = lower.includes("does not exist") || lower.includes("could not find");
-  return mentionsColorColumn && missingSignal;
-};
 
 
 const normalizeRow = (row: RecurringRow) => ({
@@ -115,15 +109,10 @@ export async function GET(request: NextRequest) {
   }
 
   // GET is read-only: materialization and duplicate cleanup only happen via POST action "recalculate".
-  let categoriesRes = (await admin
+  const categoriesRes = (await admin
     .from("categories")
     .select("id,name,color")
     .eq("family_id", familyId)) as CategoryQueryResult;
-  let includeColor = true;
-  if (categoriesRes.error && isMissingColorColumnError(categoriesRes.error.message)) {
-    includeColor = false;
-    categoriesRes = (await admin.from("categories").select("id,name").eq("family_id", familyId)) as CategoryQueryResult;
-  }
 
   const [membersRes, accountsRes] = await Promise.all([
     admin.from("family_members").select("id,name,user_id").eq("family_id", familyId),
@@ -189,7 +178,7 @@ export async function GET(request: NextRequest) {
     categories: ((categoriesRes.data ?? []) as CategoryRow[]).map((category) => ({
       id: category.id,
       name: category.name ?? "Category",
-      color: includeColor ? category.color ?? null : null,
+      color: category.color ?? null,
     })),
   });
 }

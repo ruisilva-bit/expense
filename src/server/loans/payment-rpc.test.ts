@@ -10,7 +10,6 @@ import {
   buildRecordLoanPaymentArgs,
   callDeleteLoanPaymentRpc,
   callRecordLoanPaymentRpc,
-  isMissingLoanBankAccountColumnError,
   loanAccountIdOf,
   parseRecordLoanPaymentResult,
 } from "./payment-rpc";
@@ -194,10 +193,10 @@ test("mapRecordLoanPaymentRpcError / mapDeleteLoanPaymentRpcError: SQL 20 keys k
   assert.equal(mapDeleteLoanPaymentRpcError({ code: "HF409", message: "payment_transaction_changed" }).status, 409);
 });
 
-test("loan account helpers (legacy account_id first, then bank_account_id)", () => {
+test("loan account helpers (bank_account_id first, legacy account_id as read fallback)", () => {
   assert.equal(loanAccountIdOf({ account_id: ` ${ACCOUNT} `, bank_account_id: null }), ACCOUNT);
   assert.equal(loanAccountIdOf({ account_id: null, bank_account_id: ACCOUNT }), ACCOUNT);
   assert.equal(loanAccountIdOf(null), "");
-  assert.equal(isMissingLoanBankAccountColumnError("column loans.bank_account_id does not exist"), true);
-  assert.equal(isMissingLoanBankAccountColumnError("permission denied"), false);
+  // T407: bank_account_id wins over a stale legacy account_id.
+  assert.equal(loanAccountIdOf({ account_id: "old", bank_account_id: ACCOUNT }), ACCOUNT);
 });

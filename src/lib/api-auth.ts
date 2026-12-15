@@ -30,19 +30,6 @@ function membershipKindOf(membership: FamilyMembershipRow, familyId: string, use
   return kind;
 }
 
-const isMissingAccountsTable = (message: string) => {
-  const lower = message.toLowerCase();
-  return lower.includes("could not find the table 'public.accounts'") || lower.includes("relation \"public.accounts\" does not exist");
-};
-
-const isMissingAccountMembersTable = (message: string) => {
-  const lower = message.toLowerCase();
-  return (
-    lower.includes("could not find the table 'public.account_members'") ||
-    lower.includes("relation \"public.account_members\" does not exist")
-  );
-};
-
 export async function getRequestUser(request: Request): Promise<{
   user: User | null;
   error: string | null;
@@ -132,12 +119,15 @@ export async function getLoan(loanId: string) {
   return { data: (res.data as LoanRow | null) ?? null, error: null };
 }
 
+/**
+ * Visibility/ownership rows of `account_members` (account_id = bank_accounts.id since SQL 23).
+ * An account without rows is visible to every family member.
+ */
 export async function getAccountMembershipMap(accountIds: string[]) {
   const uniqueAccountIds = Array.from(new Set(accountIds.filter(Boolean)));
   if (!uniqueAccountIds.length) {
     return {
       map: new Map<string, Array<{ user_id: string; role: "owner" | "member" }>>(),
-      missingTable: false,
       error: null,
     };
   }
@@ -149,16 +139,8 @@ export async function getAccountMembershipMap(accountIds: string[]) {
     .in("account_id", uniqueAccountIds);
 
   if (res.error) {
-    if (isMissingAccountMembersTable(res.error.message)) {
-      return {
-        map: new Map<string, Array<{ user_id: string; role: "owner" | "member" }>>(),
-        missingTable: true,
-        error: null,
-      };
-    }
     return {
       map: new Map<string, Array<{ user_id: string; role: "owner" | "member" }>>(),
-      missingTable: false,
       error: toPublicError(res.error),
     };
   }
@@ -173,17 +155,15 @@ export async function getAccountMembershipMap(accountIds: string[]) {
 
   return {
     map,
-    missingTable: false,
     error: null,
   };
 }
 
 export async function getAccountVisibilityMap(accountIds: string[]) {
   const memberships = await getAccountMembershipMap(accountIds);
-  if (memberships.error || memberships.missingTable) {
+  if (memberships.error) {
     return {
       map: new Map<string, Set<string>>(),
-      missingTable: memberships.missingTable,
       error: memberships.error,
     };
   }
@@ -199,7 +179,6 @@ export async function getAccountVisibilityMap(accountIds: string[]) {
 
   return {
     map,
-    missingTable: false,
     error: null,
   };
 }
@@ -244,9 +223,6 @@ export async function getAccessibleAccountIds(
   const visibility = await getAccountVisibilityMap(accountIds);
   if (visibility.error) {
     return { accountIds: null, error: visibility.error };
-  }
-  if (visibility.missingTable) {
-    return { accountIds, error: null };
   }
 
   const allowed = accountIds.filter((accountId) => {
@@ -296,10 +272,6 @@ export async function ensureAccountOwner(
     return { ok: false as const, status: 400, error: memberships.error };
   }
 
-  if (memberships.missingTable) {
-    return ensureFamilyOwner(familyId, userId);
-  }
-
   const rows = memberships.map.get(accountId) ?? [];
   if (!rows.some((row) => row.role === "owner")) {
     return ensureFamilyOwner(familyId, userId);
@@ -308,41 +280,6 @@ export async function ensureAccountOwner(
   const isOwner = rows.some((row) => row.user_id === userId && row.role === "owner");
   if (!isOwner) {
     return { ok: false as const, status: 403, error: deniedMessage };
-  }
-
-  return { ok: true as const };
-}
-
-export async function ensureLegacyAccountForBankAccount(bankAccountId: string) {
-  const account = await getAccount(bankAccountId);
-  if (account.error || !account.data) {
-    return { ok: false as const, error: account.error ?? "Bank account not found." };
-  }
-
-  const admin = supabaseAdmin();
-  const existing = await admin.from("accounts").select("id").eq("id", bankAccountId).maybeSingle();
-  if (existing.error) {
-    if (isMissingAccountsTable(existing.error.message)) return { ok: true as const };
-    return { ok: false as const, error: toPublicError(existing.error) };
-  }
-  if (existing.data) return { ok: true as const };
-
-  let insert = await admin.from("accounts").insert({
-    id: bankAccountId,
-    name: account.data.name,
-    type: "personal",
-  });
-  if (insert.error) {
-    if (isMissingAccountsTable(insert.error.message)) return { ok: true as const };
-    insert = await admin.from("accounts").insert({
-      id: bankAccountId,
-      name: account.data.name,
-    });
-    if (insert.error) {
-      if (isMissingAccountsTable(insert.error.message)) return { ok: true as const };
-      if (insert.error.message.toLowerCase().includes("duplicate key")) return { ok: true as const };
-      return { ok: false as const, error: toPublicError(insert.error) };
-    }
   }
 
   return { ok: true as const };

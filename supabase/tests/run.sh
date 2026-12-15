@@ -81,7 +81,7 @@ for f in "$SQL"/[01][0-9]_*.sql; do
 done
 echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
 
-MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23)
+MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23b)
 # T402: md5 of pg_get_functiondef + ACL of the functions 21b redefines. Taken just before the first
 # 21b; rollback/21b must give exactly the same definitions back (it re-creates the 14/17–20 bodies).
 DUAL_WRITE_FNS="'apply_goal_movement_v1','create_transaction_v1','delete_transaction_v1','update_transaction_v1','delete_loan_payment_v1'"
@@ -96,11 +96,20 @@ upd_def() {
                  where p.pronamespace = 'public'::regnamespace and p.proname = 'update_transaction_v1'"
 }
 UPD_BEFORE_21C=""
+# T407: same for the 5 functions 23b redefines, just before the first 23b (rollback/23b must restore
+# the bodies of 21b/21c/20/22).
+NO_LEGACY_FNS="'apply_goal_movement_v1','create_transaction_v1','update_transaction_v1','record_loan_payment_v1','materialize_recurring_v1'"
+no_legacy_defs() {
+  in_db -At -c "select string_agg(p.oid::regprocedure::text || '=' || md5(pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '')), ' ' order by p.oid::regprocedure::text)
+                  from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($NO_LEGACY_FNS)"
+}
+DEFS_BEFORE_23B=""
 apply_migrations() {
   for num in "${MIGRATIONS[@]}"; do
     f="$(ls "$SQL"/${num}_*.sql)"
     if [[ $num == 21b && -z "$DEFS_BEFORE_21B" ]]; then DEFS_BEFORE_21B="$(fn_defs)"; fi
     if [[ $num == 21c && -z "$UPD_BEFORE_21C" ]]; then UPD_BEFORE_21C="$(upd_def)"; fi
+    if [[ $num == 23b && -z "$DEFS_BEFORE_23B" ]]; then DEFS_BEFORE_23B="$(no_legacy_defs)"; fi
     if out="$(apply_tx "$f")"; then
       echo "   $(basename "$f"): ok"
     else
@@ -109,13 +118,16 @@ apply_migrations() {
   done
 }
 
-step "migrations 15–23 (pass 1)"
+step "migrations 15–23b (pass 1)"
 apply_migrations
-step "migrations 15–23 (pass 2: idempotency)"
+step "migrations 15–23b (pass 2: idempotency)"
 apply_migrations
 [[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
 if [[ "$(fn_defs)" == "$DEFS_BEFORE_21B" || $(wc -w <<<"$DEFS_BEFORE_21B") != 5 ]]; then
   echo "   21b did not redefine the 5 functions"; FAILED=1
+fi
+if [[ "$(no_legacy_defs)" == "$DEFS_BEFORE_23B" || $(wc -w <<<"$DEFS_BEFORE_23B") != 5 ]]; then
+  echo "   23b did not redefine the 5 functions"; FAILED=1
 fi
 
 run_test() {
@@ -142,6 +154,21 @@ if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/materialize-concurrency.sh"; then
   echo "   materialize-concurrency.sh: FAILED"; FAILED=1
 fi
 
+step "rollback 23b (twice: idempotency) restores the bodies of 21b/21c/20/22"
+for pass in 1 2; do
+  f="$SQL/rollback/23b_rpc_no_legacy.sql"
+  if out="$(apply_tx "$f")"; then
+    echo "   pass $pass $(basename "$f"): ok"
+  else
+    echo "   pass $pass $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
+  if [[ "$(no_legacy_defs)" == "$DEFS_BEFORE_23B" ]]; then
+    echo "   pass $pass: 5 definitions identical to the ones before 23b"
+  else
+    echo "   pass $pass: definitions differ from the ones before 23b: FAILED"; FAILED=1
+  fi
+done
+
 step "rollback 23 (twice: idempotency) puts the FKs back on accounts and restores NOT NULL"
 for pass in 1 2; do
   f="$SQL/rollback/23_legacy_retirement_step1.sql"
@@ -155,11 +182,16 @@ for pass in 1 2; do
                                                      'public.goals'::regclass, 'public.loans'::regclass)) = 4
                             and not exists (select 1 from pg_constraint where conname in ('account_members_bank_account_fk',
                                             'transactions_account_id_bank_fk', 'goals_account_id_bank_fk', 'loans_account_id_bank_fk'))
-                            and (select count(*) from information_schema.columns where table_schema = 'public' and is_nullable = 'NO'
-                                  and ((table_name = 'transactions' and column_name in ('account_id', 'user_id', 'category'))
-                                    or (table_name = 'goals' and column_name = 'user_id')
-                                    or (table_name = 'loans' and column_name = 'account_id'))) = 5")" == t ]]; then
-    echo "   pass $pass: 4 FKs reference accounts, 5 legacy columns NOT NULL"
+                            and (select bool_and((c.is_nullable = 'NO') = (v.nulls = 0))
+                                   from (values ('transactions', 'account_id', (select count(*) from public.transactions where account_id is null)),
+                                                ('transactions', 'user_id', (select count(*) from public.transactions where user_id is null)),
+                                                ('transactions', 'category', (select count(*) from public.transactions where category is null)),
+                                                ('goals', 'user_id', (select count(*) from public.goals where user_id is null)),
+                                                ('loans', 'account_id', (select count(*) from public.loans where account_id is null))) as v(t, col, nulls)
+                                   join information_schema.columns c
+                                     on c.table_schema = 'public' and c.table_name = v.t and c.column_name = v.col)")" == t ]]; then
+    # T407: rows written after 23b keep NULLs, so a column is NOT NULL again exactly when it has none.
+    echo "   pass $pass: 4 FKs reference accounts, legacy columns NOT NULL exactly where they have no NULLs"
   else
     echo "   pass $pass: rollback 23 did not restore the FKs / NOT NULL: FAILED"; FAILED=1
   fi
@@ -228,7 +260,7 @@ done
 step "test 90_rollback_check.sql"
 run_test "$TESTS/90_rollback_check.sql"
 
-step "re-apply 15–23 after the rollbacks"
+step "re-apply 15–23b after the rollbacks"
 apply_migrations
 
 echo

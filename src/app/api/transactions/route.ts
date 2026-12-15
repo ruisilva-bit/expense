@@ -64,18 +64,6 @@ type LoanQueryResult = {
 };
 type MemberRow = { id: string; name: string | null; user_id?: string | null };
 
-const isMissingColorColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  const mentionsColorColumn = lower.includes("color") && (lower.includes("column") || lower.includes("schema cache"));
-  const missingSignal = lower.includes("does not exist") || lower.includes("could not find");
-  return mentionsColorColumn && missingSignal;
-};
-
-const isMissingLoanBankAccountColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  return lower.includes("bank_account_id") && lower.includes("does not exist");
-};
-
 const LOAN_TAG_STRIP_REGEX = /\s*\[loan:[0-9a-fA-F-]{36}\]\s*/g;
 const TRANSFER_TAG_STRIP_REGEX = /\s*\[transfer:[0-9a-fA-F-]{36}(?::(?:source|dest))?\]\s*/g;
 const RECURRING_TAG_STRIP_REGEX = /\s*\[recurring:[0-9a-fA-F-]{36}:\d{4}-\d{2}-\d{2}\]\s*/g;
@@ -230,42 +218,17 @@ export async function GET(request: NextRequest) {
     query = query.limit(BALANCE_TIMELINE_REUSE_LIMIT);
   }
 
-  const loansPromise = (async () => {
-    let includeBankAccountId = true;
-    let loansRes = (await admin
-      .from("loans")
-      .select("id,name,remaining_amount,account_id,bank_account_id")
-      .eq("family_id", familyId)) as LoanQueryResult;
+  // T407: loans.bank_account_id (SQL 23b) and categories.color (SQL 10) exist; no column fallbacks.
+  const loansPromise = admin
+    .from("loans")
+    .select("id,name,remaining_amount,account_id,bank_account_id")
+    .eq("family_id", familyId) as unknown as Promise<LoanQueryResult>;
+  const categoriesPromise = admin
+    .from("categories")
+    .select("id,name,type,affects_loan,color")
+    .eq("family_id", familyId) as unknown as Promise<CategoryQueryResult>;
 
-    if (loansRes.error && isMissingLoanBankAccountColumnError(loansRes.error.message)) {
-      includeBankAccountId = false;
-      loansRes = (await admin
-        .from("loans")
-        .select("id,name,remaining_amount,account_id")
-        .eq("family_id", familyId)) as LoanQueryResult;
-    }
-
-    return { includeBankAccountId, loansRes };
-  })();
-
-  const categoriesPromise = (async () => {
-    let categoriesRes = (await admin
-      .from("categories")
-      .select("id,name,type,affects_loan,color")
-      .eq("family_id", familyId)) as CategoryQueryResult;
-    let includeColor = true;
-    if (categoriesRes.error && isMissingColorColumnError(categoriesRes.error.message)) {
-      includeColor = false;
-      categoriesRes = (await admin
-        .from("categories")
-        .select("id,name,type,affects_loan")
-        .eq("family_id", familyId)) as CategoryQueryResult;
-    }
-
-    return { categoriesRes, includeColor };
-  })();
-
-  const [txRes, accountsRes, membersRes, loansBundle, categoriesBundle] = await Promise.all([
+  const [txRes, accountsRes, membersRes, loansRes, categoriesRes] = await Promise.all([
     query,
     admin.from("bank_accounts").select("id,name,balance").eq("family_id", familyId).in("id", accessibleAccountIds),
     admin.from("family_members").select("id,name,user_id").eq("family_id", familyId).neq("kind", "system"),
@@ -277,12 +240,10 @@ export async function GET(request: NextRequest) {
     return toErrorResponse(txRes.error, { status: 400 });
   }
 
-  const { categoriesRes, includeColor } = categoriesBundle;
-
   if (accountsRes.error) return toErrorResponse(accountsRes.error, { status: 400 });
   if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
   if (membersRes.error) return toErrorResponse(membersRes.error, { status: 400 });
-  if (loansBundle.loansRes.error) return toErrorResponse(loansBundle.loansRes.error, { status: 400 });
+  if (loansRes.error) return toErrorResponse(loansRes.error, { status: 400 });
 
   const familyMembers = (membersRes.data ?? []) as MemberRow[];
   const memberById = new Map(
@@ -323,13 +284,10 @@ export async function GET(request: NextRequest) {
     ((categoriesRes.data ?? []) as CategoryLookupRow[]).map((category) => [category.id, category])
   );
   const loanById = new Map(
-    (loansBundle.loansRes.data ?? [])
+    (loansRes.data ?? [])
       .filter((loan) => {
-        const accountRef = (loan as { account_id?: string | null; bank_account_id?: string | null }).account_id
-          ?? (loansBundle.includeBankAccountId
-            ? (loan as { account_id?: string | null; bank_account_id?: string | null }).bank_account_id
-            : null)
-          ?? null;
+        // bank_account_id first; legacy account_id only as a read fallback (not back-filled loans).
+        const accountRef = loan.bank_account_id || loan.account_id || null;
         return accountRef ? accessibleSet.has(accountRef) : false;
       })
       .map((loan) => [loan.id as string, (loan.name as string | null) ?? "Loan"])
@@ -411,7 +369,7 @@ export async function GET(request: NextRequest) {
             name: goalCategoryName ?? category?.name,
             type: category?.type ?? normalizedType,
             affects_loan: Boolean(category?.affects_loan),
-            color: includeColor ? (category as { color?: string | null } | null)?.color ?? null : null,
+            color: category?.color ?? null,
           }
         : null,
       bank_account: { id: txn.bank_account_id, name: accountById.get(txn.bank_account_id) ?? "Account" },
@@ -459,7 +417,7 @@ export async function GET(request: NextRequest) {
       name: category.name,
       type: category.type,
       affects_loan: category.affects_loan,
-      color: includeColor ? (category as { color?: string | null }).color ?? null : null,
+      color: category.color ?? null,
     })),
     loans: Array.from(loanById.entries()).map(([id, name]) => ({ id, name })),
   });

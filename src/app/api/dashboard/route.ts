@@ -92,18 +92,6 @@ type RecurringRow = {
   description?: string | null;
 };
 
-const isMissingColorColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  const mentionsColorColumn = lower.includes("color") && (lower.includes("column") || lower.includes("schema cache"));
-  const missingSignal = lower.includes("does not exist") || lower.includes("could not find");
-  return mentionsColorColumn && missingSignal;
-};
-
-const isMissingLoanBankAccountColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  return lower.includes("bank_account_id") && lower.includes("does not exist");
-};
-
 const parseCsvList = (value: string | null) =>
   (value ?? "")
     .split(",")
@@ -217,18 +205,10 @@ export async function GET(request: NextRequest) {
 
   if (!accessibleAccountIds.length) {
     const membersRes = await admin.from("family_members").select("id,name,user_id").eq("family_id", familyId);
-    let categoriesRes = (await admin
+    const categoriesRes = (await admin
       .from("categories")
       .select("id,name,type,affects_loan,color")
       .eq("family_id", familyId)) as CategoryQueryResult;
-    let includeColor = true;
-    if (categoriesRes.error && isMissingColorColumnError(categoriesRes.error.message)) {
-      includeColor = false;
-      categoriesRes = (await admin
-        .from("categories")
-        .select("id,name,type,affects_loan")
-        .eq("family_id", familyId)) as CategoryQueryResult;
-    }
 
     if (membersRes.error) return toErrorResponse(membersRes.error, { status: 400 });
     if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
@@ -243,7 +223,7 @@ export async function GET(request: NextRequest) {
       accounts: [],
       categories: (categoriesRes.data ?? []).map((category) => ({
         ...category,
-        color: includeColor ? (category as { color?: string | null }).color ?? null : null,
+        color: (category as { color?: string | null }).color ?? null,
       })),
       loans: [],
       txns: [],
@@ -253,40 +233,15 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const loansPromise = (async () => {
-    let includeBankAccountId = true;
-    let loansRes = (await admin
-      .from("loans")
-      .select("id,name,remaining_amount,account_id,bank_account_id")
-      .eq("family_id", familyId)) as LoanQueryResult;
-
-    if (loansRes.error && isMissingLoanBankAccountColumnError(loansRes.error.message)) {
-      includeBankAccountId = false;
-      loansRes = (await admin
-        .from("loans")
-        .select("id,name,remaining_amount,account_id")
-        .eq("family_id", familyId)) as LoanQueryResult;
-    }
-
-    return { includeBankAccountId, loansRes };
-  })();
-
-  const categoriesPromise = (async () => {
-    let categoriesRes = (await admin
-      .from("categories")
-      .select("id,name,type,affects_loan,color")
-      .eq("family_id", familyId)) as CategoryQueryResult;
-    let includeColor = true;
-    if (categoriesRes.error && isMissingColorColumnError(categoriesRes.error.message)) {
-      includeColor = false;
-      categoriesRes = (await admin
-        .from("categories")
-        .select("id,name,type,affects_loan")
-        .eq("family_id", familyId)) as CategoryQueryResult;
-    }
-
-    return { categoriesRes, includeColor };
-  })();
+  // T407: loans.bank_account_id (SQL 23b) and categories.color (SQL 10) exist; no column fallbacks.
+  const loansPromise = admin
+    .from("loans")
+    .select("id,name,remaining_amount,account_id,bank_account_id")
+    .eq("family_id", familyId) as unknown as Promise<LoanQueryResult>;
+  const categoriesPromise = admin
+    .from("categories")
+    .select("id,name,type,affects_loan,color")
+    .eq("family_id", familyId) as unknown as Promise<CategoryQueryResult>;
 
   let txnsQuery = admin
     .from("transactions")
@@ -301,7 +256,7 @@ export async function GET(request: NextRequest) {
   if (dateTo) txnsQuery = txnsQuery.lte("date", dateTo);
   if (accountIds.length) txnsQuery = txnsQuery.in("bank_account_id", accountIds);
 
-  const [membersRes, accountsRes, loansBundle, categoriesBundle, txnsRes, usageRes] = await Promise.all([
+  const [membersRes, accountsRes, loansRes, categoriesRes, txnsRes, usageRes] = await Promise.all([
     admin.from("family_members").select("id,name,user_id").eq("family_id", familyId),
     admin.from("bank_accounts").select("id,name,balance").eq("family_id", familyId).in("id", accessibleAccountIds),
     loansPromise,
@@ -315,12 +270,11 @@ export async function GET(request: NextRequest) {
       .eq("type", "expense"),
   ]);
 
-  const { categoriesRes, includeColor } = categoriesBundle;
 
   if (membersRes.error) return toErrorResponse(membersRes.error, { status: 400 });
   if (accountsRes.error) return toErrorResponse(accountsRes.error, { status: 400 });
   if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
-  if (loansBundle.loansRes.error) return toErrorResponse(loansBundle.loansRes.error, { status: 400 });
+  if (loansRes.error) return toErrorResponse(loansRes.error, { status: 400 });
   if (txnsRes.error) return toErrorResponse(txnsRes.error, { status: 400 });
   if (usageRes.error) return toErrorResponse(usageRes.error, { status: 400 });
 
@@ -353,10 +307,10 @@ export async function GET(request: NextRequest) {
       member_ids: memberIds,
     };
   });
-  const loans = ((loansBundle.loansRes.data ?? []) as LoanRow[]).filter(
+  const loans = ((loansRes.data ?? []) as LoanRow[]).filter(
     (loan) => {
-      const accountId =
-        loan.account_id ?? (loansBundle.includeBankAccountId ? loan.bank_account_id ?? null : null);
+      // bank_account_id first; legacy account_id only as a read fallback (not back-filled loans).
+      const accountId = loan.bank_account_id || loan.account_id || null;
       if (!accountId) return false;
       return accessibleSet.has(accountId);
     }
@@ -366,7 +320,7 @@ export async function GET(request: NextRequest) {
       category.id,
       {
         name: category.name ?? "Uncategorized",
-        color: includeColor ? category.color ?? null : null,
+        color: category.color ?? null,
       },
     ])
   );
@@ -575,7 +529,7 @@ export async function GET(request: NextRequest) {
     accounts: accountsWithMeta,
     categories: categories.map((category) => ({
       ...category,
-      color: includeColor ? category.color ?? null : null,
+      color: category.color ?? null,
     })),
     loans,
     txns: txnsWithBalance,

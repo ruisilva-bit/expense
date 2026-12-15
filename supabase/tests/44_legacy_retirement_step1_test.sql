@@ -142,21 +142,21 @@ end $$;
 delete from public.transactions where id = 'd0000000-0000-0000-0000-000000000601';
 delete from public.goals where id = 'd0000000-0000-0000-0000-000000000602';
 delete from public.loans where id = 'd0000000-0000-0000-0000-000000000603';
--- Other tests' rows may hold NULLs in these columns too; only assert NOT NULL if there are none.
+-- Since SQL 23b (T407) the RPCs of the earlier tests leave NULLs in these columns. To test the
+-- NOT NULL path, those rows are removed inside a transaction that is rolled back afterwards.
+begin;
+delete from public.transactions where account_id is null or user_id is null or category is null;
+delete from public.goals where user_id is null;
+delete from public.loans where account_id is null;
 \ir ../sql/rollback/23_legacy_retirement_step1.sql
 do $$
 begin
-  if not exists (select 1 from public.transactions where account_id is null or user_id is null or category is null)
-     and not exists (select 1 from public.goals where user_id is null)
-     and not exists (select 1 from public.loans where account_id is null) then
-    assert not pg_temp.nullable('transactions', 'account_id') and not pg_temp.nullable('transactions', 'user_id')
-       and not pg_temp.nullable('transactions', 'category') and not pg_temp.nullable('goals', 'user_id')
-       and not pg_temp.nullable('loans', 'account_id'), 'rollback: SET NOT NULL when there are no NULLs';
-    raise notice 'ok   rollback 23 without NULL rows: columns NOT NULL again';
-  else
-    raise exception 'unexpected NULL rows left by other tests';
-  end if;
+  assert not pg_temp.nullable('transactions', 'account_id') and not pg_temp.nullable('transactions', 'user_id')
+     and not pg_temp.nullable('transactions', 'category') and not pg_temp.nullable('goals', 'user_id')
+     and not pg_temp.nullable('loans', 'account_id'), 'rollback: SET NOT NULL when there are no NULLs';
+  raise notice 'ok   rollback 23 without NULL rows: columns NOT NULL again';
 end $$;
+rollback;
 
 -- ============================================================================ orphan guard
 -- Now on the legacy FKs. A member row whose id exists only in accounts (mirror M) is an orphan for 23.
