@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
+import { safeNextPath } from "@/lib/auth-routes";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
@@ -23,10 +24,11 @@ export default function LoginPage() {
       return;
     }
 
-    router.replace("/families");
+    const destination = safeNextPath(new URLSearchParams(window.location.search).get("next")) ?? "/families";
+    router.replace(destination);
     router.refresh();
     window.setTimeout(() => {
-      window.location.assign("/families");
+      window.location.assign(destination);
     }, 150);
   };
 
