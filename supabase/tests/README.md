@@ -29,7 +29,7 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    do Supabase em `public` — tudo concedido a `anon`/`authenticated`/`service_role`, para que os
    `REVOKE` dos ficheiros sejam realmente testados).
 2. Aplica os SQL legados `01`–`14` instrução a instrução e **reporta** os erros sem parar (ver abaixo).
-3. Aplica `15`–`21`, `21b`, `21c`, `22`, `23`, `23b`, `24`, `25` e `26`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
+3. Aplica `15`–`21`, `21b`, `21c`, `22`, `23`, `23a`, `23b`, `24`, `25`, `26` e `27`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
    Antes do primeiro `21b` guarda o `md5` de `pg_get_functiondef` + ACL das 5 funções que o `21b` redefine;
    antes do primeiro `23b`, o mesmo para as 5 que o `23b` redefine.
 4. Corre os testes `NN_*.sql` (10–89) por ordem:
