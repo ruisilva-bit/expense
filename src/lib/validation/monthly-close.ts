@@ -61,7 +61,15 @@ export const rulesPutSchema = z.object({
   goals: z.array(z.object({ goalId: requiredId, fixedAmount: euroAmount })).max(200),
   remainderGoalId: requiredId,
   eventsGoalId: uuidSchema.nullable(),
-});
+})
+  .refine((v) => new Set(v.accounts.map((a) => a.accountId.toLowerCase())).size === v.accounts.length, {
+    message: "Conta repetida nas regras.",
+    path: ["accounts"],
+  })
+  .refine((v) => new Set(v.goals.map((g) => g.goalId.toLowerCase())).size === v.goals.length, {
+    message: "Poupança repetida nas regras.",
+    path: ["goals"],
+  });
 export type RulesPutInput = z.infer<typeof rulesPutSchema>;
 
 const eventFields = {

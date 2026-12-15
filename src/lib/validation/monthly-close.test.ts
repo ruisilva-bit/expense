@@ -64,6 +64,18 @@ test("rules: fixed amounts in euros, ids required", () => {
   assert.equal(rulesPutSchema.safeParse({ ...ok, remainderGoalId: "x" }).success, false);
 });
 
+test("rules: duplicate accountId or goalId is refused", () => {
+  const base = { familyId: F, accounts: [{ accountId: M, fixedAmount: 1 }], goals: [{ goalId: G, fixedAmount: 1 }], remainderGoalId: G, eventsGoalId: null };
+  assert.equal(
+    rulesPutSchema.safeParse({ ...base, accounts: [...base.accounts, { accountId: M, fixedAmount: 2 }] }).success,
+    false,
+  );
+  assert.equal(
+    rulesPutSchema.safeParse({ ...base, goals: [...base.goals, { goalId: G, fixedAmount: 2 }] }).success,
+    false,
+  );
+});
+
 test("events: month 1-12, amount > 0", () => {
   const ok = { familyId: F, name: "Aniversário", month: 12, day: 3, amount: 40 };
   assert.ok(eventCreateSchema.safeParse(ok).success);

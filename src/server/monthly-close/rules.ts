@@ -85,6 +85,15 @@ export async function putRules(familyId: string, input: RulesPutInput): Promise<
   );
   if (foundGoals.length !== goalIds.length) throw new MonthlyCloseError(400, "Poupança não encontrada.");
 
+  // Order matters (no transaction): upsert the new rows, delete only the stale ones, settings last.
+  // A failure leaves the old rules or a superset of them, never an empty set.
+  await syncRules(db, "monthly_close_account_rules", "bank_account_id", familyId,
+    input.accounts.map((a) => ({ id: a.accountId, fixed_amount: a.fixedAmount })),
+    "Não foi possível guardar as regras das contas.");
+  await syncRules(db, "monthly_close_goal_rules", "goal_id", familyId,
+    input.goals.map((g) => ({ id: g.goalId, fixed_amount: g.fixedAmount })),
+    "Não foi possível guardar as regras das poupanças.");
+
   await check(
     db.from("monthly_close_settings").upsert(
       {
@@ -97,31 +106,30 @@ export async function putRules(familyId: string, input: RulesPutInput): Promise<
     ),
     "Não foi possível guardar as definições.",
   );
+}
 
-  await check(
-    db.from("monthly_close_account_rules").delete().eq("family_id", familyId),
-    "Não foi possível guardar as regras das contas.",
-  );
-  if (input.accounts.length > 0) {
+async function syncRules(
+  db: ReturnType<typeof supabaseAdmin>,
+  table: string,
+  pk: string,
+  familyId: string,
+  items: { id: string; fixed_amount: number }[],
+  fallback: string,
+) {
+  if (items.length > 0) {
     await check(
-      db.from("monthly_close_account_rules").insert(
-        input.accounts.map((a) => ({ bank_account_id: a.accountId, family_id: familyId, fixed_amount: a.fixedAmount })),
+      db.from(table).upsert(
+        items.map((i) => ({ [pk]: i.id, family_id: familyId, fixed_amount: i.fixed_amount })),
+        { onConflict: pk },
       ),
-      "Não foi possível guardar as regras das contas.",
+      fallback,
     );
   }
-
-  await check(
-    db.from("monthly_close_goal_rules").delete().eq("family_id", familyId),
-    "Não foi possível guardar as regras das poupanças.",
-  );
-  if (input.goals.length > 0) {
-    await check(
-      db.from("monthly_close_goal_rules").insert(
-        input.goals.map((g) => ({ goal_id: g.goalId, family_id: familyId, fixed_amount: g.fixedAmount })),
-      ),
-      "Não foi possível guardar as regras das poupanças.",
-    );
+  const stale = await rows(db.from(table).select(pk).eq("family_id", familyId), fallback);
+  const keep = new Set(items.map((i) => i.id));
+  const drop = stale.map((r) => String(r[pk])).filter((id) => !keep.has(id));
+  if (drop.length > 0) {
+    await check(db.from(table).delete().eq("family_id", familyId).in(pk, drop), fallback);
   }
 }
 
