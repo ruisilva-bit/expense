@@ -5,7 +5,7 @@
 > schema `auth`. Recusa correr sem `PGURL`, com um URL do Supabase, com um servidor que não esteja em
 > socket Unix/loopback, ou com um utilizador que não seja superuser.
 
-Valida a sério os ficheiros `supabase/sql/15`–`23b` (T207, T301–T305, T401–T407): aplica-os, chama as funções
+Valida a sério os ficheiros `supabase/sql/15`–`24` (T207, T301–T305, T401–T408): aplica-os, chama as funções
 diretamente e confirma saldos, `remaining_amount`, metas e linhas com `ASSERT`.
 
 ## Como correr
@@ -29,7 +29,7 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    do Supabase em `public` — tudo concedido a `anon`/`authenticated`/`service_role`, para que os
    `REVOKE` dos ficheiros sejam realmente testados).
 2. Aplica os SQL legados `01`–`14` instrução a instrução e **reporta** os erros sem parar (ver abaixo).
-3. Aplica `15`–`21`, `21b`, `21c`, `22`, `23` e `23b`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
+3. Aplica `15`–`21`, `21b`, `21c`, `22`, `23`, `23b` e `24`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
    Antes do primeiro `21b` guarda o `md5` de `pg_get_functiondef` + ACL das 5 funções que o `21b` redefine;
    antes do primeiro `23b`, o mesmo para as 5 que o `23b` redefine.
 4. Corre os testes `NN_*.sql` (10–89) por ordem:
@@ -95,7 +95,7 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    por outra sessão, a chamada devolve 0 de imediato (`SKIP LOCKED`).
 6. Corre o rollback `23b` duas vezes (as 5 definições voltam a ser exatamente as de 21b/21c/20/22), o rollback `23` duas vezes (FK de volta a `accounts`, `NOT NULL` reposto só onde não há NULLs) e o rollback `22` duas vezes (função e índice removidos, `anchor_day` fica) e o rollback `21c`/`21b` duas vezes e confirma que as 5 definições voltam a ser exatamente as de 14/17–20;
    depois os rollbacks `21` → `15` duas vezes e verifica-os (`90_rollback_check.sql`).
-7. Volta a aplicar `15`–`23b` depois dos rollbacks.
+7. Volta a aplicar `15`–`24` depois dos rollbacks.
 
 ## Problemas conhecidos nos SQL legados (01–14)
 
