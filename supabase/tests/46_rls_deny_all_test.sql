@@ -15,6 +15,8 @@ begin
   assert (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace
            and c.relkind in ('r', 'p') and c.relrowsecurity) >= 10, 'expected the app tables';
   assert not exists (select 1 from pg_policies where schemaname = 'public'), 'policies left in public';
+  -- T602: category_budgets (SQL 25) is created with RLS enabled and no policy.
+  assert (select relrowsecurity from pg_class where oid = 'public.category_budgets'::regclass), 'category_budgets without RLS';
   raise notice 'ok   after 24: every public table has RLS enabled, zero policies in public';
 end $$;
 

@@ -20,6 +20,7 @@ import {
   type TransferLookupRow,
 } from "@/lib/transaction-balance";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { getCategorySpend, type CategorySpend } from "@/server/budgets/spend";
 
 const LOAN_TAG_STRIP_REGEX = /\s*\[loan:[0-9a-fA-F-]{36}\]\s*/g;
 const TRANSFER_TAG_STRIP_REGEX = /\s*\[transfer:[0-9a-fA-F-]{36}(?::(?:source|dest))?\]\s*/g;
@@ -228,6 +229,8 @@ export async function GET(request: NextRequest) {
       loans: [],
       txns: [],
       category_usage: {},
+      budgets: [],
+      category_spend_month: [],
       recurring_month_paid: 0,
       recurring_month_to_pay: 0,
     });
@@ -256,18 +259,25 @@ export async function GET(request: NextRequest) {
   if (dateTo) txnsQuery = txnsQuery.lte("date", dateTo);
   if (accountIds.length) txnsQuery = txnsQuery.in("bank_account_id", accountIds);
 
-  const [membersRes, accountsRes, loansRes, categoriesRes, txnsRes, usageRes] = await Promise.all([
+  // T602: usage per category is aggregated in SQL (category_spend_v1, no 1000-row cap) instead of
+  // fetching every expense row. A failure (e.g. SQL 25 not applied yet) must not break the dashboard.
+  const allTimeSpendPromise: Promise<CategorySpend[]> = getCategorySpend({
+    familyId,
+    from: null,
+    to: null,
+    accountIds: accessibleAccountIds,
+  }).catch((error) => {
+    console.error({ context: "dashboard category usage", error });
+    return [];
+  });
+
+  const [membersRes, accountsRes, loansRes, categoriesRes, txnsRes, allTimeSpend] = await Promise.all([
     admin.from("family_members").select("id,name,user_id").eq("family_id", familyId),
     admin.from("bank_accounts").select("id,name,balance").eq("family_id", familyId).in("id", accessibleAccountIds),
     loansPromise,
     categoriesPromise,
     txnsQuery,
-    admin
-      .from("transactions")
-      .select("category_id")
-      .eq("family_id", familyId)
-      .in("bank_account_id", accessibleAccountIds)
-      .eq("type", "expense"),
+    allTimeSpendPromise,
   ]);
 
 
@@ -276,7 +286,6 @@ export async function GET(request: NextRequest) {
   if (categoriesRes.error) return toErrorResponse(categoriesRes.error, { status: 400 });
   if (loansRes.error) return toErrorResponse(loansRes.error, { status: 400 });
   if (txnsRes.error) return toErrorResponse(txnsRes.error, { status: 400 });
-  if (usageRes.error) return toErrorResponse(usageRes.error, { status: 400 });
 
   const categories = (categoriesRes.data ?? []) as CategoryRow[];
   const familyMembers = await filterHumanMembers((membersRes.data ?? []) as FamilyMemberRow[]);
@@ -511,14 +520,31 @@ export async function GET(request: NextRequest) {
     balance_after: balanceAfterById.get(txn.id) ?? null,
   }));
 
-  const categoryUsage = ((usageRes.data ?? []) as Array<{ category_id: string | null }>).reduce(
+  // Ordering hint for the category picker: total spent per category (was a row count before T602).
+  const categoryUsage = allTimeSpend.reduce(
     (acc, row) => {
-      if (!row.category_id) return acc;
-      acc[row.category_id] = (acc[row.category_id] ?? 0) + 1;
+      acc[row.category_id] = row.spent;
       return acc;
     },
     {} as Record<string, number>
   );
+
+  // T603: budgets + spend of the current month on the scoped accounts, for the dashboard widget.
+  let budgets: Array<{ id: string; category_id: string; monthly_amount: number }> = [];
+  let categorySpendMonth: CategorySpend[] = [];
+  try {
+    const [budgetsRes, spendMonth] = await Promise.all([
+      admin.from("category_budgets").select("id,category_id,monthly_amount").eq("family_id", familyId),
+      getCategorySpend({ familyId, from: monthStart, to: monthEnd, accountIds: scopedAccountIds }),
+    ]);
+    if (budgetsRes.error) throw budgetsRes.error;
+    budgets = ((budgetsRes.data ?? []) as Array<{ id: string; category_id: string; monthly_amount: number | string }>).map(
+      (row) => ({ id: row.id, category_id: row.category_id, monthly_amount: Number(row.monthly_amount) })
+    );
+    categorySpendMonth = spendMonth;
+  } catch (error) {
+    console.error({ context: "dashboard budgets", error });
+  }
 
   return NextResponse.json({
     members: familyMembers.map((member) => ({
@@ -534,6 +560,8 @@ export async function GET(request: NextRequest) {
     loans,
     txns: txnsWithBalance,
     category_usage: categoryUsage,
+    budgets,
+    category_spend_month: categorySpendMonth,
     recurring_month_paid: recurringMonthPaid,
     recurring_month_to_pay: recurringMonthToPay,
     reserved_goal_amount: reservedGoalAmount,
