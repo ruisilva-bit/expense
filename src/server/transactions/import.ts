@@ -1,5 +1,5 @@
 import "server-only";
-import { ensureAccountAccess, ensureFamilyMember } from "@/lib/api-auth";
+import { ensureAccountAccess, ensureAccountsActive, ensureFamilyMember } from "@/lib/api-auth";
 import { duplicateFlags, type DedupeCandidate } from "@/lib/import-dedupe";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkImportRow, type ImportRequest, type ImportRow } from "@/lib/validation/import";
@@ -73,6 +73,8 @@ export async function importTransactions(
   if (!membership.ok) throw new ImportTransactionsError(membership.status, membership.error);
   const access = await ensureAccountAccess(familyId, ctx.userId, accountId);
   if (!access.ok) throw new ImportTransactionsError(access.status, access.error);
+  const active = await ensureAccountsActive([accountId]);
+  if (!active.ok) throw new ImportTransactionsError(active.status, active.error);
 
   const failed: ImportFailure[] = [];
   const valid: ImportRow[] = [];

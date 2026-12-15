@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   asNumber,
   ensureAccountAccess,
+  ensureAccountsActive,
   ensureFamilyMember,
   getAccessibleAccountIds,
   getAccount,
@@ -135,6 +136,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
+  const active = await ensureAccountsActive([accountId]);
+  if (!active.ok) return NextResponse.json({ error: active.error }, { status: active.status });
+
   const account = await getAccount(accountId);
   if (account.error || !account.data) {
     return NextResponse.json({ error: account.error ?? "Conta bancária não encontrada." }, { status: 404 });
@@ -203,6 +207,8 @@ export async function PATCH(request: Request) {
   if (payload.monthly_payment !== undefined) updatePayload.monthly_payment = payload.monthly_payment;
   const nextAccountId = payload.accountId ?? "";
   if (nextAccountId) {
+    const active = await ensureAccountsActive([nextAccountId]);
+    if (!active.ok) return NextResponse.json({ error: active.error }, { status: active.status });
     const account = await getAccount(nextAccountId);
     if (account.error || !account.data) {
       return NextResponse.json({ error: account.error ?? "Conta bancária não encontrada." }, { status: 404 });

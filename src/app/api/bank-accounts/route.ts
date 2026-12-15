@@ -8,6 +8,7 @@ import {
   getAccessibleAccountIds,
   getRequestUser,
 } from "@/lib/api-auth";
+import { activeAccounts } from "@/lib/account-filter";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
   const [accountsRes, familyUsersRes] = await Promise.all([
     admin
       .from("bank_accounts")
-      .select("id,name,balance")
+      .select("id,name,balance,archived_at")
       .eq("family_id", familyId)
       .order("created_at", { ascending: true }),
     admin.from("family_members").select("id,user_id,role,name").eq("family_id", familyId),
@@ -50,7 +51,14 @@ export async function GET(request: NextRequest) {
     return toErrorResponse(familyUsersRes.error, { status: 400 });
   }
 
-  const accountRows = (accountsRes.data ?? []) as Array<{ id: string; name: string; balance: number | string | null }>;
+  const includeArchived = request.nextUrl.searchParams.get("includeArchived") === "1";
+  const allRows = (accountsRes.data ?? []) as Array<{
+    id: string;
+    name: string;
+    balance: number | string | null;
+    archived_at: string | null;
+  }>;
+  const accountRows = includeArchived ? allRows : activeAccounts(allRows);
   const accountIds = accountRows.map((account) => account.id);
 
   const access = await getAccessibleAccountIds(familyId, user.id);

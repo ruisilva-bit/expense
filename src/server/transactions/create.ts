@@ -1,5 +1,5 @@
 import "server-only";
-import { ensureFamilyMember, getAccessibleAccountIds, todayIsoDate } from "@/lib/api-auth";
+import { ensureAccountsActive, ensureFamilyMember, getAccessibleAccountIds, todayIsoDate } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { CreateTransactionInput } from "@/lib/validation/transactions";
 import type { RpcCaller } from "@/server/finance/rpc-errors";
@@ -53,6 +53,9 @@ export async function createTransaction(
     }
   }
 
+  const active = await ensureAccountsActive(accountIds);
+  if (!active.ok) throw new CreateTransactionError(active.status, active.error);
+
   const built = buildCreateTransactionPayload(input, {
     date: input.date ?? todayIsoDate(),
     transferId: input.type === "transfer" ? crypto.randomUUID() : null,
@@ -87,6 +90,8 @@ export async function createTransactionsBatch(
     throw new CreateTransactionError(400, access.error ?? "Não foi possível carregar o acesso às contas.");
   }
   if (!access.accountIds.includes(bankAccountId)) throw new CreateTransactionError(403, "Não tem acesso a esta conta.");
+  const active = await ensureAccountsActive([bankAccountId]);
+  if (!active.ok) throw new CreateTransactionError(active.status, active.error);
 
   const createOne = async (input: CreateTransactionInput): Promise<BatchCreateOutcome> => {
     if (input.type === "transfer" || input.bank_account_id !== bankAccountId || input.familyId !== familyId) {

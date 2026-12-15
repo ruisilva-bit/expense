@@ -234,6 +234,25 @@ export async function getAccessibleAccountIds(
   return { accountIds: allowed, error: null };
 }
 
+/**
+ * Write paths (new transactions, recurring, goals, loans, CSV import, transfer destinations) must not
+ * touch an archived account (SQL 27/29). Answers 404 as if the account did not exist.
+ * getAccessibleAccountIds deliberately still lists archived accounts: it is the visibility check for
+ * reading history (transaction list, export, dashboard totals), which must keep their old movements.
+ */
+export async function ensureAccountsActive(accountIds: Array<string | null | undefined>) {
+  const ids = Array.from(new Set(accountIds.filter((id): id is string => Boolean(id))));
+  if (!ids.length) return { ok: true as const };
+  const admin = supabaseAdmin();
+  const res = await admin.from("bank_accounts").select("id,archived_at").in("id", ids);
+  if (res.error) return { ok: false as const, status: 400, error: toPublicError(res.error) };
+  const rows = (res.data ?? []) as Array<{ id: string; archived_at: string | null }>;
+  if (rows.some((row) => row.archived_at)) {
+    return { ok: false as const, status: 404, error: "Conta não encontrada." };
+  }
+  return { ok: true as const };
+}
+
 export async function ensureAccountAccess(familyId: string, userId: string, accountId: string) {
   const access = await getAccessibleAccountIds(familyId, userId);
   if (access.error || !access.accountIds) {

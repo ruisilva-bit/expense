@@ -4,18 +4,10 @@ import { useState } from "react";
 import useSWR from "swr";
 import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
-import { BudgetBar } from "@/components/BudgetBar";
 import { PrettySelect } from "@/components/PrettySelect";
 import { useAppState } from "@/context/AppState";
 import { resolveCategoryColor } from "@/lib/category-color";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
-
-type BudgetsPayload = {
-  month: string;
-  can_edit: boolean;
-  budgets: Array<{ id: string; category_id: string; monthly_amount: number }>;
-  spend: Array<{ category_id: string; spent: number }>;
-};
 
 type CategoryType = "income" | "expense" | "transfer";
 type Category = {
@@ -54,60 +46,6 @@ export default function CategoriesPage() {
     },
     { revalidateOnFocus: false, shouldRetryOnError: false }
   );
-
-  // T603: monthly budgets (read by every member, edited by family owners only).
-  const { data: budgetData, mutate: mutateBudgets } = useSWR(
-    selectedFamily ? `budgets:${selectedFamily.id}` : null,
-    async () => {
-      const headers = await getClientAuthHeaders();
-      return fetchClientJson<BudgetsPayload>(`/api/budgets?familyId=${encodeURIComponent(selectedFamily!.id)}`, {
-        method: "GET",
-        headers,
-      });
-    },
-    { revalidateOnFocus: false, shouldRetryOnError: false }
-  );
-  const [budgetDrafts, setBudgetDrafts] = useState<Record<string, string>>({});
-  const [savingBudgetId, setSavingBudgetId] = useState<string | null>(null);
-  const budgetByCategory = new Map((budgetData?.budgets ?? []).map((budget) => [budget.category_id, budget.monthly_amount]));
-  const spentByCategory = new Map((budgetData?.spend ?? []).map((row) => [row.category_id, row.spent]));
-  const canEditBudgets = Boolean(budgetData?.can_edit);
-
-  const saveBudget = async (categoryId: string) => {
-    if (!selectedFamily) return;
-    const current = budgetByCategory.get(categoryId);
-    const draft = (budgetDrafts[categoryId] ?? (current != null ? String(current) : "")).trim().replace(",", ".");
-    setErrorMessage(null);
-    if (draft === "" && current == null) return;
-    const amount = Number(draft);
-    if (draft !== "" && (!Number.isFinite(amount) || amount <= 0)) {
-      setErrorMessage("Indique um orçamento superior a zero (máximo 2 casas decimais) ou deixe vazio para remover.");
-      return;
-    }
-    setSavingBudgetId(categoryId);
-    try {
-      const headers = await getClientAuthHeaders();
-      await fetchClientJson<unknown>("/api/budgets", {
-        method: draft === "" ? "DELETE" : "PUT",
-        headers: { "content-type": "application/json", ...headers },
-        body: JSON.stringify(
-          draft === ""
-            ? { familyId: selectedFamily.id, category_id: categoryId }
-            : { familyId: selectedFamily.id, category_id: categoryId, monthly_amount: amount }
-        ),
-      });
-      setBudgetDrafts((drafts) => {
-        const next = { ...drafts };
-        delete next[categoryId];
-        return next;
-      });
-      await mutateBudgets();
-    } catch (budgetError) {
-      setErrorMessage(budgetError instanceof Error ? budgetError.message : "Não foi possível guardar o orçamento.");
-    } finally {
-      setSavingBudgetId(null);
-    }
-  };
 
   const createCategory = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -287,54 +225,6 @@ export default function CategoriesPage() {
                         {typeOptions.find((option) => option.value === category.type)?.label ?? category.type}
                         {category.affects_loan ? " · afeta empréstimo" : ""}
                       </p>
-                      {category.type === "expense" && budgetData && (
-                        <div className="mt-2 w-full space-y-2 sm:min-w-64">
-                          {budgetByCategory.has(category.id) && (
-                            <BudgetBar
-                              label={`Orçamento mensal de ${category.name}`}
-                              spent={spentByCategory.get(category.id) ?? 0}
-                              budget={budgetByCategory.get(category.id) ?? 0}
-                            />
-                          )}
-                          {canEditBudgets ? (
-                            <form
-                              className="flex items-end gap-2"
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                void saveBudget(category.id);
-                              }}
-                            >
-                              <label className="space-y-1" htmlFor={`budget-${category.id}`}>
-                                <span className="label !mb-0">Orçamento mensal (€)</span>
-                                <input
-                                  id={`budget-${category.id}`}
-                                  className="input"
-                                  type="text"
-                                  inputMode="decimal"
-                                  placeholder="Sem orçamento"
-                                  value={
-                                    budgetDrafts[category.id] ??
-                                    (budgetByCategory.has(category.id) ? String(budgetByCategory.get(category.id)) : "")
-                                  }
-                                  onChange={(event) =>
-                                    setBudgetDrafts((drafts) => ({ ...drafts, [category.id]: event.target.value }))
-                                  }
-                                />
-                              </label>
-                              <button
-                                type="submit"
-                                className="btn btn-ghost text-xs"
-                                disabled={savingBudgetId === category.id || budgetDrafts[category.id] === undefined}
-                                aria-label={`Guardar orçamento de ${category.name}`}
-                              >
-                                {savingBudgetId === category.id ? "A guardar..." : "Guardar"}
-                              </button>
-                            </form>
-                          ) : (
-                            !budgetByCategory.has(category.id) && <p className="text-xs text-slate-500">Sem orçamento mensal.</p>
-                          )}
-                        </div>
-                      )}
                     </div>
                     <div className="grid grid-cols-[minmax(96px,auto)_1fr_1fr] gap-2 sm:flex sm:items-center">
                       <label className="btn btn-ghost px-3 text-xs">
