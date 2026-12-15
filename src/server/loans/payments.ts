@@ -1,5 +1,5 @@
 import "server-only";
-import { ensureFamilyMember, getAccessibleAccountIds, todayIsoDate } from "@/lib/api-auth";
+import { ensureAccountsActive, ensureFamilyMember, getAccessibleAccountIds, todayIsoDate } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { CreateLoanPaymentInput } from "@/lib/validation/loan-payments";
 import type { RpcCaller } from "@/server/finance/rpc-errors";
@@ -80,6 +80,9 @@ export async function recordLoanPayment(
   if (input.bank_account_id && !accountIds.includes(input.bank_account_id)) {
     throw new LoanPaymentError(403, "Não tem acesso a esta conta.");
   }
+
+  const active = await ensureAccountsActive([loanAccountId, input.bank_account_id]);
+  if (!active.ok) throw new LoanPaymentError(active.status, active.error);
 
   const args = buildRecordLoanPaymentArgs(input, { userId, familyId, today: todayIsoDate() });
   const outcome = await callRecordLoanPaymentRpc(rpc, args);

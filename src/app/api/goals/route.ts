@@ -333,6 +333,11 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const activeAccount = await ensureAccountsActive([existingGoalAccountId]);
+    if (!activeAccount.ok) {
+      return NextResponse.json({ error: activeAccount.error }, { status: activeAccount.status });
+    }
+
     const movement = await registerGoalMovement({
       operationId,
       familyId: resolved.familyId,

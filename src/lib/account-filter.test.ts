@@ -15,3 +15,10 @@ test("activeAccounts removes archived rows and keeps null or missing archived_at
 test("activeAccounts on an empty list returns an empty list", () => {
   assert.deepEqual(activeAccounts([]), []);
 });
+
+import { changedAccountIds } from "./account-filter";
+
+test("changedAccountIds returns only new, non-empty, distinct ids", () => {
+  assert.deepEqual(changedAccountIds([["a", "a"], ["b", "c"], [null, "c"], ["d", null], ["e", undefined]]), ["c"]);
+  assert.deepEqual(changedAccountIds([]), []);
+});

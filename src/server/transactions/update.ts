@@ -1,5 +1,6 @@
 import "server-only";
-import { ensureFamilyMember, getAccessibleAccountIds, getAccount, todayIsoDate } from "@/lib/api-auth";
+import { changedAccountIds } from "@/lib/account-filter";
+import { ensureAccountsActive, ensureFamilyMember, getAccessibleAccountIds, getAccount, todayIsoDate } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { TX_META_SELECT } from "@/lib/tx-meta";
 import type { UpdateTransactionInput } from "@/lib/validation/transactions";
@@ -103,6 +104,7 @@ export async function updateTransaction(
     const built = buildGoalMovePatch(existing, input, { goalId: plan.goalId, moveType: plan.moveType, today });
     if (!built.ok) throw new UpdateTransactionError(built.status, built.error);
     await assertAccountUsable(built.patch.bank_account_id, familyId, accessible);
+    await assertChangedAccountsActive(changedAccountIds([[existing.bank_account_id, built.patch.bank_account_id]]));
     patch = built.patch;
   } else {
     const memberCheck = checkExpenseMember(existing, input);
@@ -140,11 +142,18 @@ export async function updateTransaction(
       if (sourceProblem || destProblem) {
         throw new UpdateTransactionError(403, "Não tem acesso a uma das contas da transferência.");
       }
+      await assertChangedAccountsActive(
+        changedAccountIds([
+          [transfer.source_account_id, built.patch.source_account_id],
+          [transfer.dest_account_id, built.patch.dest_account_id],
+        ]),
+      );
       patch = built.patch;
     } else {
       const built = buildNormalPatch(existing, input);
       if (!built.ok) throw new UpdateTransactionError(built.status, built.error);
       await assertAccountUsable(built.patch.bank_account_id, familyId, accessible);
+      await assertChangedAccountsActive(changedAccountIds([[existing.bank_account_id, built.patch.bank_account_id]]));
       patch = built.patch;
     }
   }
@@ -159,4 +168,9 @@ async function assertAccountUsable(accountId: string, familyId: string, accessib
   if (problem === "not_found") throw new UpdateTransactionError(404, "Conta bancária não encontrada.");
   if (problem === "wrong_family") throw new UpdateTransactionError(400, "A conta bancária não pertence a esta família.");
   if (problem === "forbidden") throw new UpdateTransactionError(403, "Não tem acesso a esta conta.");
+}
+
+async function assertChangedAccountsActive(ids: string[]) {
+  const active = await ensureAccountsActive(ids);
+  if (!active.ok) throw new UpdateTransactionError(active.status, active.error);
 }
