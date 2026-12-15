@@ -153,6 +153,14 @@ const exportTransactionsToXls = (transactions: Transaction[]) => {
   URL.revokeObjectURL(url);
 };
 
+const monthBounds = (reference = new Date()) => {
+  const year = reference.getFullYear();
+  const month = reference.getMonth();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const last = new Date(year, month + 1, 0).getDate();
+  return { from: `${year}-${pad(month + 1)}-01`, to: `${year}-${pad(month + 1)}-${pad(last)}` };
+};
+
 export default function TransactionsPage() {
   const { selectedFamily, selectedAccount } = useAppState();
   const [filterAccountId, setFilterAccountId] = useState("");
@@ -162,6 +170,7 @@ export default function TransactionsPage() {
   const [filterDateFrom, setFilterDateFrom] = useState("");
   const [filterDateTo, setFilterDateTo] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [editingAmount, setEditingAmount] = useState("");
   const [editingDescription, setEditingDescription] = useState("");
@@ -202,6 +211,41 @@ export default function TransactionsPage() {
     },
     { revalidateOnFocus: false, shouldRetryOnError: false }
   );
+
+  // T601: CSV export of the visible transactions of the chosen period (both dates, else the current month).
+  const exportCsv = async () => {
+    if (!selectedFamily || exportingCsv) return;
+    const range = filterDateFrom && filterDateTo ? { from: filterDateFrom, to: filterDateTo } : monthBounds();
+    const params = new URLSearchParams({ familyId: selectedFamily.id, from: range.from, to: range.to });
+    if (filterAccountId) params.set("account_id", filterAccountId);
+    setExportingCsv(true);
+    setActionError(null);
+    try {
+      const headers = await getClientAuthHeaders();
+      const response = await fetch(`/api/transactions/export?${params.toString()}`, {
+        headers,
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(payload.error ?? "Não foi possível exportar o CSV.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `homefund-${range.from}-${range.to}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (exportError) {
+      setActionError(exportError instanceof Error ? exportError.message : "Não foi possível exportar o CSV.");
+    } finally {
+      setExportingCsv(false);
+    }
+  };
 
   const accountOptions = useMemo(
     () => [
@@ -393,6 +437,15 @@ export default function TransactionsPage() {
               <Link href="/dashboard" className="btn btn-ghost">
                 Adicionar a partir do painel
               </Link>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => void exportCsv()}
+                disabled={!selectedFamily || exportingCsv}
+                title="Exporta o período indicado em «De» e «Até» (sem datas, o mês atual)"
+              >
+                {exportingCsv ? "A exportar…" : "Exportar CSV"}
+              </button>
               <button
                 type="button"
                 className="btn btn-primary"
