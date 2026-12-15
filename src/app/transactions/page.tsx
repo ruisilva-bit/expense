@@ -427,19 +427,19 @@ export default function TransactionsPage() {
                 </button>
               ))}
             </div>
-            <PrettySelect
+            <PrettySelect aria-label="Filter by account"
               value={filterAccountId}
               onChange={setFilterAccountId}
               options={accountOptions}
               placeholder="All accounts"
             />
-            <PrettySelect
+            <PrettySelect aria-label="Filter by member"
               value={filterMemberId}
               onChange={setFilterMemberId}
               options={memberOptions}
               placeholder="All members"
             />
-            <PrettySelect
+            <PrettySelect aria-label="Filter by category"
               value={filterCategoryId}
               onChange={setFilterCategoryId}
               options={categoryOptions}
@@ -621,7 +621,7 @@ export default function TransactionsPage() {
         >
           <label className="space-y-1">
             <span className="text-xs font-medium text-slate-600">Account</span>
-            <PrettySelect
+            <PrettySelect aria-label="Account"
               value={editingAccountId}
               onChange={(nextAccountId) => {
                 setEditingAccountId(nextAccountId);
@@ -723,7 +723,7 @@ export default function TransactionsPage() {
                   </div>
                 </div>
               ) : (
-                <PrettySelect
+                <PrettySelect aria-label="Member"
                   value={editingAssignedTo}
                   onChange={(memberId) => {
                     setEditingAssignedTo(memberId);

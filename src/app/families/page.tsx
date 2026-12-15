@@ -283,7 +283,7 @@ export default function FamiliesPage() {
 
         <form action={handleCreateFamily} className="card editorial-form space-y-3 p-4">
           <p className="text-sm text-slate-600">Create family</p>
-          <input name="name" className="input" placeholder="Family name" required />
+          <input aria-label="Family name" name="name" className="input" placeholder="Family name" required />
           {createError && <p className="text-sm text-red-600">{createError}</p>}
           <button className="btn btn-primary w-fit" type="submit" disabled={isCreating || isAuthLoading}>
             {isCreating ? "Creating..." : "Create"}
@@ -535,8 +535,8 @@ export default function FamiliesPage() {
                 </div>
               )}
 
-              <input name="name" className="input" placeholder={newMemberKind === "system" ? "Nome do utilizador API" : "Nome do membro"} required />
-              <input
+              <input aria-label={newMemberKind === "system" ? "Nome do utilizador API" : "Nome do membro"} name="name" className="input" placeholder={newMemberKind === "system" ? "Nome do utilizador API" : "Nome do membro"} required />
+              <input aria-label={newMemberKind === "system" ? "Email de login do utilizador API" : "Email (opcional para utilizadores reais)"}
                 name="email"
                 type="email"
                 className="input"
@@ -544,7 +544,7 @@ export default function FamiliesPage() {
                 required={newMemberKind === "system"}
               />
               {newMemberKind === "system" && (
-                <input
+                <input aria-label="Password para autenticação API"
                   name="password"
                   type="password"
                   className="input"

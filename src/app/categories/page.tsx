@@ -292,7 +292,7 @@ export default function CategoriesPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1">
               <span className="label !mb-0">Type</span>
-              <PrettySelect
+              <PrettySelect aria-label="Type"
                 value={type}
                 onChange={(value) => setType(value as CategoryType)}
                 options={typeOptions}
@@ -363,7 +363,7 @@ export default function CategoriesPage() {
           </label>
           <label className="space-y-1">
             <span className="text-xs font-medium text-slate-600">Type</span>
-            <PrettySelect
+            <PrettySelect aria-label="Type"
               value={editingType}
               onChange={(value) => setEditingType(value as CategoryType)}
               options={typeOptions}

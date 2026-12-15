@@ -286,8 +286,8 @@ export default function AccountsPage() {
           <>
             <form action={createAccount} className="card editorial-form space-y-3 p-4">
               <p className="text-sm text-slate-600">Create account</p>
-              <input name="name" className="input" placeholder="Account name" required />
-              <input name="balance" type="number" step="0.01" className="input" placeholder="Starting balance" />
+              <input aria-label="Account name" name="name" className="input" placeholder="Account name" required />
+              <input aria-label="Starting balance" name="balance" type="number" step="0.01" className="input" placeholder="Starting balance" />
               <button className="btn btn-primary w-fit">Create</button>
               {createError && <p className="text-sm text-red-600">{createError}</p>}
               {transactionsError && (

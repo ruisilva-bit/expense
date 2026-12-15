@@ -231,7 +231,11 @@ export function PrettySelect({
                   data-focused={index === activeIndex}
                   onMouseDown={(event) => event.preventDefault()}
                   onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => choose(index)}
+                  onClick={(event) => {
+                    // Prevent an enclosing <label> from re-activating the button after selection.
+                    event.preventDefault();
+                    choose(index);
+                  }}
                 >
                   {option.color && (
                     <span

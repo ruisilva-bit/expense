@@ -360,9 +360,9 @@ export default function RecurringPage() {
               <form onSubmit={createRecurring} className="space-y-4">
                 {errorMessage && <div className="status-banner status-banner-error">{errorMessage}</div>}
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <PrettySelect value={accountId} onChange={setAccountId} options={accountSelectOptions} placeholder="Choose account" />
-                  <PrettySelect value={categoryId} onChange={setCategoryId} options={categorySelectOptions} placeholder="No category" />
-                  <input
+                  <PrettySelect aria-label="Account" value={accountId} onChange={setAccountId} options={accountSelectOptions} placeholder="Choose account" />
+                  <PrettySelect aria-label="Category" value={categoryId} onChange={setCategoryId} options={categorySelectOptions} placeholder="No category" />
+                  <input aria-label="Amount"
                     className="input"
                     type="number"
                     step="0.01"
@@ -417,7 +417,7 @@ export default function RecurringPage() {
                         </div>
                       </div>
                     ) : (
-                      <PrettySelect
+                      <PrettySelect aria-label="Member"
                         value={memberId}
                         onChange={setMemberId}
                         options={memberSelectOptions}
@@ -430,7 +430,7 @@ export default function RecurringPage() {
                       </p>
                     )}
                     {canApplyAllSharedMembers && !applyToAllSharedMembers && (
-                      <PrettySelect
+                      <PrettySelect aria-label="Member"
                         value={memberId}
                         onChange={setMemberId}
                         options={memberSelectOptions}
@@ -450,7 +450,7 @@ export default function RecurringPage() {
                       onChange={(event) => setEveryInterval(event.target.value)}
                       required
                     />
-                    <PrettySelect
+                    <PrettySelect aria-label="Unit"
                       value={everyUnit}
                       onChange={(value) => setEveryUnit(value as FrequencyUnit)}
                       options={frequencyUnitOptions}
@@ -464,7 +464,7 @@ export default function RecurringPage() {
                     No members have visibility to the selected account.
                   </p>
                 )}
-                <input
+                <input aria-label="Description"
                   className="input"
                   placeholder="Description"
                   value={description}
@@ -616,7 +616,7 @@ export default function RecurringPage() {
             </label>
             <label className="space-y-1">
               <span className="text-xs font-medium text-slate-600">Unit</span>
-              <PrettySelect
+              <PrettySelect aria-label="Unit"
                 value={editingUnit}
                 onChange={(value) => setEditingUnit(value as FrequencyUnit)}
                 options={frequencyUnitOptions}

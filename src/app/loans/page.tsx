@@ -457,7 +457,7 @@ export default function LoansPage() {
           </label>
           <div className="space-y-1">
             <span className="label !mb-0">Account</span>
-            <PrettySelect
+            <PrettySelect aria-label="Account"
               value={accountId}
               onChange={setAccountId}
               options={accountOptions}
