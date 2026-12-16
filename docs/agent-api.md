@@ -89,3 +89,37 @@ curl -s "https://<o-teu-dominio>/api/monthly-close/rules?familyId=<familyId>" \
 ```
 
 Os eventos são `{ id, name, month, day, amount }`. Criar, alterar e eliminar eventos (`POST`, `PATCH`, `DELETE` em `/api/monthly-close/events`) e alterar as regras (`PUT /api/monthly-close/rules`) é reservado aos proprietários da família.
+
+## 6. Histórico de rendimentos por pessoa
+
+Quanto cada pessoa recebeu por mês (últimos 12 meses) e por ano, separado em salário, subsídio de alimentação e outros rendimentos.
+
+```bash
+curl -s "https://<o-teu-dominio>/api/monthly-close/income-history?familyId=<familyId>&month=2026-12-01" \
+  -H "Authorization: Bearer <token do utilizador Agent>"
+```
+
+- `month` (opcional): último mês da janela de 12 meses. Por omissão, o mês corrente.
+- Cada rendimento conta no seu `reference_month`; sem ele, no mês da data (a partir do dia 20, no mês seguinte).
+- Contam as receitas de todas as contas a que o utilizador tem acesso, incluindo contas arquivadas. Transferências não contam.
+- A categoria «Salário» conta como salário, «Subsídio de alimentação» como subsídio; as restantes contam como outros.
+
+Resposta (valores em cêntimos):
+
+```json
+{
+  "month": "2026-12-01",
+  "months": ["2026-01-01", "…", "2026-12-01"],
+  "years": ["2026", "2025"],
+  "people": [
+    {
+      "memberId": "<memberId>",
+      "name": "Rui",
+      "months": [{ "month": "2026-12-01", "salaryCents": 200000, "allowanceCents": 15000, "otherCents": 0, "totalCents": 215000 }],
+      "years": [{ "year": "2026", "salaryCents": 2400000, "allowanceCents": 180000, "otherCents": 0, "totalCents": 2580000 }]
+    }
+  ]
+}
+```
+
+As pessoas com conta pessoal aparecem primeiro, mesmo sem rendimentos. Rendimentos de outros membros aparecem numa entrada própria; rendimentos sem membro aparecem em «Sem membro» (`memberId: null`).

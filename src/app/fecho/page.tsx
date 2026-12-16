@@ -5,6 +5,7 @@ import useSWR, { mutate as globalMutate } from "swr";
 import { ConfirmDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
 import { ClosePlanView } from "@/components/ClosePlanView";
+import { IncomeHistory } from "@/components/IncomeHistory";
 import { PrettySelect } from "@/components/PrettySelect";
 import { useAppState } from "@/context/AppState";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
@@ -322,6 +323,8 @@ export default function ClosePage() {
                 {hasDeficit && <p className="text-sm" style={{ color: "var(--danger-text)" }}>Não é possível confirmar enquanto houver défice.</p>}
               </>
             )}
+
+            {familyId && month && <IncomeHistory familyId={familyId} month={month} />}
           </>
         )}
       </main>
