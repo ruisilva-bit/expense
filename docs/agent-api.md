@@ -110,6 +110,7 @@ Passo comum: ter `familyId`, o id da conta Conjunta, e procurar a categoria pelo
 | «Muda o Continente de ontem para 23,40» | listar com `dateFrom`/`dateTo`, `PATCH /api/transactions` `{ transactionId, amount: 23.4 }` |
 | «Fecho de janeiro» | `GET /api/monthly-close?familyId=…&month=2026-01-01` (ver se já está fechado) → `POST /api/monthly-close?preview=1` com os rendimentos → mostrar o plano → só com confirmação `POST /api/monthly-close` com o mesmo corpo |
 | «Quanto ganhou o Rui este ano?» | `GET /api/monthly-close/income-history?familyId=…` → `people[].years[]` |
+| «Paguei o seguro do Audi 245€ da poupança» | `GET /api/goals` → poupança pelo nome; `PATCH /api/goals` `movement_type: "spend"` com `Idempotency-Key` novo (receita completa em §10.1). Não conta para os fixos do mês |
 | «Paguei 350 do empréstimo do carro» | `GET /api/loans` para o `loanId`; `POST /api/loan-payments` `{ loanId, amount: 350, bank_account_id: <conta> }` |
 
 Regras práticas: não inventar categorias (listar primeiro); repetir um pedido de criação **cria um duplicado** (só os movimentos de poupanças são idempotentes), por isso, depois de um erro de rede, listar antes de repetir; pedir confirmação antes de `DELETE` e de confirmar um fecho.
@@ -277,8 +278,9 @@ curl -s -o movimentos.csv "https://<o-teu-dominio>/api/transactions/export?famil
 
 Campos principais (valores em **cêntimos**):
 
-- `summary.spentCents`, `summary.fixedCents`, `summary.availableCents`;
-- `summary.byCategory[]`: `{ categoryId, name, color, cents, share }` com `share` = percentagem inteira 0–100 (a soma dá 100);
+- `summary.spentCents`, `summary.fixedCents`, `summary.availableCents`: o gasto **contra os fixos** do mês. As despesas pagas com poupanças (`spend`, §10.1) **não** contam aqui, nem em `perAccount`, `lastSixMonths` ou `analysis.points[].spend`;
+- `summary.savingsPaidCents`: total pago com poupanças no mês, no `scope` pedido (0 se nada);
+- `summary.byCategory[]`: `{ categoryId, name, color, cents, fromSavingsCents, share }`. Inclui **todas** as despesas do mês, também as pagas com poupanças; `fromSavingsCents` é a parte de `cents` paga com poupanças; `share` = percentagem inteira 0–100 sobre `spentCents + savingsPaidCents` (a soma dá 100);
 - `summary.incomeByMember[]`, `summary.perAccount[]`;
 - `accounts[]` (com `balanceCents`), `pendingRecurring { paidCount, totalCents, items[] }`, `savings { totalCents, goals[] }`, `lastSixMonths`, `analysis`;
 - listas de apoio: `members`, `categories`, `loans`, `wizardAccounts`, `category_usage`.
@@ -289,8 +291,8 @@ curl -s "https://<o-teu-dominio>/api/dashboard?familyId=<familyId>&month=2026-12
 
 ```json
 { "month": "2026-12-01", "scope": "<contaConjunta>",
-  "summary": { "spentCents": 84500, "fixedCents": 65000, "availableCents": -19500,
-    "byCategory": [ { "categoryId": "<id>", "name": "Supermercado", "color": "#0f8b7e", "cents": 43940, "share": 52 } ] } }
+  "summary": { "spentCents": 84500, "fixedCents": 65000, "availableCents": -19500, "savingsPaidCents": 24500,
+    "byCategory": [ { "categoryId": "<id>", "name": "Supermercado", "color": "#0f8b7e", "cents": 43940, "fromSavingsCents": 0, "share": 40 } ] } }
 ```
 
 ## 9. Orçamentos — `/api/budgets`
@@ -302,7 +304,7 @@ curl -s "https://<o-teu-dominio>/api/dashboard?familyId=<familyId>&month=2026-12
 
 ## 10. Poupanças — `/api/goals`
 
-**GET** `?familyId=<id>[&goalId=<id>]` → `{ "goals": [ { id, name, target_amount, current_amount, deadline: "AAAA-MM-DD"|null, bank_account_id } ] }` (ou `{ goal }` com `goalId`; `404` se não existir). Valores em euros.
+**GET** `?familyId=<id>[&goalId=<id>]` → `{ "goals": [ { id, name, target_amount, current_amount, deadline: "AAAA-MM-DD"|null, bank_account_id, is_annual, annual_since: "AAAA-MM-DD"|null } ] }` (ou `{ goal }` com `goalId`; `404` se não existir). Valores em euros.
 
 **POST** `{ familyId, bank_account_id (ou accountId), name (1–120), target_amount (>0), current_amount? (≥0, 0), deadline? }` → `201 { goal }`.
 
@@ -332,6 +334,75 @@ curl -s -X PATCH "https://<o-teu-dominio>/api/goals" \
 Erros específicos: `409` saldo insuficiente na poupança, `404` poupança ou registo associado inexistente, `503` movimentos seguros não instalados (nada alterado).
 
 **DELETE** `{ goalId }` → `{ "success": true }`.
+
+### 10.1 Pagar com a poupança (`spend`)
+
+Para pagar uma despesa com o dinheiro já poupado (ex.: seguro anual do carro, IUC), sem estragar o valor fixo mensal (ex.: os 650 € da Conjunta). Faz, numa só operação atómica:
+
+- cria uma **despesa** (`type: "expense"`) na conta da poupança, ligada à poupança (`goal_id`, `goal_move_type: "spend"`);
+- desconta o valor do saldo da poupança (`current_amount`) e do saldo da conta;
+- se a categoria afetar um empréstimo, desconta também o empréstimo indicado.
+
+A conta é sempre a da própria poupança (`bank_account_id` da poupança); não se escolhe outra.
+
+**Pedido** — `PATCH /api/goals`, cabeçalhos `Authorization: Bearer <token>`, `Content-Type: application/json` e `Idempotency-Key: <UUID v4 novo>`:
+
+| Campo | Obrigatório | Notas |
+| --- | --- | --- |
+| `goalId` | sim | id da poupança (de `GET /api/goals`) |
+| `movement_type` | sim | `"spend"` |
+| `movement_amount` | sim | **euros** (número, ponto decimal), > 0 e ≤ `current_amount` da poupança |
+| `movement_date` | não | `AAAA-MM-DD`; por omissão hoje. É a data da despesa (conta no mês dessa data) |
+| `movement_category_id` | recomendado | categoria de **despesa** (`GET /api/categories`, `type: "expense"`). Sem categoria aparece como «Despesa da poupança» |
+| `movement_loan_id` | só se a categoria tiver `affects_loan: true` | id do empréstimo; sem ele: `400` |
+| `movement_description` | não | texto livre, ex. `"Seguro anual Audi"` |
+| `movement_assigned_to` | não | membro (id de `family_members`); normalmente omitir |
+
+```bash
+curl -s -X PATCH "https://<o-teu-dominio>/api/goals" \
+  -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 0b7d6c2e-5a1f-4c3e-9d8b-2f6a1e4c7b90" \
+  -d '{ "goalId": "<goalId>", "movement_type": "spend", "movement_amount": 245,
+        "movement_date": "2026-12-16", "movement_category_id": "<categoriaSeguro>",
+        "movement_description": "Seguro anual Audi" }'
+```
+
+Resposta `200` (euros):
+
+```json
+{ "goal": { "id": "<goalId>", "name": "Seguro Audi", "target_amount": 245, "current_amount": 0,
+    "deadline": "2026-12-31", "bank_account_id": "<contaConjunta>", "is_annual": true, "annual_since": "2026-01-01" },
+  "replayed": false }
+```
+
+Repetir o mesmo pedido com a mesma chave (ex.: depois de um erro de rede) devolve `replayed: true` sem duplicar. Uma operação nova precisa sempre de uma chave nova.
+
+**Erros**
+
+| Estado | Mensagem | Quando / o que fazer |
+| --- | --- | --- |
+| 400 | `É necessária uma chave Idempotency-Key UUID v4 para movimentos financeiros.` | Falta o cabeçalho ou não é UUID v4 |
+| 400 | `O montante do movimento tem de ser superior a zero.` | `movement_amount` ≤ 0 ou inválido |
+| 400 | `Os dados do movimento são inválidos...` | Ex.: categoria de empréstimo sem `movement_loan_id` |
+| 400 | `Não combine um movimento financeiro com alterações aos detalhes da poupança.` | Corpo com `name`, `target_amount`, etc. |
+| 403 | `Não tem acesso à conta desta poupança.` | Conta escondida ao utilizador |
+| 404 | `Poupança não encontrada.` / `A poupança ou um dos registos associados já não existe.` | `goalId`, categoria ou empréstimo inexistentes |
+| 404 | `Conta não encontrada.` | A conta da poupança está **arquivada**: nada foi alterado |
+| 409 | `A poupança não tem saldo suficiente para esse movimento.` | `movement_amount` > `current_amount`. Dizer ao utilizador o saldo disponível; não repetir com outro valor sem confirmação |
+| 409 | `Esta chave de operação já foi usada com dados diferentes.` | Chave reutilizada com outro corpo: gerar uma nova |
+
+**Como aparece no painel** (`GET /api/dashboard`): a despesa **não conta** para `spentCents`/`availableCents` (o anel e o «Disponível» dos 650 € ficam iguais), nem para `perAccount`, «gasto vs fixos» dos 6 meses ou «Gastos por conta» da análise. Aparece em «Por categoria» (`byCategory[].fromSavingsCents`, com a indicação «pago com poupanças») e na linha «Pago com poupanças este mês» (`summary.savingsPaidCents`). Na lista de movimentos aparece como despesa normal da conta.
+
+**Poupanças anuais** (`is_annual: true`): uma despesa `spend` com data igual ou posterior a `annual_since`, feita nos 12 meses até ao prazo, conta como o pagamento desse ano. O `PATCH` não altera o `deadline`; é o fecho mensal seguinte que o avança um ano e recalcula a reserva mensal: o ciclo recomeça para o próximo ano.
+
+**Receita Telegram — «Paguei o seguro do Audi 245€ da poupança»**
+
+1. `GET /api/goals?familyId=<familyId>` e escolher a poupança cujo `name` contém «Audi» ou «seguro» (sem distinguir maiúsculas nem acentos). Se houver mais do que uma, ou nenhuma, perguntar qual.
+2. Verificar `current_amount ≥ 245`; se não, responder «A poupança X só tem Y € disponíveis» e parar.
+3. `GET /api/categories?familyId=<familyId>` e escolher a categoria de despesa mais próxima (ex.: «Seguro automóvel», «Carro»). Não inventar categorias.
+4. Gerar um UUID v4 novo e enviar `PATCH /api/goals` com `movement_type: "spend"`, `movement_amount: 245`, `movement_category_id`, `movement_description: "Seguro Audi"` e `movement_date` = hoje (Europe/Lisbon) ou a data dita.
+5. Se a ligação falhar sem resposta, repetir **com a mesma chave** e o mesmo corpo.
+6. Responder: «Registado: 245 € pagos com a poupança Seguro Audi (fica com 0 €). Não conta para os 650 € do mês.»
 
 ## 11. Empréstimos — `/api/loans` e `/api/loan-payments`
 
