@@ -45,7 +45,6 @@ Autorização: «membro» = qualquer membro da família (o Agent é membro); «d
 | POST | `/api/monthly-close/<closeId>/void` | membro | Anular fecho |
 | GET / PUT | `/api/monthly-close/rules` | membro / dono | Regras do fecho |
 | GET / POST / PATCH / DELETE | `/api/monthly-close/events` | membro / dono | Eventos anuais |
-| GET | `/api/monthly-close/income-history` | membro | Rendimentos por pessoa (mês e ano) |
 
 Criar, alterar e eliminar famílias e membros (`POST/PATCH/DELETE /api/families` e `/api/family-members`) é reservado a donos e não é para o agente.
 
@@ -110,7 +109,6 @@ Passo comum: ter `familyId`, o id da conta Conjunta, e procurar a categoria pelo
 | «Apaga o último movimento» | listar com `pageSize=1`, confirmar com o utilizador, `DELETE /api/transactions` com `transactionId` |
 | «Muda o Continente de ontem para 23,40» | listar com `dateFrom`/`dateTo`, `PATCH /api/transactions` `{ transactionId, amount: 23.4 }` |
 | «Fecho de janeiro» | `GET /api/monthly-close?familyId=…&month=2026-01-01` (ver se já está fechado) → `POST /api/monthly-close?preview=1` com os rendimentos → mostrar o plano → só com confirmação `POST /api/monthly-close` com o mesmo corpo |
-| «Quanto ganhou o Rui este ano?» | `GET /api/monthly-close/income-history?familyId=…` → `people[].years[]` |
 | «Paguei o seguro do Audi 245€ da poupança» | `GET /api/goals` → poupança pelo nome; `PATCH /api/goals` `movement_type: "spend"` com `Idempotency-Key` novo (receita completa em §10.1). Não conta para os fixos do mês |
 | «Paguei 600 do terreno com a poupança» (sem poupança própria) | `POST /api/transactions` `type: "expense"`, categoria «Terreno 🏡», `paid_from_savings: true`. Fica fora dos fixos e aparece em «Pago com poupanças» no painel; não mexe em nenhuma poupança |
 | «Essa despesa foi paga com poupanças» / «afinal não foi» | `PATCH /api/transactions` `{ transactionId, paid_from_savings: true }` ou `false` (só a marca muda; saldos intactos) |
@@ -557,40 +555,6 @@ Os eventos são `{ id, name, month, day, amount }`. Criar, alterar e eliminar ev
 - `accounts` (máx. 50) e `goals` (máx. 200): listas, possivelmente vazias, sem contas nem poupanças repetidas (`400` `Conta repetida nas regras.` / `Poupança repetida nas regras.`).
 - `remainderGoalId` (UUID, obrigatório): poupança que recebe o que sobrar. `eventsGoalId` (UUID ou `null`, obrigatório no corpo): poupança que recebe a reserva dos eventos anuais.
 - Resposta: `{ "success": true }`.
-
-### Histórico de rendimentos por pessoa
-
-Quanto cada pessoa recebeu por mês (últimos 12 meses) e por ano, separado em salário, subsídio de alimentação e outros rendimentos.
-
-```bash
-curl -s "https://<o-teu-dominio>/api/monthly-close/income-history?familyId=<familyId>&month=2026-12-01" \
-  -H "Authorization: Bearer <token>"
-```
-
-- `month` (opcional): último mês da janela de 12 meses. Por omissão, o mês corrente.
-- Cada rendimento conta no seu `reference_month`; sem ele, no mês da data (a partir do dia 20, no mês seguinte).
-- Contam as receitas de todas as contas a que o utilizador tem acesso, incluindo contas arquivadas. Transferências não contam.
-- A categoria «Salário» conta como salário, «Subsídio de alimentação» como subsídio; as restantes contam como outros.
-
-Resposta (valores em cêntimos):
-
-```json
-{
-  "month": "2026-12-01",
-  "months": ["2026-01-01", "…", "2026-12-01"],
-  "years": ["2026", "2025"],
-  "people": [
-    {
-      "memberId": "<memberId>",
-      "name": "Rui",
-      "months": [{ "month": "2026-12-01", "salaryCents": 200000, "allowanceCents": 15000, "otherCents": 0, "totalCents": 215000 }],
-      "years": [{ "year": "2026", "salaryCents": 2400000, "allowanceCents": 180000, "otherCents": 0, "totalCents": 2580000 }]
-    }
-  ]
-}
-```
-
-As pessoas com conta pessoal aparecem primeiro, mesmo sem rendimentos. Rendimentos de outros membros aparecem numa entrada própria; rendimentos sem membro aparecem em «Sem membro» (`memberId: null`).
 
 ## Notas finais
 

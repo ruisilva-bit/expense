@@ -28,8 +28,6 @@ export const closeMonthSchema = z
 
 export const closeQuerySchema = z.object({ familyId: requiredId, month: closeMonthSchema });
 
-/** `GET /api/monthly-close/income-history`: `month` (last of the 12 months) defaults to the current one. */
-export const incomeHistoryQuerySchema = z.object({ familyId: requiredId, month: closeMonthSchema.optional() });
 
 const incomeSchema = z.object({
   memberId: requiredId,
