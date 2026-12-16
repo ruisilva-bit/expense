@@ -5,7 +5,7 @@ Referência de todos os endpoints que o utilizador de sistema **Agent** (o agent
 Convenções gerais:
 
 - `https://<o-teu-dominio>` é o endereço da aplicação; `<token>` é o token do Agent; `<familyId>` é o identificador da família.
-- **Montantes em euros** (número JSON, máximo 2 casas decimais, por exemplo `21` ou `23.4`), exceto onde o campo termina em `Cents` (cêntimos inteiros, só em respostas do fecho mensal, do painel e do histórico de rendimentos).
+- **Montantes em euros** (número JSON, máximo 2 casas decimais, por exemplo `21` ou `23.4`), exceto onde o campo termina em `Cents` (cêntimos inteiros, só em respostas do fecho mensal e do painel).
 - **Datas** `AAAA-MM-DD`. O **mês** do fecho e do painel é sempre o primeiro dia (`AAAA-MM-01`); em `/api/budgets` é `AAAA-MM`. «Hoje» é o dia em Europe/Lisbon.
 - Os ids são UUID. Os pedidos com corpo usam `Content-Type: application/json`.
 - Respostas de erro: `{ "error": "mensagem em PT-PT" }`; erros de validação: `{ "error": "Dados inválidos.", "fields": [{ "path": "amount", "message": "..." }] }`; erros inesperados trazem `error` genérico («Ocorreu um erro. Tente novamente.») mais `requestId` (a causa fica só no registo do servidor). Esta resposta genérica pode vir com `400`, `404`, `409`, `500` ou `503`, conforme a rota: o agente deve decidir pelo estado HTTP e, quando existir, pelo `code`, nunca pelo texto de `error`.
