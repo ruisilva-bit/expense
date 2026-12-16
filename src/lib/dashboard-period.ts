@@ -2,13 +2,13 @@
  * The dashboard over a period of whole months (one month, or the 12 months of a calendar year).
  * Pure (no I/O, no "server-only"): shared by /api/dashboard?period=year and the tests. Same rules as
  * dashboard-month.ts: budget spending by date (savings-paid apart), income by reference month, money
- * in integer cents, months `YYYY-MM-01`. The fixed budget of a period is the monthly fixed amount
- * times the number of months (a year: fixed x 12).
+ * in integer cents, months `YYYY-MM-01`. The fixed budget of a period is the sum of the fixed amounts
+ * in force in each of its months (SQL 33: they are versioned by month); without a `fixedAt`, the
+ * accounts' `fixedCents` is used for every month.
  */
 import {
   addMonths,
   categorySlices,
-  fixedCentsOf,
   incomeByMemberOf,
   incomeLoadEnd,
   isBudgetSpendingRow,
@@ -23,6 +23,20 @@ import {
 import type { CloseAccountRule } from "./monthly-close";
 
 export type DashboardPeriod = "month" | "year";
+
+/** Fixed amount (cents) of an account in force in a month (YYYY-MM-01); 0 when none. */
+export type FixedAt = (accountId: string, month: string) => number;
+
+const constantFixed = (accounts: CloseAccountRule[]): FixedAt => {
+  const byId = new Map(accounts.map((a) => [a.accountId, a.fixedCents]));
+  return (accountId) => byId.get(accountId) ?? 0;
+};
+
+/** Fixed amount of the scope in `month`. */
+function scopeFixedAt(accounts: CloseAccountRule[], scope: DashboardAccountKey, month: string, fixedAt: FixedAt) {
+  if (scope === "all") return accounts.reduce((sum, a) => sum + fixedAt(a.accountId, month), 0);
+  return accounts.some((a) => a.accountId === scope) ? fixedAt(scope, month) : 0;
+}
 
 /** A calendar year as `YYYY`. */
 export const isYear = (value: string | null | undefined): value is string => Boolean(value && /^\d{4}$/.test(value));
@@ -50,17 +64,21 @@ function periodSpendingRows(rows: DashboardTxRow[], ids: Set<string>, months: Se
 const scopeIds = (accounts: CloseAccountRule[], scope: DashboardAccountKey) =>
   scope === "all" ? new Set(accounts.map((a) => a.accountId)) : new Set([scope]);
 
-/** summarizeMonth over several months: fixed = monthly fixed x months; one month gives the same result. */
+/**
+ * summarizeMonth over several months: fixed = the sum of the fixed amounts in force in each month (one
+ * month gives the same result).
+ */
 export function summarizePeriod(
   rows: DashboardTxRow[],
   accounts: CloseAccountRule[],
   months: string[],
   scope: DashboardAccountKey,
+  fixedAt: FixedAt = constantFixed(accounts),
 ): MonthSummary {
   const monthKeys = new Set(months.map((m) => m.slice(0, 7)));
-  const n = monthKeys.size;
+  const uniqueMonths = [...monthKeys].map((k) => `${k}-01`);
   const allSpending = periodSpendingRows(rows, scopeIds(accounts, scope), monthKeys);
-  const fixedCents = fixedCentsOf(accounts, scope) * n;
+  const fixedCents = uniqueMonths.reduce((sum, m) => sum + scopeFixedAt(accounts, scope, m, fixedAt), 0);
   const budgetRows = allSpending.filter((r) => !isSavingsPaidRow(r));
   const savingsRows = allSpending.filter(isSavingsPaidRow);
   const spentCents = sumCents(budgetRows);
@@ -69,7 +87,7 @@ export function summarizePeriod(
     scope === "all"
       ? accounts.map((a) => {
           const spent = sumCents(budgetRows.filter((r) => r.bank_account_id === a.accountId));
-          const fixed = a.fixedCents * n;
+          const fixed = uniqueMonths.reduce((sum, m) => sum + fixedAt(a.accountId, m), 0);
           return { accountId: a.accountId, name: a.name, fixedCents: fixed, spentCents: spent, availableCents: fixed - spent };
         })
       : [];
@@ -86,26 +104,38 @@ export function summarizePeriod(
   };
 }
 
-/** The calendar year `year` (`YYYY`): spending dated in the year vs fixed x 12, income by reference month. */
-export const summarizeYear = (rows: DashboardTxRow[], accounts: CloseAccountRule[], year: string, scope: DashboardAccountKey) =>
-  summarizePeriod(rows, accounts, yearMonths(year), scope);
+/**
+ * The calendar year `year` (`YYYY`): spending dated in the year vs the sum of the 12 monthly fixed
+ * amounts, income by reference month.
+ */
+export const summarizeYear = (
+  rows: DashboardTxRow[],
+  accounts: CloseAccountRule[],
+  year: string,
+  scope: DashboardAccountKey,
+  fixedAt?: FixedAt,
+) => summarizePeriod(rows, accounts, yearMonths(year), scope, fixedAt);
 
-/** Budget spending (savings-paid excluded) per month of the scope, each with the monthly fixed amount. */
+/** Budget spending (savings-paid excluded) per month of the scope, each with the fixed amount in force that month. */
 export function monthlySpendSeries(
   rows: DashboardTxRow[],
   accounts: CloseAccountRule[],
   months: string[],
   scope: DashboardAccountKey,
+  fixedAt: FixedAt = constantFixed(accounts),
 ): { month: string; spentCents: number; fixedCents: number }[] {
   const ids = scopeIds(accounts, scope);
-  const fixedCents = fixedCentsOf(accounts, scope);
   const byMonth = new Map<string, number>();
   for (const r of rows) {
     if (!r.date || !r.bank_account_id || !ids.has(r.bank_account_id) || !isBudgetSpendingRow(r)) continue;
     const key = r.date.slice(0, 7);
     byMonth.set(key, (byMonth.get(key) ?? 0) + (toCents(r.amount) ?? 0));
   }
-  return months.map((month) => ({ month, spentCents: byMonth.get(month.slice(0, 7)) ?? 0, fixedCents }));
+  return months.map((month) => ({
+    month,
+    spentCents: byMonth.get(month.slice(0, 7)) ?? 0,
+    fixedCents: scopeFixedAt(accounts, scope, month, fixedAt),
+  }));
 }
 
 export type PaceStat = { label: string; cents?: number; count?: number };

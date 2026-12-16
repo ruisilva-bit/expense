@@ -11,6 +11,7 @@ import {
   yearLoadRange,
   yearMonths,
 } from "./dashboard-period";
+import { fixedForMonth, RULE_ORIGIN, type RuleVersion } from "./rule-versions";
 
 const accounts: CloseAccountRule[] = [
   { accountId: "conj", ownerMemberId: null, name: "Conjunta", fixedCents: 65000 },
@@ -154,6 +155,37 @@ test("monthlySpendSeries: budget spending per month of the scope with the monthl
   assert.equal(series[11].spentCents, 2500);
   assert.equal(monthlySpendSeries(rows, accounts, ["2026-01-01"], "all")[0].spentCents, 15000);
   assert.equal(monthlySpendSeries(rows, accounts, ["2026-01-01"], "all")[0].fixedCents, 95000);
+});
+
+test("fixed amounts versioned by month (SQL 33): per-month series, year = sum of the 12 months", () => {
+  // Conjunta: 650 until November 2026, 800 in December 2026; Rui: 150 from July 2026; Jéssica: none.
+  const versions: RuleVersion[] = [
+    { accountId: "conj", effectiveFrom: RULE_ORIGIN, amountCents: 65000 },
+    { accountId: "conj", effectiveFrom: "2026-12-01", amountCents: 80000 },
+    { accountId: "conj", effectiveFrom: "2027-01-01", amountCents: 65000 },
+    { accountId: "a-rui", effectiveFrom: "2026-07-01", amountCents: 15000 },
+  ];
+  const fixedAt = (id: string, m: string) => fixedForMonth(versions, id, m) ?? 0;
+  const rows = [row({ amount: 700, date: "2026-12-03" }), row({ amount: 100, date: "2026-06-03", bank_account_id: "a-rui" })];
+
+  const series = monthlySpendSeries(rows, accounts, ["2026-10-01", "2026-11-01", "2026-12-01", "2027-01-01"], "conj", fixedAt);
+  assert.deepEqual(series.map((p) => p.fixedCents), [65000, 65000, 80000, 65000], "a step in December only");
+  assert.deepEqual(
+    monthlySpendSeries(rows, accounts, ["2026-06-01", "2026-07-01"], "all", fixedAt).map((p) => p.fixedCents),
+    [65000, 80000],
+    "scope all: Rui's 150 counts from July",
+  );
+
+  const year = summarizeYear(rows, accounts, "2026", "all", fixedAt);
+  assert.equal(year.fixedCents, 11 * 65000 + 80000 + 6 * 15000, "sum of the 12 monthly values, not current x 12");
+  assert.deepEqual(
+    year.perAccount.map((a) => [a.accountId, a.fixedCents]),
+    [["conj", 11 * 65000 + 80000], ["a-rui", 6 * 15000], ["a-jes", 0]],
+  );
+  assert.equal(summarizeYear(rows, accounts, "2026", "conj", fixedAt).availableCents, 11 * 65000 + 80000 - 70000);
+  // One month gives the value in force that month.
+  assert.equal(summarizePeriod(rows, accounts, ["2026-12-01"], "conj", fixedAt).fixedCents, 80000);
+  assert.equal(summarizePeriod(rows, accounts, ["2026-11-01"], "conj", fixedAt).fixedCents, 65000);
 });
 
 test("paceStats month view: average per elapsed day and what is left per day (today included)", () => {
