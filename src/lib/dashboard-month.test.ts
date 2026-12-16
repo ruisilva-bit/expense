@@ -8,7 +8,10 @@ import {
   incomeLoadEnd,
   keepUpToMonthEnd,
   sharesOf,
+  isBudgetSpendingRow,
+  isSavingsPaidRow,
   isSpendingRow,
+  spendingRowsOf,
   summarizeMonth,
   type DashboardTxRow,
 } from "./dashboard-month";
@@ -36,7 +39,7 @@ const row = (over: Partial<DashboardTxRow>): DashboardTxRow => ({
   ...over,
 });
 
-test("spending excludes transfers, goal allocate and release; goal spend counts", () => {
+test("spending excludes transfers, goal allocate and release; goal spend is paid with savings, not the fixed budget", () => {
   const rows = [
     row({ amount: 100 }),
     row({ amount: 50, type: "transfer", transfer_id: "11111111-1111-4111-8111-111111111111", transfer_side: "source" }),
@@ -48,10 +51,16 @@ test("spending excludes transfers, goal allocate and release; goal spend counts"
     row({ amount: "abc" }),
   ];
   const s = summarizeMonth(rows, accounts, "2026-12-01", "conj");
-  assert.equal(s.spentCents, 10700);
+  assert.equal(s.spentCents, 10000);
+  assert.equal(s.savingsPaidCents, 700);
   assert.equal(isSpendingRow(rows[1]), false);
   assert.equal(isSpendingRow(rows[3]), false);
   assert.equal(isSpendingRow(rows[5]), true);
+  assert.equal(isSavingsPaidRow(rows[5]), true);
+  assert.equal(isBudgetSpendingRow(rows[5]), false);
+  assert.equal(isBudgetSpendingRow(rows[0]), true);
+  assert.equal(isSavingsPaidRow(rows[0]), false);
+  assert.equal(isSavingsPaidRow(rows[3]), false);
 });
 
 test("legacy tag-only goal allocate is not spending", () => {
@@ -205,4 +214,50 @@ test("share is an integer percentage 0-100 (52 means 52%, never 0.52)", () => {
   assert.deepEqual(s.byCategory.map((c) => c.share), [52, 48]);
   assert.deepEqual(sharesOf([52, 48]), [52, 48]);
   assert.equal(sharesOf([1, 1, 1]).reduce((a, b) => a + b, 0), 100);
+});
+
+const insurance = (over: Partial<DashboardTxRow> = {}) =>
+  row({ amount: 245, goal_id: "g-seguro", goal_move_type: "spend", category_id: "seg", category_name: "Seguro automóvel", ...over });
+
+test("savings-paid spend does not touch spent, available, ring or per-account availability", () => {
+  const rows = [row({ amount: 300 }), insurance()];
+  const conj = summarizeMonth(rows, accounts, "2026-12-01", "conj");
+  assert.equal(conj.spentCents, 30000);
+  assert.equal(conj.availableCents, 35000);
+  assert.equal(conj.savingsPaidCents, 24500);
+  const all = summarizeMonth(rows, accounts, "2026-12-01", "all");
+  assert.equal(all.spentCents, 30000);
+  assert.equal(all.savingsPaidCents, 24500);
+  assert.deepEqual(all.perAccount[0], { accountId: "conj", name: "Conjunta", fixedCents: 65000, spentCents: 30000, availableCents: 35000 });
+  // scope-aware: another account sees none of it
+  assert.equal(summarizeMonth(rows, accounts, "2026-12-01", "a-rui").savingsPaidCents, 0);
+});
+
+test("savings-paid spend appears in byCategory with fromSavingsCents; shares cover all spending", () => {
+  const rows = [
+    row({ amount: 100, category_id: "seg", category_name: "Seguro automóvel" }),
+    insurance({ amount: 300 }),
+    row({ amount: 100 }),
+  ];
+  const s = summarizeMonth(rows, accounts, "2026-12-01", "conj");
+  assert.deepEqual(
+    s.byCategory.map((c) => [c.categoryId, c.cents, c.fromSavingsCents, c.share]),
+    [
+      ["seg", 40000, 30000, 80],
+      ["super", 10000, 0, 20],
+    ],
+  );
+  assert.equal(s.byCategory.reduce((sum, c) => sum + c.share, 0), 100);
+});
+
+test("spendingRowsOf excludes savings-paid by default and includes it on request", () => {
+  const rows = [row({ amount: 10 }), insurance()];
+  assert.equal(spendingRowsOf(rows, accounts, "2026-12-01", "conj").length, 1);
+  assert.equal(spendingRowsOf(rows, accounts, "2026-12-01", "conj", { includeSavings: true }).length, 2);
+});
+
+test("analysisSeries per-account spending excludes savings-paid (consistent with the fixed budget)", () => {
+  const rows = [row({ amount: 10, date: "2026-12-03" }), insurance({ date: "2026-12-04" })];
+  const [dec] = analysisSeries(rows, accounts, ["2026-12-01"], "month");
+  assert.deepEqual(dec.spend, { conj: 1000 });
 });

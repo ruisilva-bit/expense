@@ -87,6 +87,9 @@ export function AnalysisPanel({
       ) : (
         <>
           <h3 className="m-0 text-[13px] font-semibold">Gastos por conta</h3>
+          <p className="m-0 -mt-1 text-[11px] text-[var(--foreground-muted)]">
+            Não inclui despesas pagas com poupanças (como no valor fixo).
+          </p>
           <GroupedBarChart
             data={toData((p) => p.spend)}
             series={spendSeries}

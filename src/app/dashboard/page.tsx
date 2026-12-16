@@ -161,6 +161,7 @@ export default function DashboardPage() {
                 spentCents={view.summary.spentCents}
                 fixedCents={view.summary.fixedCents}
                 availableCents={view.summary.availableCents}
+                savingsPaidCents={view.summary.savingsPaidCents ?? 0}
                 hasRule={hasRule}
                 color={scopeColor}
               />

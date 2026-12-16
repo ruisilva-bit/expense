@@ -16,12 +16,15 @@ export function SpendHero({
   availableCents,
   hasRule,
   color,
+  savingsPaidCents = 0,
 }: {
   spentCents: number;
   fixedCents: number;
   availableCents: number;
   hasRule: boolean;
   color: string;
+  /** Expenses paid with savings this month: shown apart, never counted against the fixed budget. */
+  savingsPaidCents?: number;
 }) {
   const showRing = hasRule && fixedCents > 0;
   const pct = showRing ? Math.round((spentCents / fixedCents) * 100) : 0;
@@ -75,6 +78,13 @@ export function SpendHero({
         <p className="m-0 text-xs text-[#B9BFCC]">
           {showRing ? `de ${eurCents(fixedCents)} fixos` : "Defina o valor fixo nas regras do fecho."}
         </p>
+        {savingsPaidCents > 0 && (
+          <p className="m-0 border-t border-[#343A4A] pt-2 text-xs text-[#B9BFCC]">
+            Pago com poupanças este mês:{" "}
+            <strong className={`font-semibold text-white ${numClass}`}>{eurCents(savingsPaidCents)}</strong>
+            <span className="block text-[11px]">Não conta para os fixos.</span>
+          </p>
+        )}
       </div>
     </section>
   );

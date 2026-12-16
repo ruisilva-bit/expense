@@ -32,11 +32,17 @@ const RULES: Array<[RegExp, keyof typeof ICONS]> = [
 export const categoryIcon = (name: string) => ICONS[RULES.find(([re]) => re.test(name))?.[1] ?? "tag"];
 
 export function CategoryShare({ byCategory }: { byCategory: MonthSummary["byCategory"] }) {
+  // Shares are computed over every expense of the month, savings-paid included, so they add up to 100%.
+  const hasSavings = byCategory.some((c) => (c.fromSavingsCents ?? 0) > 0);
   return (
     <Panel
       title="Por categoria"
       labelledBy="dash-categorias"
-      aside={<span className="text-xs text-[var(--foreground-muted)]">% do gasto do mês</span>}
+      aside={
+        <span className="text-xs text-[var(--foreground-muted)]">
+          {hasSavings ? "% das despesas (inclui poupanças)" : "% do gasto do mês"}
+        </span>
+      }
     >
       {!byCategory.length && <p className="m-0 text-sm text-[var(--foreground-muted)]">Ainda não há despesas neste mês.</p>}
       {byCategory.map((c) => {
@@ -66,6 +72,16 @@ export function CategoryShare({ byCategory }: { byCategory: MonthSummary["byCate
                 <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
               </div>
               <span className="text-[11px] text-[var(--foreground-muted)]">{pct.toLocaleString("pt-PT")}% do gasto</span>
+              {(c.fromSavingsCents ?? 0) > 0 && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-[var(--foreground-soft)]">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={ICONS.piggy} />
+                  </svg>
+                  {c.fromSavingsCents === c.cents
+                    ? "Pago com poupanças"
+                    : `Inclui ${eurCents(c.fromSavingsCents)} pago com poupanças`}
+                </span>
+              )}
             </div>
           </div>
         );
