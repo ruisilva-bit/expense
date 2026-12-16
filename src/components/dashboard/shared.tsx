@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatEur } from "@/lib/format";
 import type { MonthSummary } from "@/lib/dashboard-month";
 
-/** T708: the /api/dashboard payload (month view) as the page reads it. */
+/** T708: the /api/dashboard payload (month or year view) as the page reads it. */
 export type DashboardAccountView = {
   accountId: string;
   ownerMemberId: string | null;
@@ -14,17 +14,27 @@ export type DashboardAccountView = {
 export type PendingItem = { id: string; name: string; date: string; cents: number; accountId: string };
 export type SavingsGoal = { id: string; name: string; cents: number; color: string; accountId?: string };
 export type AnalysisPoint = { period: string; spend: Record<string, number>; income: Record<string, number> };
+export type SpendPoint = { month: string; spentCents: number; fixedCents: number };
 export type DashboardMonthPayload = {
   familyId: string;
+  /** Absent in answers of older servers: month. */
+  period?: "month" | "year";
+  /** Year view only (`YYYY`). */
+  year?: string;
+  /** Month view: the month; year view: January of the year. */
   month: string;
   today: string;
   scope: string;
   defaultScope: string;
   accounts: DashboardAccountView[];
   summary: MonthSummary;
-  pendingRecurring: { paidCount: number; totalCents: number; items: PendingItem[] };
+  /** null in the year view. */
+  pendingRecurring: { paidCount: number; totalCents: number; items: PendingItem[] } | null;
   savings: { totalCents: number; goals: SavingsGoal[] };
-  lastSixMonths: { month: string; spentCents: number; fixedCents: number }[];
+  /** Month view: the last 6 months. */
+  lastSixMonths?: SpendPoint[];
+  /** Year view: the 12 months of the year. */
+  months?: SpendPoint[];
   analysis: { granularity: "month" | "year"; points: AnalysisPoint[] };
   members: { id: string; name: string; user_id?: string | null }[];
   wizardAccounts: { id: string; name: string; is_shared: boolean; member_ids: string[] }[];
@@ -100,3 +110,23 @@ export function Panel({ title, aside, children, labelledBy }: { title?: string; 
 }
 
 export const numClass = "tabular-nums [font-family:var(--font-space-grotesk),var(--font-geist),sans-serif]";
+
+/** First `limit` items, and a "Ver mais / Ver menos" toggle when there are more (keeps cards short). */
+export function useShowMore<T>(items: T[], limit: number) {
+  const [open, setOpen] = useState(false);
+  const hidden = Math.max(0, items.length - limit);
+  return {
+    visible: open || hidden === 0 ? items : items.slice(0, limit),
+    toggle:
+      hidden > 0 ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="flex min-h-11 items-center self-start text-[13px] font-semibold text-[var(--accent-strong)]"
+        >
+          {open ? "Ver menos" : `Ver mais (${hidden})`}
+        </button>
+      ) : null,
+  };
+}

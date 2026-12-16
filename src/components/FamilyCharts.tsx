@@ -57,7 +57,7 @@ export function GroupedBarChart({
             wrapperStyle={{ fontSize: 12, color: "var(--foreground-soft)" }}
           />
           {series.map((s) => (
-            <Bar key={s.key} dataKey={s.key} name={s.key} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={18} />
+            <Bar key={s.key} dataKey={s.key} name={s.key} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
           ))}
         </BarChart>
       </SafeResponsiveContainer>

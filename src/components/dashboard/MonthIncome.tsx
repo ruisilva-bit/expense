@@ -7,9 +7,13 @@ const fmt = (cents: number) => eurCents(cents).replace(/\s?€$/, "");
 export function MonthIncome({
   incomeByMember,
   accounts,
+  title = "Entrou este mês",
+  emptyText = "Ainda não há rendimentos com referência a este mês.",
 }: {
   incomeByMember: MonthSummary["incomeByMember"];
   accounts: DashboardAccountView[];
+  title?: string;
+  emptyText?: string;
 }) {
   const colorByMember = new Map(accounts.filter((a) => a.ownerMemberId).map((a) => [a.ownerMemberId as string, a.color]));
   const people = incomeByMember.map((m, i) => ({
@@ -21,7 +25,7 @@ export function MonthIncome({
 
   return (
     <Panel
-      title="Entrou este mês"
+      title={title}
       labelledBy="dash-entrou"
       aside={<span className={`text-xl font-bold ${numClass}`}>{eurCents(total)}</span>}
     >
@@ -54,7 +58,7 @@ export function MonthIncome({
           </div>
         </>
       ) : (
-        <p className="m-0 text-sm text-[var(--foreground-muted)]">Ainda não há rendimentos com referência a este mês.</p>
+        <p className="m-0 text-sm text-[var(--foreground-muted)]">{emptyText}</p>
       )}
     </Panel>
   );

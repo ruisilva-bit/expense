@@ -1966,119 +1966,87 @@ html.dark .text-emerald-300 {
 }
 
 /*
- * Dashboard: DOM order is the phone order (and the screen-reader order); from 768px the
- * same blocks are placed with grid areas in 2 columns, from 1280px in 3.
+ * Dashboard, by order of interest. DOM order = phone order = screen-reader order:
+ * tabs, hero (spent / available), por categoria, recorrentes, pago com poupanças, poupanças,
+ * entrou, evolução, análise. From 768px two columns, from 1280px six tracks:
+ *   hero (full) / categorias 2/3 + recorrentes 1/3 / poupanças pagas, poupanças, entrou (thirds) /
+ *   evolução (full) / análise (full).
+ * Cards of the same row stretch to the row height (no holes); long lists use "Ver mais".
  */
 .dash-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
-  align-items: start;
+  align-items: stretch;
 }
 
 .dash-grid > * {
   min-width: 0;
 }
 
-/* Column wrappers are transparent below 1280px: blocks are placed by order / grid areas. */
-.dash-col {
-  display: contents;
+.dash-card {
+  display: flex;
+  flex-direction: column;
 }
 
-.dash-tabs { order: 0; }
-.dash-hero { order: 1; }
-.dash-avail { order: 2; }
-.dash-cats { order: 3; }
-.dash-fromsav { order: 4; }
-.dash-pending { order: 5; }
-.dash-savings { order: 6; }
-.dash-income { order: 7; }
-.dash-six { order: 8; }
-.dash-analysis { order: 9; }
+.dash-card > section {
+  flex: 1 1 auto;
+}
+
+/* Category rows: as many columns as fit (one in narrow cards, two or more in wide ones). */
+.dash-cat-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.875rem 1.5rem;
+}
 
 @media (min-width: 768px) {
   .dash-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas:
-      "tabs tabs"
-      "hero avail"
-      "cats pending"
-      "cats savings"
-      "cats income"
-      "six six"
-      "analysis analysis";
   }
 
-  .dash-grid[data-has-avail="false"] {
-    grid-template-areas:
-      "tabs tabs"
-      "hero hero"
-      "cats pending"
-      "cats savings"
-      "cats income"
-      "six six"
-      "analysis analysis";
+  .dash-tabs {
+    grid-column: 1 / -1;
+    justify-self: start;
+    width: 100%;
+    max-width: 36rem;
   }
 
-  /* Spare height from a tall left card goes to the last right-hand row, not between cards. */
-  .dash-grid { grid-template-rows: repeat(4, auto) 1fr auto auto; }
-  .dash-tabs { grid-area: tabs; justify-self: start; width: 100%; max-width: 36rem; }
-  .dash-hero { grid-area: hero; align-self: stretch; }
-  .dash-avail { grid-area: avail; align-self: stretch; }
-  .dash-cats { grid-area: cats; }
-  .dash-pending { grid-area: pending; }
-  .dash-savings { grid-area: savings; }
-  .dash-income { grid-area: income; }
-  .dash-six { grid-area: six; }
-  .dash-analysis { grid-area: analysis; }
-
-  .dash-hero > section,
-  .dash-avail > section {
-    height: 100%;
+  .dash-hero,
+  .dash-cats,
+  .dash-six,
+  .dash-analysis {
+    grid-column: 1 / -1;
   }
 
-  /* "Por categoria" and "Pago com poupanças" share the left column (no row gaps between them). */
-  .dash-col-a {
-    grid-area: cats;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    min-width: 0;
+  /* Year view has no recorrentes: poupanças pagas | poupanças, then entrou across. */
+  .dash-grid[data-period="year"] .dash-income {
+    grid-column: 1 / -1;
   }
-  .dash-col-a > * { grid-area: auto; }
 }
 
 @media (min-width: 1280px) {
-  .dash-grid,
-  .dash-grid[data-has-avail="false"] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: auto;
-  }
-
   .dash-grid {
-    grid-template-areas:
-      "tabs tabs tabs"
-      "hero hero avail"
-      "cats colb colc"
-      "analysis analysis analysis";
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
-  .dash-grid[data-has-avail="false"] {
-    grid-template-areas:
-      "tabs tabs tabs"
-      "hero hero hero"
-      "cats colb colc"
-      "analysis analysis analysis";
+  .dash-cats { grid-column: span 4; }
+  .dash-pending,
+  .dash-fromsav,
+  .dash-savings,
+  .dash-income,
+  .dash-grid[data-period="year"] .dash-income {
+    grid-column: span 2;
   }
 
-  .dash-col {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    min-width: 0;
+  .dash-grid[data-period="year"] .dash-cats {
+    grid-column: 1 / -1;
   }
-  .dash-col-a { grid-area: cats; }
-  .dash-col-b { grid-area: colb; }
-  .dash-col-c { grid-area: colc; }
-  .dash-col > * { grid-area: auto; }
+}
+
+/* Dark mode: the selected tab / period stands out from the dark surface (it was #1B1F2A on dark). */
+.dark .dash-tabs [aria-selected="true"],
+.dark .dash-seg [aria-pressed="true"] {
+  background: #e8eaf0;
+  color: #1b1f2a;
 }

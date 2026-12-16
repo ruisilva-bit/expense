@@ -22,11 +22,14 @@ export function AnalysisPanel({
   monthPoints,
   accounts,
   members,
+  monthCaption = "Últimos 12 meses.",
 }: {
   familyId: string;
   monthPoints: AnalysisPoint[];
   accounts: DashboardAccountView[];
   members: { id: string; name: string }[];
+  /** What the monthly points cover (the last 12 months, or the 12 months of a year). */
+  monthCaption?: string;
 }) {
   const [mode, setMode] = useState<Mode>("month");
   const years = useSWR(mode === "year" ? `dashboard-years:${familyId}` : null, () => fetchYears(familyId));
@@ -54,7 +57,7 @@ export function AnalysisPanel({
       title="Análise"
       labelledBy="dash-analise"
       aside={
-        <div role="group" aria-label="Período da análise" className="flex gap-1 rounded-full bg-[var(--surface-muted)] p-1">
+        <div role="group" aria-label="Período da análise" className="dash-seg flex gap-1 rounded-full bg-[var(--surface-muted)] p-1">
           {(
             [
               ["month", "Por mês"],
@@ -77,7 +80,7 @@ export function AnalysisPanel({
       }
     >
       <p className="m-0 text-xs text-[var(--foreground-muted)]">
-        {mode === "month" ? "Últimos 12 meses." : "Todos os anos com movimentos."} Gastos pela data; rendimentos pelo mês de referência.
+        {mode === "month" ? monthCaption : "Todos os anos com movimentos."} Gastos pela data; rendimentos pelo mês de referência.
       </p>
       {mode === "year" && years.error && (
         <p className="m-0 text-sm text-[var(--danger-text)]">Não foi possível carregar a análise por ano.</p>
@@ -85,25 +88,29 @@ export function AnalysisPanel({
       {mode === "year" && !years.data && !years.error ? (
         <div className="skeleton-block h-64" />
       ) : (
-        <>
-          <h3 className="m-0 text-[13px] font-semibold">Gastos por conta</h3>
-          <p className="m-0 -mt-1 text-[11px] text-[var(--foreground-muted)]">
-            Não inclui despesas pagas com poupanças (como no valor fixo).
-          </p>
-          <GroupedBarChart
-            data={toData((p) => p.spend)}
-            series={spendSeries}
-            ariaLabel="Gráfico de barras dos gastos por conta"
-            emptyLabel="Sem gastos neste período."
-          />
-          <h3 className="m-0 text-[13px] font-semibold">Rendimentos por pessoa</h3>
-          <GroupedBarChart
-            data={toData((p) => p.income)}
-            series={incomeSeries}
-            ariaLabel="Gráfico de barras dos rendimentos por pessoa"
-            emptyLabel="Sem rendimentos neste período."
-          />
-        </>
+        <div className="grid gap-4 xl:grid-cols-2 xl:gap-6">
+          <div className="flex min-w-0 flex-col gap-3">
+            <h3 className="m-0 text-[13px] font-semibold">Gastos por conta</h3>
+            <p className="m-0 -mt-1 text-[11px] text-[var(--foreground-muted)]">
+              Não inclui despesas pagas com poupanças (como no valor fixo).
+            </p>
+            <GroupedBarChart
+              data={toData((p) => p.spend)}
+              series={spendSeries}
+              ariaLabel="Gráfico de barras dos gastos por conta"
+              emptyLabel="Sem gastos neste período."
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-3">
+            <h3 className="m-0 text-[13px] font-semibold">Rendimentos por pessoa</h3>
+            <GroupedBarChart
+              data={toData((p) => p.income)}
+              series={incomeSeries}
+              ariaLabel="Gráfico de barras dos rendimentos por pessoa"
+              emptyLabel="Sem rendimentos neste período."
+            />
+          </div>
+        </div>
       )}
     </Panel>
   );

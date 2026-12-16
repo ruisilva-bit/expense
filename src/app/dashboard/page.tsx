@@ -5,18 +5,18 @@ import useSWR from "swr";
 import { AppDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
 import { TransactionWizard } from "@/components/TransactionWizard";
-import { AccountAvailability } from "@/components/dashboard/AccountAvailability";
 import { AnalysisPanel } from "@/components/dashboard/AnalysisPanel";
 import { CategoryShare, SavingsPaidShare } from "@/components/dashboard/CategoryShare";
 import { MonthIncome } from "@/components/dashboard/MonthIncome";
 import { PendingRecurring } from "@/components/dashboard/PendingRecurring";
 import { SavingsOverview } from "@/components/dashboard/SavingsOverview";
-import { ALL_COLOR, monthTitle, type DashboardMonthPayload } from "@/components/dashboard/shared";
-import { SixMonthSpend } from "@/components/dashboard/SixMonthSpend";
+import { ALL_COLOR, eurCents, monthTitle, type DashboardMonthPayload } from "@/components/dashboard/shared";
+import { SpendEvolution } from "@/components/dashboard/SpendEvolution";
 import { SpendHero } from "@/components/dashboard/SpendHero";
 import { useAppState } from "@/context/AppState";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
 import { addMonths } from "@/lib/dashboard-month";
+import { paceStats, type DashboardPeriod } from "@/lib/dashboard-period";
 
 const fetchDashboard = async (query: string) => {
   const headers = await getClientAuthHeaders();
@@ -31,30 +31,43 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
   );
 }
 
+type Choice = {
+  familyId: string | null;
+  period: DashboardPeriod;
+  month: string | null;
+  year: string | null;
+  scope: string | null;
+};
+
+const PERIODS: Array<[DashboardPeriod, string]> = [
+  ["month", "Mês"],
+  ["year", "Ano"],
+];
+
 export default function DashboardPage() {
   const { selectedFamily, selectedAccount, isFamiliesLoading, familiesError } = useAppState();
-  // null = what the server picks: the current month (Europe/Lisbon) and the shared account.
+  // null = what the server picks: the current month / year (Europe/Lisbon) and the shared account.
   // Choices are tied to the family they were made in: another family starts from the defaults again.
-  const [choice, setChoice] = useState<{ familyId: string | null; month: string | null; scope: string | null }>({
-    familyId: null,
-    month: null,
-    scope: null,
-  });
+  const [choice, setChoice] = useState<Choice>({ familyId: null, period: "month", month: null, year: null, scope: null });
   const [isWizardOpen, setIsWizardOpen] = useState(false);
 
   const familyId = selectedFamily?.id ?? null;
-  const month = choice.familyId === familyId ? choice.month : null;
-  const scope = choice.familyId === familyId ? choice.scope : null;
-  const setMonth = (next: string | null) => setChoice({ familyId, month: next, scope });
-  const setScope = (next: string | null) => setChoice({ familyId, month, scope: next });
+  const current: Choice =
+    choice.familyId === familyId ? choice : { familyId, period: choice.period, month: null, year: null, scope: null };
+  const { period, month, year, scope } = current;
+  const update = (patch: Partial<Choice>) => setChoice({ ...current, familyId, ...patch });
   const query = familyId
-    ? new URLSearchParams({ familyId, ...(month ? { month } : {}), ...(scope ? { scope } : {}) }).toString()
+    ? new URLSearchParams({
+        familyId,
+        ...(period === "year" ? { period: "year", ...(year ? { year } : {}) } : month ? { month } : {}),
+        ...(scope ? { scope } : {}),
+      }).toString()
     : null;
   const { data, error, mutate } = useSWR(query ? `dashboard:${query}` : null, () => fetchDashboard(query!), {
     keepPreviousData: true,
   });
-  // Keep-previous data of another family must not be shown.
-  const view = data && data.familyId === familyId ? data : null;
+  // Keep-previous data of another family (or of the other period) must not be shown.
+  const view = data && data.familyId === familyId && (data.period ?? "month") === period ? data : null;
 
   const activeScope = view?.scope ?? null;
   const scopeColor =
@@ -64,43 +77,87 @@ export default function DashboardPage() {
       ? Boolean(view?.accounts.some((a) => a.hasRule))
       : Boolean(view?.accounts.find((a) => a.accountId === activeScope)?.hasRule);
   const tabs = view ? [...view.accounts.map((a) => ({ id: a.accountId, label: a.name })), { id: "all", label: "Todas" }] : [];
-  const isCurrentMonth = view ? view.month === `${view.today.slice(0, 7)}-01` : true;
+
+  const isYear = period === "year";
+  const viewYear = view ? (view.year ?? view.month.slice(0, 4)) : null;
+  const isCurrent = view ? (isYear ? viewYear === view.today.slice(0, 4) : view.month === `${view.today.slice(0, 7)}-01`) : true;
+  const title = view ? (isYear ? (viewYear as string) : monthTitle(view.month)) : "Painel";
+  const step = (delta: number) => {
+    if (!view) return;
+    if (isYear) update({ year: String(Number(viewYear) + delta) });
+    else update({ month: addMonths(view.month, delta) });
+  };
+  const inPeriod = isYear ? `em ${viewYear}` : "este mês";
+  const emptyIn = isYear ? "neste ano" : "neste mês";
+  const evolution = (isYear ? view?.months : view?.lastSixMonths) ?? [];
+  const stats =
+    view && activeScope !== "all"
+      ? paceStats({
+          period,
+          key: isYear ? (viewYear as string) : view.month,
+          today: view.today,
+          spentCents: view.summary.spentCents,
+          availableCents: view.summary.availableCents,
+          hasFixed: hasRule && view.summary.fixedCents > 0,
+        }).map((st) => ({ label: st.label, value: st.cents !== undefined ? eurCents(st.cents) : String(st.count ?? 0) }))
+      : [];
 
   return (
     <div className="min-h-screen app-shell">
       <AppNav />
       <main className="app-main page-dashboard mx-auto flex max-w-xl flex-col gap-4 pb-24 md:max-w-5xl xl:max-w-7xl">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="m-0 text-xs font-semibold uppercase tracking-[.06em] text-[var(--foreground-muted)]">
               {selectedFamily?.name ?? "Painel"}
             </p>
-            <div className="mt-0.5 flex items-center gap-1">
-              <button
-                type="button"
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--foreground-soft)] hover:bg-[var(--surface-muted)]"
-                aria-label="Mês anterior"
-                disabled={!view}
-                onClick={() => view && setMonth(addMonths(view.month, -1))}
-              >
-                <Chevron dir="left" />
-              </button>
-              <h1 className="m-0 text-2xl font-bold tabular-nums [font-family:var(--font-space-grotesk),var(--font-geist),sans-serif] sm:text-[28px]">
-                {view ? monthTitle(view.month) : "Painel"}
-              </h1>
-              <button
-                type="button"
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--foreground-soft)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
-                aria-label="Mês seguinte"
-                disabled={!view || isCurrentMonth}
-                onClick={() => view && setMonth(addMonths(view.month, 1))}
-              >
-                <Chevron dir="right" />
-              </button>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--foreground-soft)] hover:bg-[var(--surface-muted)]"
+                  aria-label={isYear ? "Ano anterior" : "Mês anterior"}
+                  disabled={!view}
+                  onClick={() => step(-1)}
+                >
+                  <Chevron dir="left" />
+                </button>
+                <h1 className="m-0 text-2xl font-bold tabular-nums [font-family:var(--font-space-grotesk),var(--font-geist),sans-serif] sm:text-[28px]">
+                  {title}
+                </h1>
+                <button
+                  type="button"
+                  className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--foreground-soft)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
+                  aria-label={isYear ? "Ano seguinte" : "Mês seguinte"}
+                  disabled={!view || isCurrent}
+                  onClick={() => step(1)}
+                >
+                  <Chevron dir="right" />
+                </button>
+              </div>
+              <div role="group" aria-label="Período do painel" className="dash-seg flex gap-1 rounded-full bg-[var(--surface-muted)] p-1">
+                {PERIODS.map(([id, text]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={period === id}
+                    onClick={() => update({ period: id })}
+                    className={`min-h-11 min-w-16 rounded-full px-3 text-[13px] font-semibold ${
+                      period === id ? "bg-[#1B1F2A] text-white" : "text-[var(--foreground-soft)]"
+                    }`}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
             </div>
-            {view && !isCurrentMonth && (
-              <button type="button" className="ml-1 text-xs font-semibold text-[var(--accent-strong)]" onClick={() => setMonth(null)}>
-                Voltar ao mês atual
+            {view && !isCurrent && (
+              <button
+                type="button"
+                className="ml-1 min-h-11 text-xs font-semibold text-[var(--accent-strong)]"
+                onClick={() => update(isYear ? { year: null } : { month: null })}
+              >
+                {isYear ? "Voltar ao ano atual" : "Voltar ao mês atual"}
               </button>
             )}
           </div>
@@ -135,7 +192,7 @@ export default function DashboardPage() {
         )}
 
         {selectedFamily && view && view.accounts.length > 0 && (
-          <div className="dash-grid" data-has-avail={activeScope === "all" ? "true" : "false"}>
+          <div className="dash-grid" data-period={period}>
             <div role="tablist" aria-label="Conta" className="dash-tabs flex gap-1.5 rounded-full bg-[var(--surface-muted)] p-1">
               {tabs.map((tab) => {
                 const selected = tab.id === activeScope;
@@ -145,7 +202,7 @@ export default function DashboardPage() {
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => setScope(tab.id)}
+                    onClick={() => update({ scope: tab.id })}
                     className={`min-h-11 min-w-0 flex-1 truncate rounded-full px-2 text-[13px] font-semibold ${
                       selected ? "bg-[#1B1F2A] text-white" : "bg-transparent text-[var(--foreground-soft)]"
                     }`}
@@ -156,39 +213,28 @@ export default function DashboardPage() {
               })}
             </div>
 
-            <div className="dash-hero">
+            {/* Order of interest: what is left, where it went, what is still due, the rest. */}
+            <div className="dash-card dash-hero">
               <SpendHero
+                label={`Gasto ${inPeriod}`}
                 spentCents={view.summary.spentCents}
                 fixedCents={view.summary.fixedCents}
                 availableCents={view.summary.availableCents}
                 hasRule={hasRule}
                 color={scopeColor}
+                fixedCaption={`de ${eurCents(view.summary.fixedCents)} fixos${isYear ? " (12 meses)" : ""}`}
+                perAccount={activeScope === "all" ? view.summary.perAccount : undefined}
+                accounts={view.accounts}
+                stats={stats}
               />
             </div>
 
-            {activeScope === "all" && (
-              <div className="dash-avail">
-                <AccountAvailability perAccount={view.summary.perAccount} accounts={view.accounts} />
-              </div>
-            )}
-
-            <div className="dash-col dash-col-a">
-              <div className="dash-cats">
-                <CategoryShare byCategory={view.summary.byCategory} />
-              </div>
-
-              {(view.summary.savingsPaidCents ?? 0) > 0 && (
-                <div className="dash-fromsav">
-                  <SavingsPaidShare
-                    totalCents={view.summary.savingsPaidCents}
-                    byCategory={view.summary.savingsByCategory ?? []}
-                  />
-                </div>
-              )}
+            <div className="dash-card dash-cats">
+              <CategoryShare byCategory={view.summary.byCategory} emptyText={`Ainda não há despesas ${emptyIn}.`} />
             </div>
 
-            <div className="dash-col dash-col-b">
-              <div className="dash-pending">
+            {view.pendingRecurring && (
+              <div className="dash-card dash-pending">
                 <PendingRecurring
                   paidCount={view.pendingRecurring.paidCount}
                   items={view.pendingRecurring.items}
@@ -196,28 +242,45 @@ export default function DashboardPage() {
                   color={scopeColor}
                 />
               </div>
+            )}
 
-              <div className="dash-income">
-                <MonthIncome incomeByMember={view.summary.incomeByMember} accounts={view.accounts} />
-              </div>
+            <div className="dash-card dash-fromsav">
+              <SavingsPaidShare
+                totalCents={view.summary.savingsPaidCents ?? 0}
+                byCategory={view.summary.savingsByCategory ?? []}
+                emptyText={`Nada pago com poupanças ${emptyIn}.`}
+              />
             </div>
 
-            <div className="dash-col dash-col-c">
-              <div className="dash-savings">
-                <SavingsOverview totalCents={view.savings.totalCents} goals={view.savings.goals} />
-              </div>
-
-              <div className="dash-six">
-                <SixMonthSpend months={view.lastSixMonths} color={scopeColor} />
-              </div>
+            <div className="dash-card dash-savings">
+              <SavingsOverview totalCents={view.savings.totalCents} goals={view.savings.goals} />
             </div>
 
-            <div className="dash-analysis">
+            <div className="dash-card dash-income">
+              <MonthIncome
+                incomeByMember={view.summary.incomeByMember}
+                accounts={view.accounts}
+                title={`Entrou ${inPeriod}`}
+                emptyText={`Ainda não há rendimentos com referência a ${isYear ? "este ano" : "este mês"}.`}
+              />
+            </div>
+
+            <div className="dash-card dash-six">
+              <SpendEvolution
+                months={evolution}
+                color={scopeColor}
+                caption={isYear ? (viewYear as string) : "últimos 6 meses"}
+                highlight={isYear ? (isCurrent ? `${view.today.slice(0, 7)}-01` : null) : view.month}
+              />
+            </div>
+
+            <div className="dash-card dash-analysis">
               <AnalysisPanel
                 familyId={selectedFamily.id}
                 monthPoints={view.analysis.points}
                 accounts={view.accounts}
                 members={view.members}
+                monthCaption={isYear ? `Os 12 meses de ${viewYear}.` : "Últimos 12 meses."}
               />
             </div>
 
