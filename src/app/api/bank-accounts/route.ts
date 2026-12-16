@@ -11,12 +11,40 @@ import {
 import { activeAccounts } from "@/lib/account-filter";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
-import { parseJsonBody } from "@/lib/validation/parse";
-import { createAccountSchema, deleteAccountSchema, updateAccountSchema } from "@/lib/validation/accounts";
+import { INVALID_JSON_MESSAGE, parseJsonBody, parseWithSchema, type ParseResult } from "@/lib/validation/parse";
+import {
+  BALANCE_NOT_MANAGED_MESSAGE,
+  createAccountSchema,
+  deleteAccountSchema,
+  hasBalanceField,
+  updateAccountSchema,
+} from "@/lib/validation/accounts";
+import type { z } from "zod";
 
 type FamilyUserRow = { id: string; user_id: string | null; role: "owner" | "member" | null; name: string | null };
-type AccountPayload = { id: string; name: string; balance: number; visible_user_ids: string[]; owner_user_ids: string[] };
-type AccountUpdateRow = { id: string; family_id: string; name: string; balance: number | string | null };
+// Balances are not exposed nor managed by the API (the DB keeps maintaining them internally).
+type AccountPayload = { id: string; name: string; visible_user_ids: string[]; owner_user_ids: string[] };
+type AccountUpdateRow = { id: string; family_id: string; name: string };
+
+/** Like parseJsonBody, but a `balance` field gets its own clear 400 (balances are not managed by the app). */
+async function parseAccountBody<T extends z.ZodType>(request: Request, schema: T): Promise<ParseResult<z.infer<T>>> {
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return { ok: false, response: Response.json({ error: INVALID_JSON_MESSAGE, fields: [] }, { status: 400 }) };
+  }
+  if (hasBalanceField(raw)) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: BALANCE_NOT_MANAGED_MESSAGE, fields: [{ path: "balance", message: BALANCE_NOT_MANAGED_MESSAGE }] },
+        { status: 400 }
+      ),
+    };
+  }
+  return parseWithSchema(schema, raw);
+}
 
 export async function GET(request: NextRequest) {
   const familyId = request.nextUrl.searchParams.get("familyId");
@@ -38,7 +66,7 @@ export async function GET(request: NextRequest) {
   const [accountsRes, familyUsersRes] = await Promise.all([
     admin
       .from("bank_accounts")
-      .select("id,name,balance,archived_at")
+      .select("id,name,archived_at")
       .eq("family_id", familyId)
       .order("created_at", { ascending: true }),
     admin.from("family_members").select("id,user_id,role,name").eq("family_id", familyId),
@@ -55,7 +83,6 @@ export async function GET(request: NextRequest) {
   const allRows = (accountsRes.data ?? []) as Array<{
     id: string;
     name: string;
-    balance: number | string | null;
     archived_at: string | null;
   }>;
   const accountRows = includeArchived ? allRows : activeAccounts(allRows);
@@ -98,7 +125,6 @@ export async function GET(request: NextRequest) {
       return {
         id: account.id,
         name: account.name,
-        balance: Number(account.balance ?? 0),
         visible_user_ids: visibleUserIds,
         owner_user_ids: dedupedOwnerIds.length ? dedupedOwnerIds : fallbackOwnerIds,
       };
@@ -113,9 +139,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
-  const parsed = await parseJsonBody(request, createAccountSchema);
+  const parsed = await parseAccountBody(request, createAccountSchema);
   if (!parsed.ok) return parsed.response;
-  const { familyId, name, balance } = parsed.data;
+  const { familyId, name } = parsed.data;
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) {
@@ -125,8 +151,8 @@ export async function POST(request: Request) {
   const admin = supabaseAdmin();
   const insert = await admin
     .from("bank_accounts")
-    .insert({ family_id: familyId, name, balance })
-    .select("id,name,balance,family_id")
+    .insert({ family_id: familyId, name })
+    .select("id,name,family_id")
     .single();
 
   if (insert.error || !insert.data) {
@@ -156,9 +182,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
-  const parsed = await parseJsonBody(request, updateAccountSchema);
+  const parsed = await parseAccountBody(request, updateAccountSchema);
   if (!parsed.ok) return parsed.response;
-  const { accountId, name, balance, visible_user_ids: visibleUserIdsRaw, owner_user_ids: ownerUserIdsRaw } = parsed.data;
+  const { accountId, name, visible_user_ids: visibleUserIdsRaw, owner_user_ids: ownerUserIdsRaw } = parsed.data;
   const hasVisibilityUpdate = visibleUserIdsRaw !== undefined;
   const hasOwnerUpdate = ownerUserIdsRaw !== undefined;
   const hasAccessUpdate = hasVisibilityUpdate || hasOwnerUpdate;
@@ -173,18 +199,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: membership.error }, { status: membership.status });
   }
 
-  if (balance !== undefined) {
-    const balanceCheck = await ensureAccountOwner(
-      account.data.family_id,
-      user.id,
-      accountId,
-      "Só os proprietários da conta podem alterar o saldo da conta.",
-      { allowSystem: false }
-    );
-    if (!balanceCheck.ok) {
-      return NextResponse.json({ error: balanceCheck.error }, { status: balanceCheck.status });
-    }
-  }
   if (name) {
     const accessCheck = await ensureAccountAccess(account.data.family_id, user.id, accountId);
     if (!accessCheck.ok) {
@@ -194,7 +208,6 @@ export async function PATCH(request: Request) {
 
   const updatePayload: Record<string, unknown> = {};
   if (name) updatePayload.name = name;
-  if (balance !== undefined) updatePayload.balance = Number(balance);
 
   const admin = supabaseAdmin();
   if (hasAccessUpdate) {
@@ -292,7 +305,7 @@ export async function PATCH(request: Request) {
       .from("bank_accounts")
       .update(updatePayload)
       .eq("id", accountId)
-      .select("id,name,balance,family_id")
+      .select("id,name,family_id")
       .single();
 
     if (update.error || !update.data) {
@@ -330,7 +343,6 @@ export async function PATCH(request: Request) {
       id: updatedAccount.id,
       family_id: updatedAccount.family_id,
       name: updatedAccount.name,
-      balance: Number(updatedAccount.balance ?? 0),
       visible_user_ids: visibleUserIds,
       owner_user_ids: ownerUserIds.length ? ownerUserIds : fallbackOwnerIds,
     },

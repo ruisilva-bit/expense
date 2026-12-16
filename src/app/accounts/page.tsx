@@ -29,7 +29,6 @@ type FamilyUser = {
 type Account = {
   id: string;
   name: string;
-  balance: number;
   visible_user_ids?: string[];
   owner_user_ids?: string[];
 };
@@ -41,7 +40,6 @@ type Transaction = {
   type: "income" | "expense" | "transfer";
   transfer_side?: "source" | "dest" | null;
   goal_move_type?: "allocate" | "release" | "spend" | null;
-  balance_after?: number | null;
   description: string | null;
   date: string | null;
   category?: { id: string; name: string } | null;

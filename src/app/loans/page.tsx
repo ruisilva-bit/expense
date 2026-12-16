@@ -28,7 +28,6 @@ type LoanTxn = {
   id: string;
   amount: number;
   type: "income" | "expense" | "transfer";
-  balance_after?: number | null;
   date: string | null;
   assigned_to: string | null;
   description: string | null;

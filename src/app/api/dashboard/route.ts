@@ -33,7 +33,8 @@ import { effectiveTransactionMeta, TX_META_SELECT } from "@/lib/tx-meta";
  *       analysis (last 12 months), + what the "create transaction" wizard needs }.
  * GET /api/dashboard?familyId=…&analysis=year → { analysis } per calendar year (all history).
  *
- * Only the user's accessible, NON-archived accounts count (balances, goals, recurring, rows).
+ * Only the user's accessible, NON-archived accounts count (goals, recurring, rows). Account balances
+ * are never part of the response.
  */
 
 const PAGE_SIZE = 1000;
@@ -77,7 +78,7 @@ async function getUserFromAuthHeader(request: Request) {
   return { user: data.user, error: null };
 }
 
-export type DashboardAccount = CloseAccountRule & { hasRule: boolean; color: string; balanceCents: number };
+export type DashboardAccount = CloseAccountRule & { hasRule: boolean; color: string };
 
 /** Shared account(s) first, then personal ones (Rui, Jéssica, others by name), each with its colour. */
 function orderAccounts(accounts: Array<Omit<DashboardAccount, "color">>): DashboardAccount[] {
@@ -180,7 +181,7 @@ export async function GET(request: NextRequest) {
   const accountsQuery = accessibleAccountIds.length
     ? admin
         .from("bank_accounts")
-        .select("id,name,balance,owner_member_id")
+        .select("id,name,owner_member_id")
         .eq("family_id", familyId)
         .in("id", accessibleAccountIds)
         .is("archived_at", null)
@@ -217,7 +218,6 @@ export async function GET(request: NextRequest) {
       name: str(a.name) ?? "Conta",
       fixedCents: fixedByAccount.get(String(a.id)) ?? 0,
       hasRule: fixedByAccount.has(String(a.id)),
-      balanceCents: toCents(a.balance) ?? 0,
     }))
   );
   const activeIds = accounts.map((a) => a.accountId);

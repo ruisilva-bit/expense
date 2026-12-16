@@ -18,13 +18,10 @@ import { createTransaction, CreateTransactionError } from "@/server/transactions
 import { deleteTransaction, DeleteTransactionError } from "@/server/transactions/delete";
 import { updateTransaction, UpdateTransactionError } from "@/server/transactions/update";
 import {
-  BALANCE_TIMELINE_REUSE_LIMIT,
-  buildBalanceAfterMapFromRows,
   buildTransferLookupMap,
   collectTransferIds,
   inferTransferSideFromDescription,
   transferSideFromType,
-  type BalanceTimelineRow,
   type TransferLookupRow,
 } from "@/lib/transaction-balance";
 import { toErrorResponse } from "@/lib/http/errors";
@@ -99,55 +96,11 @@ const stripRecurringTag = (description: string | null | undefined) => {
   return stripped || null;
 };
 
+/** With a member filter the rows are filtered in memory: at most this many are read first. */
+const MEMBER_FILTER_FETCH_LIMIT = 1000;
+
 const stripSystemTags = (description: string | null | undefined) =>
   stripMemberTag(stripLoanTag(stripTransferTag(stripRecurringTag(stripGoalTags(description)))));
-
-async function computeBalanceAfterMap(input: {
-  familyId: string;
-  accountCurrentBalance: Map<string, number>;
-  accountIds: string[];
-  sinceDate?: string | null;
-}) {
-  const { familyId, accountCurrentBalance, accountIds, sinceDate } = input;
-  const map = new Map<string, number>();
-  if (!accountIds.length) return map;
-
-  const admin = supabaseAdmin();
-  let timelineQuery = admin
-    .from("transactions")
-    .select(`id,bank_account_id,amount,type,description,date,created_at,${TX_META_SELECT}`)
-    .eq("family_id", familyId)
-    .in("bank_account_id", accountIds);
-
-  if (sinceDate) timelineQuery = timelineQuery.gte("date", sinceDate);
-
-  const timelineRes = await timelineQuery
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false });
-
-  if (timelineRes.error) return map;
-
-  const timelineRows = (timelineRes.data ?? []) as BalanceTimelineRow[];
-  const transferIds = collectTransferIds(timelineRows);
-
-  let transferById = new Map<string, { sourceAccountId: string; destAccountId: string }>();
-  if (transferIds.length) {
-    const transferRes = await admin
-      .from("transfers")
-      .select("id,source_account_id,dest_account_id")
-      .in("id", transferIds);
-    if (!transferRes.error) {
-      transferById = buildTransferLookupMap((transferRes.data ?? []) as TransferLookupRow[]);
-    }
-  }
-
-  return buildBalanceAfterMapFromRows({
-    accountCurrentBalance,
-    accountIds,
-    rows: timelineRows,
-    transferById,
-  });
-}
 
 export async function GET(request: NextRequest) {
   const familyId = (request.nextUrl.searchParams.get("familyId") ?? "").trim();
@@ -216,7 +169,7 @@ export async function GET(request: NextRequest) {
   if (!memberIds.length) {
     query = query.range(from, to);
   } else {
-    query = query.limit(BALANCE_TIMELINE_REUSE_LIMIT);
+    query = query.limit(MEMBER_FILTER_FETCH_LIMIT);
   }
 
   // T407: loans.bank_account_id (SQL 23b) and categories.color (SQL 10) exist; no column fallbacks.
@@ -231,7 +184,7 @@ export async function GET(request: NextRequest) {
 
   const [txRes, accountsRes, membersRes, loansRes, categoriesRes] = await Promise.all([
     query,
-    admin.from("bank_accounts").select("id,name,balance").eq("family_id", familyId).in("id", accessibleAccountIds),
+    admin.from("bank_accounts").select("id,name").eq("family_id", familyId).in("id", accessibleAccountIds),
     admin.from("family_members").select("id,name,user_id").eq("family_id", familyId).neq("kind", "system"),
     loansPromise,
     categoriesPromise,
@@ -385,31 +338,8 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const oldestVisibleTxnDate = transactions.reduce<string | null>((oldest, transaction) => {
-    if (!transaction.date) return oldest;
-    if (!oldest) return transaction.date;
-    return transaction.date < oldest ? transaction.date : oldest;
-  }, null);
-  const accountCurrentBalance = new Map(
-    ((accountsRes.data ?? []) as Array<{ id: string; balance: number | string | null }>).map((account) => [
-      account.id,
-      asNumber(account.balance),
-    ])
-  );
-  const balanceAfterById = await computeBalanceAfterMap({
-    familyId,
-    accountCurrentBalance,
-    accountIds: Array.from(new Set(transactions.map((txn) => txn.bank_account_id).filter(Boolean))),
-    sinceDate: oldestVisibleTxnDate,
-  });
-
-  const transactionsWithBalance = transactions.map((transaction) => ({
-    ...transaction,
-    balance_after: balanceAfterById.get(transaction.id) ?? null,
-  }));
-
   return NextResponse.json({
-    transactions: transactionsWithBalance,
+    transactions,
     page,
     pageSize,
     members: familyMembers.map((member) => ({ id: member.id, name: member.name ?? "Membro" })),

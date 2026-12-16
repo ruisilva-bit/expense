@@ -24,8 +24,6 @@ export type TransferLookup = {
 
 const TRANSFER_TAG_REGEX = /\[transfer:([0-9a-fA-F-]{36})(?::(source|dest))?\]/;
 
-export const BALANCE_TIMELINE_REUSE_LIMIT = 1000;
-
 export function extractTransferTag(description: string | null | undefined) {
   if (!description) return null;
   const match = description.match(TRANSFER_TAG_REGEX);
@@ -121,37 +119,4 @@ export function transactionImpact(
   if (transferSide === "dest") return value;
   if (transferSide === "source") return -value;
   return 0;
-}
-
-export function buildBalanceAfterMapFromRows(input: {
-  accountCurrentBalance: Map<string, number>;
-  accountIds: string[];
-  rows: BalanceTimelineRow[];
-  transferById: Map<string, TransferLookup>;
-}) {
-  const map = new Map<string, number>();
-  if (!input.accountIds.length || !input.rows.length) return map;
-
-  const runningByAccount = new Map<string, number>();
-  input.accountIds.forEach((accountId) => {
-    runningByAccount.set(accountId, input.accountCurrentBalance.get(accountId) ?? 0);
-  });
-
-  input.rows.forEach((row) => {
-    const running = runningByAccount.get(row.bank_account_id) ?? 0;
-    map.set(row.id, running);
-    const delta = transactionImpact(row, input.transferById);
-    runningByAccount.set(row.bank_account_id, running - delta);
-  });
-
-  return map;
-}
-
-export function canReusePrefetchedBalanceTimeline(input: {
-  hasUpperDateBound: boolean;
-  fetchedRowCount: number;
-  fetchLimit?: number;
-}) {
-  const fetchLimit = input.fetchLimit ?? BALANCE_TIMELINE_REUSE_LIMIT;
-  return !input.hasUpperDateBound && input.fetchedRowCount < fetchLimit;
 }

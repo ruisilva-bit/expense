@@ -9,7 +9,6 @@ type Family = { id: string; name: string; role?: string | null };
 type BankAccount = {
   id: string;
   name: string;
-  balance: number;
   visible_user_ids?: string[];
   owner_user_ids?: string[];
 };

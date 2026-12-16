@@ -6,7 +6,7 @@ import { toPublicError } from "@/lib/http/errors";
 import { todayInTimeZone } from "@/lib/recurrence";
 
 type FamilyMembershipRow = { id: string; role: "owner" | "member" | null; kind?: "human" | "system" | null };
-type AccountRow = { id: string; family_id: string; name: string; balance: number | string | null };
+type AccountRow = { id: string; family_id: string; name: string };
 type CategoryRow = { id: string; family_id: string; name: string; type: string | null; affects_loan: boolean | null };
 type AccountMemberRoleRow = { account_id: string; user_id: string | null; role: "owner" | "member" | null };
 type LoanRow = {
@@ -92,7 +92,7 @@ export async function ensureFamilyOwner(familyId: string, userId: string) {
 
 export async function getAccount(accountId: string) {
   const admin = supabaseAdmin();
-  const res = await admin.from("bank_accounts").select("id,family_id,name,balance").eq("id", accountId).maybeSingle();
+  const res = await admin.from("bank_accounts").select("id,family_id,name").eq("id", accountId).maybeSingle();
   if (res.error) return { data: null, error: toPublicError(res.error) };
   return { data: (res.data as AccountRow | null) ?? null, error: null };
 }

@@ -10,7 +10,6 @@ export type DashboardAccountView = {
   fixedCents: number;
   hasRule: boolean;
   color: string;
-  balanceCents: number;
 };
 export type PendingItem = { id: string; name: string; date: string; cents: number; accountId: string };
 export type SavingsGoal = { id: string; name: string; cents: number; color: string; accountId?: string };

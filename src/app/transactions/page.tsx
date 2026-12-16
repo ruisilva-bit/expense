@@ -33,7 +33,6 @@ type Transaction = {
   bank_account?: { id: string; name: string } | null;
   category?: { id: string; name: string; type: string; affects_loan?: boolean; color?: string | null } | null;
   loan?: { id: string; name: string } | null;
-  balance_after?: number | null;
   goal_move_type?: "allocate" | "release" | "spend" | null;
   /** SQL 31: an ordinary expense paid with savings (outside the monthly fixed amounts). */
   paid_from_savings?: boolean;

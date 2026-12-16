@@ -34,7 +34,6 @@ type Loan = { id: string; name: string; account_id: string | null };
 type Account = {
   id: string;
   name: string;
-  balance: number;
 };
 
 type GoalPayload = { goals: Goal[] };
