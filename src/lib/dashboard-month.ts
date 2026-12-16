@@ -179,13 +179,15 @@ export function fixedCentsOf(accounts: CloseAccountRule[], scope: DashboardAccou
 const sumCents = (rows: DashboardTxRow[]) => rows.reduce((sum, r) => sum + (toCents(r.amount) ?? 0), 0);
 
 /**
- * Income per member of `month` (by reference month). Not filtered by account: the incomes are the
+ * Income per member of `month` (or of every month of a list; by reference month). Not filtered by account: the incomes are the
  * family's (they all land in the shared account); the caller passes only rows of active accounts.
  */
-export function incomeByMemberOf(rows: DashboardTxRow[], month: string): MonthSummary["incomeByMember"] {
+export function incomeByMemberOf(rows: DashboardTxRow[], month: string | string[]): MonthSummary["incomeByMember"] {
+  const months = new Set((Array.isArray(month) ? month : [month]).map(monthOf));
   const byMember = new Map<string, MonthSummary["incomeByMember"][number]>();
   for (const r of rows) {
-    if (!isIncomeRow(r) || incomeMonthOf(r) !== monthOf(month)) continue;
+    const incomeMonth = isIncomeRow(r) ? incomeMonthOf(r) : null;
+    if (!incomeMonth || !months.has(incomeMonth)) continue;
     const memberId = r.assigned_to ?? "";
     const entry = byMember.get(memberId) ?? {
       memberId,

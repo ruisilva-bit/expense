@@ -3,7 +3,6 @@ import { ensureFamilyMember, getAccessibleAccountIds, getAccountMembershipMap } 
 import {
   addMonths,
   analysisSeries,
-  fixedCentsOf,
   incomeLoadEnd,
   isSpendingRow,
   keepUpToMonthEnd,
@@ -14,6 +13,7 @@ import {
   type DashboardAccountKey,
   type DashboardTxRow,
 } from "@/lib/dashboard-month";
+import { isYear, monthlySpendSeries, summarizeYear, yearLoadRange, yearMonths } from "@/lib/dashboard-period";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { applyGoalQuery, dashboardGoalsQuery } from "@/lib/goal-queries";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
@@ -29,8 +29,11 @@ import { effectiveTransactionMeta, TX_META_SELECT } from "@/lib/tx-meta";
  * T708: the visual dashboard of one month.
  *
  * GET /api/dashboard?familyId=…[&month=YYYY-MM-01][&scope=<accountId>|all]
- *   → { month, scope, defaultScope, accounts, summary, pendingRecurring, savings, lastSixMonths,
- *       analysis (last 12 months), + what the "create transaction" wizard needs }.
+ *   → { period: "month", month, scope, defaultScope, accounts, summary, pendingRecurring, savings,
+ *       lastSixMonths, analysis (last 12 months), + what the "create transaction" wizard needs }.
+ * GET /api/dashboard?familyId=…&period=year[&year=YYYY][&scope=…]
+ *   → the same for the calendar year: summary of the year (fixed x 12), months (the 12 months of
+ *     the year), analysis (the 12 months), pendingRecurring: null; no lastSixMonths.
  * GET /api/dashboard?familyId=…&analysis=year → { analysis } per calendar year (all history).
  *
  * Only the user's accessible, NON-archived accounts count (goals, recurring, rows). Account balances
@@ -162,6 +165,12 @@ export async function GET(request: NextRequest) {
   const monthParam = params.get("month");
   const month = isMonth(monthParam) ? monthParam : monthOf(today);
   const analysisMode = params.get("analysis") === "year" ? "year" : null;
+  const period = params.get("period") === "year" ? "year" : "month";
+  const yearParam = params.get("year");
+  if (period === "year" && yearParam !== null && !isYear(yearParam)) {
+    return NextResponse.json({ error: "Ano inválido (use AAAA)." }, { status: 400 });
+  }
+  const year = yearParam ?? today.slice(0, 4);
 
   const { user, error: userError } = await getUserFromAuthHeader(request);
   if (!user) {
@@ -243,14 +252,19 @@ export async function GET(request: NextRequest) {
     scopeParam === "all" ? "all" : scopeParam && activeIds.includes(scopeParam) ? scopeParam : defaultScope;
   const scopeIds = scope === "all" ? activeIds : [scope];
 
-  // 12 months for the analysis (+1 month before: incomes dated late in the month belong to the next one;
-  // +1 month after: a close of this month confirmed late dates its incomes next month). Only incomes are
-  // kept past monthEnd; incomeMonthOf places them.
-  const firstMonth = addMonths(month, -11);
+  // Month: 12 months for the analysis (+1 month before: incomes dated late in the month belong to the
+  // next one; +1 month after: a close of this month confirmed late dates its incomes next month).
+  // Year: the 12 months of the year with the same margins. Only incomes are kept past the period end;
+  // incomeMonthOf places them.
+  const firstMonth = period === "year" ? `${year}-01-01` : addMonths(month, -11);
+  const range =
+    period === "year"
+      ? yearLoadRange(year)
+      : { from: addMonths(firstMonth, -1), to: incomeLoadEnd(month), periodEnd: monthEnd };
   let rows: DashboardTxRow[];
   try {
-    const loaded = await loadRows({ familyId, accountIds: activeIds, from: addMonths(firstMonth, -1), to: incomeLoadEnd(month), categoryById, memberNameById });
-    rows = keepUpToMonthEnd(loaded, monthEnd);
+    const loaded = await loadRows({ familyId, accountIds: activeIds, from: range.from, to: range.to, categoryById, memberNameById });
+    rows = keepUpToMonthEnd(loaded, range.periodEnd);
   } catch (error) {
     return toErrorResponse(error, { status: 400 });
   }
@@ -260,7 +274,7 @@ export async function GET(request: NextRequest) {
     activeIds.length
       ? applyGoalQuery(admin.from("goals"), dashboardGoalsQuery(activeIds))
       : Promise.resolve({ data: [], error: null }),
-    scopeIds.length
+    scopeIds.length && period === "month"
       ? admin
           .from("recurring_transactions")
           .select("id,bank_account_id,amount,category_id,frequency,next_execution_date,anchor_day,description")
@@ -273,7 +287,7 @@ export async function GET(request: NextRequest) {
     if (res.error) return toErrorResponse(res.error, { status: 400 });
   }
 
-  const summary = summarizeMonth(rows, accounts, month, scope);
+  const summary = period === "year" ? summarizeYear(rows, accounts, year, scope) : summarizeMonth(rows, accounts, month, scope);
 
   // Recurring: paid = occurrences already materialised this month; pending = the rules' next
   // occurrences that still fall inside the month.
@@ -313,14 +327,11 @@ export async function GET(request: NextRequest) {
     .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, "pt-PT"))
     .map((g, i) => ({ ...g, color: GOAL_COLORS[i % GOAL_COLORS.length] }));
 
-  const fixedCents = fixedCentsOf(accounts, scope);
-  const lastSixMonths = Array.from({ length: 6 }, (_, i) => {
-    const m = addMonths(month, i - 5);
-    const spentCents = spendingRowsOf(rows, accounts, m, scope).reduce((sum, r) => sum + (toCents(r.amount) ?? 0), 0);
-    return { month: m, spentCents, fixedCents };
-  });
-
-  const periods = Array.from({ length: 12 }, (_, i) => addMonths(firstMonth, i));
+  const periods = period === "year" ? yearMonths(year) : Array.from({ length: 12 }, (_, i) => addMonths(firstMonth, i));
+  const evolution =
+    period === "year"
+      ? { months: monthlySpendSeries(rows, accounts, periods, scope) }
+      : { lastSixMonths: monthlySpendSeries(rows, accounts, periods.slice(-6), scope) };
 
   // What the "create transaction" wizard needs (active accounts only).
   const accountMembership = await getAccountMembershipMap(activeIds);
@@ -351,19 +362,25 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     familyId,
-    month,
+    period,
+    ...(period === "year" ? { year } : {}),
+    month: period === "year" ? `${year}-01-01` : month,
     today,
     scope,
     defaultScope,
     accounts,
     summary,
-    pendingRecurring: {
-      paidCount: recurringPaid.length,
-      totalCents: pendingItems.reduce((sum, item) => sum + item.cents, 0),
-      items: pendingItems,
-    },
+    // Year view: the recurring card is about the current month only, so it is not sent.
+    pendingRecurring:
+      period === "year"
+        ? null
+        : {
+            paidCount: recurringPaid.length,
+            totalCents: pendingItems.reduce((sum, item) => sum + item.cents, 0),
+            items: pendingItems,
+          },
     savings: { totalCents: goals.reduce((sum, g) => sum + g.cents, 0), goals },
-    lastSixMonths,
+    ...evolution,
     analysis: { granularity: "month", points: analysisSeries(rows, accounts, periods, "month") },
     members: members.map((m) => ({ id: m.id, name: m.name ?? "Membro", user_id: m.user_id })),
     wizardAccounts,
