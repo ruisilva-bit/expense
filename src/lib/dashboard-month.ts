@@ -48,6 +48,24 @@ export function addMonths(month: string, delta: number): string {
   return `${ny}-${pad(total - ny * 12 + 1)}-01`;
 }
 
+/** Last day (YYYY-MM-DD) of the month of `month`. */
+export function monthEndOf(month: string): string {
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7));
+  return `${month.slice(0, 7)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+}
+
+/**
+ * How far to load rows for `month`: one month past its end, so a close of `month` confirmed late
+ * (incomes dated next month, reference_month = `month`) is still seen. Trim with keepUpToMonthEnd.
+ */
+export const incomeLoadEnd = (month: string) => monthEndOf(addMonths(month, 1));
+
+/** Drops the rows loaded past `monthEnd`, except incomes (they are placed by incomeMonthOf). */
+export function keepUpToMonthEnd(rows: DashboardTxRow[], monthEnd: string): DashboardTxRow[] {
+  return rows.filter((r) => !r.date || r.date <= monthEnd || isIncomeRow(r));
+}
+
 /** Amount in cents, or null when missing / not a number / zero. */
 export function toCents(amount: unknown): number | null {
   if (amount === null || amount === undefined || amount === "") return null;
@@ -70,10 +88,15 @@ export function isSpendingRow(row: DashboardTxRow): boolean {
 export const isIncomeRow = (row: DashboardTxRow) =>
   (row.type ?? "").toLowerCase() === "income" && !effectiveTransactionMeta(row).transferId && toCents(row.amount) !== null;
 
-/** The month an income belongs to: reference_month, else the month of its date. */
+/** Incomes dated on or after this day (without reference_month) belong to the next month (as SQL 27's back-fill). */
+export const LATE_INCOME_DAY = 20;
+
+/** The month an income belongs to: reference_month, else the month of its date (day >= 20 → next month). */
 export function incomeMonthOf(row: Pick<DashboardTxRow, "date" | "reference_month">): string | null {
   if (row.reference_month) return monthOf(row.reference_month);
-  return row.date ? monthOf(row.date) : null;
+  if (!row.date) return null;
+  const month = monthOf(row.date);
+  return Number(row.date.slice(8, 10)) >= LATE_INCOME_DAY ? addMonths(month, 1) : month;
 }
 
 const norm = (value: string | null | undefined) => (value ?? "").trim().toLocaleLowerCase("pt-PT");

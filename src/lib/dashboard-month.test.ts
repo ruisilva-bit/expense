@@ -5,6 +5,8 @@ import {
   addMonths,
   analysisSeries,
   incomeMonthOf,
+  incomeLoadEnd,
+  keepUpToMonthEnd,
   isSpendingRow,
   summarizeMonth,
   type DashboardTxRow,
@@ -91,7 +93,18 @@ test("an income on 2026-11-27 with reference_month 2026-12-01 counts for Decembe
   ]);
   const nov = summarizeMonth(rows, accounts, "2026-11-01", "conj");
   assert.deepEqual(nov.incomeByMember, []);
-  assert.equal(incomeMonthOf({ date: "2026-11-27", reference_month: null }), "2026-11-01");
+  assert.equal(incomeMonthOf({ date: "2026-11-27", reference_month: "2026-11-01" }), "2026-11-01");
+});
+
+test("incomeMonthOf without reference_month: day >= 20 belongs to the next month (same rule as SQL 27)", () => {
+  assert.equal(incomeMonthOf({ date: "2026-11-27", reference_month: null }), "2026-12-01");
+  assert.equal(incomeMonthOf({ date: "2026-11-20", reference_month: null }), "2026-12-01");
+  assert.equal(incomeMonthOf({ date: "2026-11-19", reference_month: null }), "2026-11-01");
+  assert.equal(incomeMonthOf({ date: "2026-12-31", reference_month: null }), "2027-01-01");
+  assert.equal(incomeMonthOf({ date: null, reference_month: null }), null);
+  const late = row({ type: "income", amount: 1500, date: "2026-11-27", assigned_to: "rui", member_name: "Rui", category_name: "Salário" });
+  assert.deepEqual(summarizeMonth([late], accounts, "2026-11-01", "conj").incomeByMember, []);
+  assert.equal(summarizeMonth([late], accounts, "2026-12-01", "conj").incomeByMember[0]?.salaryCents, 150000);
 });
 
 test("availableCents = fixed - spent, and can go negative", () => {
@@ -165,4 +178,19 @@ test("analysisSeries groups spending per account and income per member by month 
   assert.deepEqual(months[1], { period: "2026-12-01", spend: { "a-rui": 500 }, income: { rui: 10000 } });
   const years = analysisSeries(rows, accounts, ["2026"], "year");
   assert.deepEqual(years[0].spend, { conj: 1000, "a-rui": 500 });
+});
+
+test("late close: income dated in M+1 with reference_month M counts in M; other M+1 rows are dropped", () => {
+  assert.equal(incomeLoadEnd("2026-11-01"), "2026-12-31");
+  assert.equal(incomeLoadEnd("2026-12-01"), "2027-01-31");
+  const loaded = [
+    row({ type: "income", amount: 1500, date: "2026-12-02", reference_month: "2026-11-01", assigned_to: "rui", member_name: "Rui", category_name: "Salário" }),
+    row({ amount: 40, date: "2026-12-03" }),
+    row({ amount: 10, date: "2026-11-10" }),
+  ];
+  const rows = keepUpToMonthEnd(loaded, "2026-11-30");
+  assert.equal(rows.length, 2);
+  const nov = summarizeMonth(rows, accounts, "2026-11-01", "conj");
+  assert.equal(nov.incomeByMember[0]?.salaryCents, 150000);
+  assert.equal(nov.spentCents, 1000);
 });

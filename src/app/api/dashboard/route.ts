@@ -4,7 +4,9 @@ import {
   addMonths,
   analysisSeries,
   fixedCentsOf,
+  incomeLoadEnd,
   isSpendingRow,
+  keepUpToMonthEnd,
   monthOf,
   spendingRowsOf,
   summarizeMonth,
@@ -240,11 +242,14 @@ export async function GET(request: NextRequest) {
     scopeParam === "all" ? "all" : scopeParam && activeIds.includes(scopeParam) ? scopeParam : defaultScope;
   const scopeIds = scope === "all" ? activeIds : [scope];
 
-  // 12 months for the analysis (+1 month before: incomes dated late in the month belong to the next one).
+  // 12 months for the analysis (+1 month before: incomes dated late in the month belong to the next one;
+  // +1 month after: a close of this month confirmed late dates its incomes next month). Only incomes are
+  // kept past monthEnd; incomeMonthOf places them.
   const firstMonth = addMonths(month, -11);
   let rows: DashboardTxRow[];
   try {
-    rows = await loadRows({ familyId, accountIds: activeIds, from: addMonths(firstMonth, -1), to: monthEnd, categoryById, memberNameById });
+    const loaded = await loadRows({ familyId, accountIds: activeIds, from: addMonths(firstMonth, -1), to: incomeLoadEnd(month), categoryById, memberNameById });
+    rows = keepUpToMonthEnd(loaded, monthEnd);
   } catch (error) {
     return toErrorResponse(error, { status: 400 });
   }
