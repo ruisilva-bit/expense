@@ -8,7 +8,7 @@ import { ClosePlanView } from "@/components/ClosePlanView";
 import { PrettySelect } from "@/components/PrettySelect";
 import { useAppState } from "@/context/AppState";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
-import { centsToInput, parseEuroInput } from "@/lib/close-view";
+import { centsToInput, groupIncomeRowsByPerson, parseEuroInput } from "@/lib/close-view";
 import { formatEur } from "@/lib/format";
 import type { CloseAccountRule, CloseIncomeInput, ClosePlan } from "@/lib/monthly-close";
 import { todayInTimeZone } from "@/lib/recurrence";
@@ -24,6 +24,9 @@ type Member = { id: string; name: string; kind?: string | null };
 type Category = { id: string; name: string; type: string };
 type IncomeRow = { memberId: string; categoryId: string; label: string; text: string };
 
+/** Igual a MAX_CLOSE_INCOMES na validação do servidor. */
+const MAX_INCOME_ROWS = 10;
+
 const jsonHeaders = async () => ({ "content-type": "application/json", ...(await getClientAuthHeaders()) });
 const refreshAfterChange = () =>
   globalMutate((key) => typeof key === "string" && (key.startsWith("close:") || key.startsWith("dashboard:")));
@@ -38,8 +41,7 @@ export default function ClosePage() {
 
   const [draftRows, setDraftRows] = useState<{ scope: string; rows: IncomeRow[] } | null>(null);
   const [draftOverrides, setDraftOverrides] = useState<{ scope: string; text: Record<string, string> } | null>(null);
-  const [newMember, setNewMember] = useState("");
-  const [newCategory, setNewCategory] = useState("");
+  const [newCategoryByMember, setNewCategoryByMember] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
@@ -83,7 +85,6 @@ export default function ClosePage() {
   const rows = draftRows?.scope === scope ? draftRows.rows : baseRows;
   const overrideText = draftOverrides?.scope === scope ? draftOverrides.text : {};
 
-  const memberName = (id: string) => members?.members.find((m) => m.id === id)?.name ?? "Membro";
   const parsedRows = rows.map((row) => ({ row, euros: parseEuroInput(row.text) }));
   const incomesValid = parsedRows.every((p) => p.euros !== null);
   const invalidKeys = new Set<string>();
@@ -124,16 +125,17 @@ export default function ClosePage() {
   const plan = preview?.plan ?? (rows === baseRows && !closed ? data?.plan : undefined);
   const accounts = data?.input.accounts ?? [];
 
-  const incomeMembers = (members?.members ?? []).filter((m) => m.kind !== "system");
   const incomeCategories = (categories?.categories ?? []).filter((c) => c.type === "income");
-  const isDuplicate = rows.some((r) => r.memberId === newMember && r.categoryId === newCategory);
-  const canAdd = newMember !== "" && newCategory !== "" && rows.length < 10 && !isDuplicate;
+  const blocks = groupIncomeRowsByPerson(rows, accounts, members?.members ?? []);
+  const atLimit = rows.length >= MAX_INCOME_ROWS;
 
-  const addIncome = () => {
-    const category = incomeCategories.find((c) => c.id === newCategory);
-    if (!canAdd || !category) return;
-    setRows([...rows, { memberId: newMember, categoryId: newCategory, label: category.name, text: "0,00" }]);
-    setNewCategory("");
+  const addIncome = (memberId: string) => {
+    const categoryId = newCategoryByMember[memberId] ?? "";
+    const category = incomeCategories.find((c) => c.id === categoryId);
+    const duplicate = rows.some((r) => r.memberId === memberId && r.categoryId === categoryId);
+    if (!category || duplicate || atLimit) return;
+    setRows([...rows, { memberId, categoryId, label: category.name, text: "0,00" }]);
+    setNewCategoryByMember({ ...newCategoryByMember, [memberId]: "" });
   };
 
   const previewFresh =
@@ -237,40 +239,66 @@ export default function ClosePage() {
 
             {data && !closed && (
               <>
-                <section className="card space-y-3 p-4" aria-label="Rendimentos">
-                  <h2 className="text-base font-semibold">Rendimentos</h2>
-                  {rows.length === 0 && <p className="text-sm text-slate-600">Sem rendimentos. Adicione um para calcular o plano.</p>}
-                  {rows.map((row, index) => (
-                    <IncomeField
-                      key={`${row.memberId}:${row.categoryId}:${index}`}
-                      label={`${row.label} (${memberName(row.memberId)})`}
-                      value={row.text}
-                      invalid={parseEuroInput(row.text) === null}
-                      onChange={(text) => setRows(rows.map((r, i) => (i === index ? { ...r, text } : r)))}
-                      onRemove={() => setRows(rows.filter((_, i) => i !== index))}
-                    />
-                  ))}
-                  <div className="flex flex-col gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:items-end">
-                    <PrettySelect
-                      aria-label="Membro do novo rendimento"
-                      value={newMember}
-                      onChange={setNewMember}
-                      placeholder="Membro"
-                      options={incomeMembers.map((m) => ({ value: m.id, label: m.name }))}
-                    />
-                    <PrettySelect
-                      aria-label="Categoria do novo rendimento"
-                      value={newCategory}
-                      onChange={setNewCategory}
-                      placeholder="Categoria"
-                      options={incomeCategories.map((c) => ({ value: c.id, label: c.name }))}
-                    />
-                    <button type="button" className="btn btn-ghost border border-slate-200" disabled={!canAdd} onClick={addIncome}>
-                      Adicionar rendimento
-                    </button>
+                <section className="space-y-3" aria-labelledby={`${monthId}-incomes`}>
+                  <h2 id={`${monthId}-incomes`} className="text-base font-semibold">Rendimentos</h2>
+                  {blocks.length === 0 && (
+                    <p className="card p-4 text-sm text-slate-600">
+                      Não há contas pessoais. Associe uma conta a cada pessoa em Contas para indicar os rendimentos.
+                    </p>
+                  )}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {blocks.map((block) => {
+                      const blockRows = block.rowIndexes.map((index) => ({ index, row: rows[index] }));
+                      const used = new Set(blockRows.map(({ row }) => row.categoryId));
+                      const options = incomeCategories.filter((c) => !used.has(c.id)).map((c) => ({ value: c.id, label: c.name }));
+                      const chosen = newCategoryByMember[block.memberId] ?? "";
+                      const blockTotal = blockRows.reduce((sum, { row }) => sum + (parseEuroInput(row.text) ?? 0), 0);
+                      const headingId = `${monthId}-person-${block.memberId}`;
+                      return (
+                        <section key={block.memberId} className="card space-y-3 p-4" aria-labelledby={headingId}>
+                          <div className="flex items-baseline justify-between gap-3">
+                            <h3 id={headingId} className="text-sm font-semibold">{block.name}</h3>
+                            <p className="text-sm tabular-nums text-slate-600">{formatEur(blockTotal)}</p>
+                          </div>
+                          {blockRows.length === 0 && <p className="text-sm text-slate-600">Sem rendimentos neste mês.</p>}
+                          {blockRows.map(({ index, row }) => (
+                            <IncomeField
+                              key={`${row.memberId}:${row.categoryId}`}
+                              label={row.label}
+                              context={block.name}
+                              value={row.text}
+                              invalid={parseEuroInput(row.text) === null}
+                              onChange={(text) => setRows(rows.map((r, i) => (i === index ? { ...r, text } : r)))}
+                              onRemove={() => setRows(rows.filter((_, i) => i !== index))}
+                            />
+                          ))}
+                          {options.length > 0 && (
+                            <div className="flex flex-col gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:items-center">
+                              <PrettySelect
+                                className="min-w-0 flex-1"
+                                aria-label={`Categoria de outro rendimento de ${block.name}`}
+                                value={chosen}
+                                onChange={(value) => setNewCategoryByMember({ ...newCategoryByMember, [block.memberId]: value })}
+                                placeholder="Outro rendimento"
+                                options={options}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-ghost h-11 border border-slate-200"
+                                disabled={chosen === "" || atLimit}
+                                aria-label={`Adicionar outro rendimento a ${block.name}`}
+                                onClick={() => addIncome(block.memberId)}
+                              >
+                                + Adicionar
+                              </button>
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
                   </div>
-                  {isDuplicate && <p className="text-xs text-slate-600">Esse rendimento já existe para este membro.</p>}
-                  <p className="text-sm text-slate-600">Total: {formatEur(total)}</p>
+                  {atLimit && <p className="text-xs text-slate-600">Atingiu o máximo de {MAX_INCOME_ROWS} rendimentos por fecho.</p>}
+                  <p className="text-sm text-slate-600">Total da família: {formatEur(total)}</p>
                 </section>
 
                 {plan && (
@@ -313,12 +341,14 @@ export default function ClosePage() {
 
 function IncomeField({
   label,
+  context,
   value,
   invalid,
   onChange,
   onRemove,
 }: {
   label: string;
+  context: string;
   value: string;
   invalid: boolean;
   onChange: (text: string) => void;
@@ -328,7 +358,10 @@ function IncomeField({
   return (
     <div className="flex items-end gap-2">
       <div className="min-w-0 flex-1 space-y-1">
-        <label className="label !mb-0" htmlFor={id}>{label}</label>
+        <label className="label !mb-0" htmlFor={id}>
+          {label}
+          <span className="sr-only"> de {context}</span>
+        </label>
         <input
           id={id}
           className="input w-full tabular-nums"
@@ -341,7 +374,7 @@ function IncomeField({
         />
         {invalid && <p id={`${id}-err`} className="text-xs" style={{ color: "var(--danger-text)" }}>Indique um valor válido em euros.</p>}
       </div>
-      <button type="button" className="btn btn-ghost h-11 border border-slate-200" aria-label={`Remover ${label}`} onClick={onRemove}>
+      <button type="button" className="btn btn-ghost h-11 min-w-11 border border-slate-200" aria-label={`Remover ${label} de ${context}`} onClick={onRemove}>
         Remover
       </button>
     </div>

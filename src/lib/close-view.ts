@@ -102,3 +102,33 @@ export function storedLinesToCloseLines(rows: StoredCloseLine[]): CloseLine[] {
       finalCents: toCents(r.final_amount),
     }));
 }
+
+export type IncomePersonBlock = { memberId: string; name: string; rowIndexes: number[] };
+
+/**
+ * Agrupa as linhas de rendimento do fecho por pessoa: um bloco por membro dono de uma conta pessoal
+ * (pela ordem das contas), mais um bloco para cada outro membro que já tenha linhas.
+ * `rowIndexes` aponta para `rows`, pela ordem original.
+ */
+export function groupIncomeRowsByPerson(
+  rows: ReadonlyArray<{ memberId: string; categoryId: string }>,
+  accounts: ReadonlyArray<CloseAccountRule>,
+  members: ReadonlyArray<{ id: string; name: string }>,
+): IncomePersonBlock[] {
+  const nameOf = new Map(members.map((m) => [m.id, m.name]));
+  const blocks = new Map<string, IncomePersonBlock>();
+  for (const account of accounts) {
+    const id = account.ownerMemberId;
+    if (id === null || blocks.has(id)) continue;
+    blocks.set(id, { memberId: id, name: nameOf.get(id) ?? account.name, rowIndexes: [] });
+  }
+  rows.forEach((row, index) => {
+    let block = blocks.get(row.memberId);
+    if (!block) {
+      block = { memberId: row.memberId, name: nameOf.get(row.memberId) ?? "Membro", rowIndexes: [] };
+      blocks.set(row.memberId, block);
+    }
+    block.rowIndexes.push(index);
+  });
+  return [...blocks.values()];
+}

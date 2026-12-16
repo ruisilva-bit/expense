@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClosePlan, CloseLine } from "./monthly-close";
-import { groupPlanForBar, parseEuroInput, storedLinesToCloseLines, type StoredCloseLine } from "./close-view";
+import { groupIncomeRowsByPerson, groupPlanForBar, parseEuroInput, storedLinesToCloseLines, type StoredCloseLine } from "./close-view";
 
 const line = (key: string, kind: CloseLine["kind"], finalCents: number, label = key): CloseLine => ({
   key,
@@ -76,4 +76,41 @@ test("storedLinesToCloseLines usa a chave guardada e ignora linhas deadline", ()
   assert.equal(lines[0].finalCents, 12000);
   assert.equal(lines[1].label, "Prendas de Natal");
   assert.equal(lines[2].finalCents, 8550);
+});
+
+test("groupIncomeRowsByPerson: um bloco por dono de conta pessoal, pela ordem das contas", () => {
+  const accounts = [
+    { accountId: "a-c", ownerMemberId: null, name: "Conjunta", fixedCents: 0 },
+    { accountId: "a-r", ownerMemberId: "rui", name: "Conta Rui", fixedCents: 0 },
+    { accountId: "a-j", ownerMemberId: "jes", name: "Conta Jéssica", fixedCents: 0 },
+  ];
+  const members = [{ id: "rui", name: "Rui" }, { id: "jes", name: "Jéssica" }];
+  const rows = [
+    { memberId: "jes", categoryId: "sal" },
+    { memberId: "rui", categoryId: "sal" },
+    { memberId: "rui", categoryId: "sub" },
+  ];
+  const blocks = groupIncomeRowsByPerson(rows, accounts, members);
+  assert.deepEqual(blocks, [
+    { memberId: "rui", name: "Rui", rowIndexes: [1, 2] },
+    { memberId: "jes", name: "Jéssica", rowIndexes: [0] },
+  ]);
+});
+
+test("groupIncomeRowsByPerson: membro sem conta pessoal ganha bloco próprio; sem nome usa a conta", () => {
+  const accounts = [{ accountId: "a-r", ownerMemberId: "rui", name: "Conta Rui", fixedCents: 0 }];
+  const rows = [{ memberId: "outro", categoryId: "sal" }];
+  const blocks = groupIncomeRowsByPerson(rows, accounts, [{ id: "outro", name: "Outro" }]);
+  assert.deepEqual(blocks, [
+    { memberId: "rui", name: "Conta Rui", rowIndexes: [] },
+    { memberId: "outro", name: "Outro", rowIndexes: [0] },
+  ]);
+});
+
+test("groupIncomeRowsByPerson: o mesmo dono com duas contas tem um só bloco", () => {
+  const accounts = [
+    { accountId: "a1", ownerMemberId: "rui", name: "A", fixedCents: 0 },
+    { accountId: "a2", ownerMemberId: "rui", name: "B", fixedCents: 0 },
+  ];
+  assert.equal(groupIncomeRowsByPerson([], accounts, []).length, 1);
 });
