@@ -45,23 +45,6 @@ type TransactionsPayload = {
   loans: Array<{ id: string; name: string }>;
 };
 
-const unique = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
-const sameIds = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((value, index) => value === b[index]);
-
-const toggleMultiValue = (current: string[], value: string, allValues: string[]) => {
-  if (!allValues.length) return [];
-  const allMode = current.length === 0;
-  const nextSet = new Set(allMode ? allValues : current);
-  if (nextSet.has(value)) {
-    nextSet.delete(value);
-  } else {
-    nextSet.add(value);
-  }
-  if (nextSet.size === 0 || nextSet.size === allValues.length) return [];
-  return allValues.filter((id) => nextSet.has(id));
-};
-
 const buildQuery = ({
   familyId,
   accountId,
@@ -178,9 +161,6 @@ export default function TransactionsPage() {
   const [editingDescription, setEditingDescription] = useState("");
   const [editingDate, setEditingDate] = useState(new Date().toISOString().slice(0, 10));
   const [editingAccountId, setEditingAccountId] = useState("");
-  const [editingAssignedTo, setEditingAssignedTo] = useState("");
-  const [editingMemberIds, setEditingMemberIds] = useState<string[]>([]);
-  const [editingApplyAllMembers, setEditingApplyAllMembers] = useState(false);
   const [deletingTransactionId, setDeletingTransactionId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -278,89 +258,18 @@ export default function TransactionsPage() {
     () => (data?.accounts ?? []).map((account) => ({ value: account.id, label: account.name })),
     [data?.accounts]
   );
-  const selectedEditingAccount = useMemo(
-    () => (data?.accounts ?? []).find((account) => account.id === editingAccountId) ?? null,
-    [data?.accounts, editingAccountId]
-  );
-  const sharedEditingMemberIds = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          (selectedEditingAccount?.member_ids ?? []).filter((memberId) =>
-            (data?.members ?? []).some((member) => member.id === memberId)
-          )
-        )
-      ),
-    [selectedEditingAccount, data?.members]
-  );
-  const editingMembersPool = useMemo(() => {
-    const allMembers = data?.members ?? [];
-    const byId = new Map(allMembers.map((member) => [member.id, member]));
-    if (selectedEditingAccount?.is_shared) {
-      const scoped = sharedEditingMemberIds
-        .map((memberId) => byId.get(memberId))
-        .filter((member): member is Member => Boolean(member));
-      if (scoped.length) return scoped;
-    }
-    return allMembers;
-  }, [data?.members, selectedEditingAccount?.is_shared, sharedEditingMemberIds]);
-  const editMemberOptions = useMemo(
-    () => editingMembersPool.map((member) => ({ value: member.id, label: member.name })),
-    [editingMembersPool]
-  );
-  const canApplyAllMembersOnEdit =
-    Boolean(selectedEditingAccount?.is_shared) && sharedEditingMemberIds.length > 1;
-  const isEditingTransfer = editingTransaction?.type === "transfer";
-  const isEditingExpense = editingTransaction?.type === "expense";
   const visibleTransactions = useMemo(() => {
     const transactions = data?.transactions ?? [];
     if (flowFilter === "all") return transactions;
     return transactions.filter((transaction) => inferActivityFlow(transaction) === flowFilter);
   }, [data?.transactions, flowFilter]);
 
-  useEffect(() => {
-    if (!editingTransaction || isEditingTransfer) return;
-    if (!editingMembersPool.length) return;
-
-    queueMicrotask(() => {
-      if (canApplyAllMembersOnEdit && editingApplyAllMembers) {
-        const nextIds = sharedEditingMemberIds;
-        const nextAssigned = sharedEditingMemberIds[0] ?? editingMembersPool[0].id;
-        if (!sameIds(editingMemberIds, nextIds)) setEditingMemberIds(nextIds);
-        if (editingAssignedTo !== nextAssigned) setEditingAssignedTo(nextAssigned);
-        return;
-      }
-
-      const validSelected = editingMemberIds.filter((memberId) =>
-        editingMembersPool.some((member) => member.id === memberId)
-      );
-      const fallback =
-        validSelected[0] ??
-        editingMembersPool.find((member) => member.id === editingAssignedTo)?.id ??
-        editingMembersPool[0].id;
-      const nextIds = validSelected.length ? validSelected : [fallback];
-      if (!sameIds(editingMemberIds, nextIds)) setEditingMemberIds(nextIds);
-      if (editingAssignedTo !== fallback) setEditingAssignedTo(fallback);
-    });
-  }, [
-    editingTransaction,
-    isEditingTransfer,
-    editingMembersPool,
-    canApplyAllMembersOnEdit,
-    editingApplyAllMembers,
-    sharedEditingMemberIds,
-    editingMemberIds,
-    editingAssignedTo,
-  ]);
-
   const editTransaction = async (
     transactionId: string,
     nextAmount: number,
     nextDescription: string,
     nextDate: string,
-    nextAccountId: string,
-    nextAssignedMemberId: string,
-    nextMemberIds: string[]
+    nextAccountId: string
   ) => {
     try {
       const headers = await getClientAuthHeaders();
@@ -375,9 +284,8 @@ export default function TransactionsPage() {
           amount: nextAmount,
           description: nextDescription || null,
           date: nextDate,
+          // No member fields: the server keeps the members already on the transaction.
           bank_account_id: nextAccountId,
-          assigned_to: nextAssignedMemberId || null,
-          member_ids: nextMemberIds,
         }),
       });
       await mutate();
@@ -583,39 +491,11 @@ export default function TransactionsPage() {
                         type="button"
                         className="btn btn-ghost text-xs"
                         onClick={() => {
-                          const allMemberIds = unique((data?.members ?? []).map((member) => member.id));
-                          const account = (data?.accounts ?? []).find(
-                            (item) => item.id === transaction.bank_account_id
-                          );
-                          const accountMemberIds = unique(
-                            (account?.member_ids ?? []).filter((memberId) => allMemberIds.includes(memberId))
-                          );
-                          const rowMemberIds = unique(
-                            (transaction.member_ids ??
-                              (transaction.assigned_to ? [transaction.assigned_to] : []))
-                              .filter((memberId) => allMemberIds.includes(memberId))
-                          );
-                          const isAllSharedMembers =
-                            Boolean(account?.is_shared) &&
-                            accountMemberIds.length > 1 &&
-                            rowMemberIds.length === accountMemberIds.length &&
-                            accountMemberIds.every((memberId) => rowMemberIds.includes(memberId));
-                          const initialMemberIds = isAllSharedMembers ? accountMemberIds : rowMemberIds;
-
                           setEditingTransaction(transaction);
                           setEditingAmount(String(transaction.amount));
                           setEditingDescription(transaction.description ?? "");
                           setEditingDate(transaction.date ?? new Date().toISOString().slice(0, 10));
                           setEditingAccountId(transaction.bank_account_id ?? "");
-                          setEditingApplyAllMembers(isAllSharedMembers);
-                          setEditingMemberIds(initialMemberIds);
-                          setEditingAssignedTo(
-                            initialMemberIds[0] ??
-                              transaction.assigned_to ??
-                              (data?.members ?? [])[0]?.id ??
-                              accountMemberIds[0] ??
-                              ""
-                          );
                         }}
                       >
                         Editar
@@ -654,8 +534,6 @@ export default function TransactionsPage() {
         open={Boolean(editingTransaction)}
         onClose={() => {
           setEditingTransaction(null);
-          setEditingMemberIds([]);
-          setEditingApplyAllMembers(false);
         }}
         title="Editar transação"
         subtitle={editingTransaction?.category?.name ?? editingTransaction?.type ?? "Transação"}
@@ -669,26 +547,13 @@ export default function TransactionsPage() {
               setActionError("Selecione uma conta.");
               return;
             }
-            const memberIdsForSave = (() => {
-              if (!editingTransaction || isEditingTransfer) return [];
-              if (canApplyAllMembersOnEdit && editingApplyAllMembers) return sharedEditingMemberIds;
-              if (editingMemberIds.length) return editingMemberIds;
-              return editingAssignedTo ? [editingAssignedTo] : [];
-            })();
-            const assignedMemberForSave = memberIdsForSave[0] ?? editingAssignedTo;
-            if (!isEditingTransfer && !memberIdsForSave.length && !assignedMemberForSave) {
-              setActionError("Selecione pelo menos um membro.");
-              return;
-            }
             void (async () => {
               await editTransaction(
                 editingTransaction.id,
                 Number(editingAmount),
                 editingDescription,
                 editingDate,
-                editingAccountId,
-                assignedMemberForSave,
-                memberIdsForSave
+                editingAccountId
               );
               setEditingTransaction(null);
             })();
@@ -698,119 +563,11 @@ export default function TransactionsPage() {
             <span className="text-xs font-medium text-slate-600">Conta</span>
             <PrettySelect aria-label="Conta"
               value={editingAccountId}
-              onChange={(nextAccountId) => {
-                setEditingAccountId(nextAccountId);
-                const account = (data?.accounts ?? []).find((item) => item.id === nextAccountId);
-                const memberIds = unique((data?.members ?? []).map((member) => member.id));
-                const accountMemberIds = unique(
-                  (account?.member_ids ?? []).filter((memberId) => memberIds.includes(memberId))
-                );
-                const isSharedWithMany = Boolean(account?.is_shared) && accountMemberIds.length > 1;
-                if (isSharedWithMany && editingApplyAllMembers) {
-                  setEditingMemberIds(accountMemberIds);
-                  setEditingAssignedTo(accountMemberIds[0] ?? "");
-                  return;
-                }
-                if (!isSharedWithMany) {
-                  setEditingApplyAllMembers(false);
-                }
-                const allowedMemberIds = isSharedWithMany ? accountMemberIds : memberIds;
-                const kept = editingMemberIds.filter((memberId) => allowedMemberIds.includes(memberId));
-                const fallback = kept[0] ?? (allowedMemberIds.includes(editingAssignedTo) ? editingAssignedTo : "");
-                setEditingMemberIds(kept);
-                setEditingAssignedTo(fallback || allowedMemberIds[0] || "");
-              }}
+              onChange={setEditingAccountId}
               options={editAccountOptions}
               placeholder="Selecione a conta"
             />
           </label>
-          {!isEditingTransfer && (
-            <div className="space-y-2">
-              <span className="text-xs font-medium text-slate-600">Membro</span>
-              {canApplyAllMembersOnEdit && (
-                <div className="rounded-xl border border-slate-200 p-1">
-                  <div className="grid grid-cols-2 gap-1 text-sm">
-                    <button
-                      type="button"
-                      className={`rounded-lg px-3 py-2 transition ${
-                        editingApplyAllMembers
-                          ? "bg-emerald-500 text-emerald-950 font-semibold shadow-sm"
-                          : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                      onClick={() => {
-                        setEditingApplyAllMembers(true);
-                        setEditingMemberIds(sharedEditingMemberIds);
-                        setEditingAssignedTo(sharedEditingMemberIds[0] ?? editingMembersPool[0]?.id ?? "");
-                      }}
-                    >
-                      Todos os membros
-                    </button>
-                    <button
-                      type="button"
-                      className={`rounded-lg px-3 py-2 transition ${
-                        !editingApplyAllMembers
-                          ? "bg-emerald-500 text-emerald-950 font-semibold shadow-sm"
-                          : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                      onClick={() => {
-                        setEditingApplyAllMembers(false);
-                        const fallback = editingMembersPool[0]?.id ?? "";
-                        setEditingMemberIds(fallback ? [fallback] : []);
-                        setEditingAssignedTo(fallback);
-                      }}
-                    >
-                      Escolher membros
-                    </button>
-                  </div>
-                </div>
-              )}
-              {canApplyAllMembersOnEdit && editingApplyAllMembers ? (
-                <p className="text-xs text-slate-500">
-                  This transaction will include {sharedEditingMemberIds.length} members in one row.
-                </p>
-              ) : canApplyAllMembersOnEdit && !editingApplyAllMembers ? (
-                <div className="space-y-2">
-                  <p className="text-xs text-slate-500">Escolha um ou mais membros desta conta partilhada.</p>
-                  <div className="flex flex-wrap gap-2">
-                    {editingMembersPool.map((member) => {
-                      const selected = editingMemberIds.includes(member.id);
-                      return (
-                        <button
-                          key={member.id}
-                          type="button"
-                          className={`btn ${selected ? "btn-primary" : "btn-ghost"}`}
-                          onClick={() => {
-                            setEditingMemberIds((current) => {
-                              const scope = sharedEditingMemberIds.length
-                                ? sharedEditingMemberIds
-                                : editingMembersPool.map((item) => item.id);
-                              const next = toggleMultiValue(current, member.id, scope);
-                              const normalized = next.length ? next : isEditingExpense ? [member.id] : [];
-                              setEditingAssignedTo(normalized[0] ?? "");
-                              return normalized;
-                            });
-                          }}
-                        >
-                          {member.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <PrettySelect aria-label="Membro"
-                  value={editingAssignedTo}
-                  onChange={(memberId) => {
-                    setEditingAssignedTo(memberId);
-                    setEditingMemberIds(memberId ? [memberId] : editingMemberIds);
-                  }}
-                  options={editMemberOptions}
-                  placeholder="Selecione o membro"
-                />
-              )}
-            </div>
-          )}
-          {isEditingTransfer && <p className="text-xs text-slate-500">As transferências não são atribuídas a membros.</p>}
           <label className="space-y-1">
             <span className="text-xs font-medium text-slate-600">Montante</span>
             <input
