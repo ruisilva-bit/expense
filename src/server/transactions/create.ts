@@ -3,6 +3,8 @@ import { ensureAccountsActive, ensureFamilyMember, getAccessibleAccountIds, toda
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { CreateTransactionInput } from "@/lib/validation/transactions";
 import type { RpcCaller } from "@/server/finance/rpc-errors";
+import { needsDefaultMember } from "./default-member";
+import { loadDefaultMember } from "./default-member-load";
 import {
   buildCreateTransactionPayload,
   callCreateTransactionRpc,
@@ -25,6 +27,17 @@ export class CreateTransactionError extends Error {
 }
 
 const rpc: RpcCaller = (fn, args) => (supabaseAdmin() as unknown as { rpc: RpcCaller }).rpc(fn, args);
+
+async function defaultMemberFor(familyId: string, accountId: string, requester: { id: string; kind?: "human" | "system" | null }) {
+  const loaded = await loadDefaultMember(familyId, accountId, requester);
+  if (!loaded.ok) throw new CreateTransactionError(400, loaded.error, loaded.cause);
+  return loaded.memberId;
+}
+
+/** Fills `assigned_to` for an income/expense without members; explicit members are kept as sent. */
+function withDefaultMember(input: CreateTransactionInput, memberId: string | null): CreateTransactionInput {
+  return memberId && needsDefaultMember(input) ? { ...input, assigned_to: memberId } : input;
+}
 
 /**
  * Creates a normal transaction or a transfer atomically (SQL 17, create_transaction_v1).
@@ -56,7 +69,10 @@ export async function createTransaction(
   const active = await ensureAccountsActive(accountIds);
   if (!active.ok) throw new CreateTransactionError(active.status, active.error);
 
-  const built = buildCreateTransactionPayload(input, {
+  const defaultMember = needsDefaultMember(input)
+    ? await defaultMemberFor(familyId, input.bank_account_id, membership.membership)
+    : null;
+  const built = buildCreateTransactionPayload(withDefaultMember(input, defaultMember), {
     date: input.date ?? todayIsoDate(),
     transferId: input.type === "transfer" ? crypto.randomUUID() : null,
   });
@@ -92,12 +108,15 @@ export async function createTransactionsBatch(
   if (!access.accountIds.includes(bankAccountId)) throw new CreateTransactionError(403, "Não tem acesso a esta conta.");
   const active = await ensureAccountsActive([bankAccountId]);
   if (!active.ok) throw new CreateTransactionError(active.status, active.error);
+  const defaultMember = inputs.some(needsDefaultMember)
+    ? await defaultMemberFor(familyId, bankAccountId, membership.membership)
+    : null;
 
   const createOne = async (input: CreateTransactionInput): Promise<BatchCreateOutcome> => {
     if (input.type === "transfer" || input.bank_account_id !== bankAccountId || input.familyId !== familyId) {
       return { ok: false, status: 400, error: "Dados da transação inválidos." };
     }
-    const built = buildCreateTransactionPayload(input, { date: input.date ?? todayIsoDate(), transferId: null });
+    const built = buildCreateTransactionPayload(withDefaultMember(input, defaultMember), { date: input.date ?? todayIsoDate(), transferId: null });
     if (!built.ok) return { ok: false, status: built.status, error: built.error };
     try {
       const outcome = await callCreateTransactionRpc(rpc, { userId, familyId, payload: built.payload });

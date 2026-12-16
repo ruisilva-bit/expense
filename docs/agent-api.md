@@ -123,3 +123,19 @@ Resposta (valores em cêntimos):
 ```
 
 As pessoas com conta pessoal aparecem primeiro, mesmo sem rendimentos. Rendimentos de outros membros aparecem numa entrada própria; rendimentos sem membro aparecem em «Sem membro» (`memberId: null`).
+
+## 7. Registar despesas e receitas sem indicar membro
+
+`POST /api/transactions` aceita despesas e receitas sem `assigned_to` nem `member_ids`. Nesse caso, o servidor atribui:
+
+- numa conta pessoal (Rui, Jéssica), o dono da conta;
+- na Conjunta, o membro de quem faz o pedido; se for o utilizador **Agent**, o primeiro proprietário humano da família (por data de entrada).
+
+O mesmo se aplica à importação CSV e às despesas recorrentes (`POST /api/recurring-transactions`). Os pedidos que indiquem membros continuam a ser aceites tal como antes.
+
+```bash
+curl -s -X POST "https://<o-teu-dominio>/api/transactions" \
+  -H "Authorization: Bearer <token do utilizador Agent>" \
+  -H "Content-Type: application/json" \
+  -d '{ "familyId": "<familyId>", "bank_account_id": "<conta>", "type": "expense", "amount": 23.4, "category_id": "<categoria>", "date": "2026-12-16" }'
+```

@@ -21,6 +21,7 @@ import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { parseJsonBody } from "@/lib/validation/parse";
 import { deleteRecurringSchema, postRecurringSchema, updateRecurringSchema } from "@/lib/validation/recurring";
 import { materializeRecurringForFamily } from "@/server/recurring/materialize";
+import { loadDefaultMember } from "@/server/transactions/default-member-load";
 import { anchorDayOf, normalizeFrequency } from "@/lib/recurrence";
 
 type RecurringRow = {
@@ -251,7 +252,13 @@ export async function POST(request: Request) {
     const memberCheck = await memberBelongsToFamily(memberId, familyId);
     if (!memberCheck.ok) return NextResponse.json({ error: memberCheck.error }, { status: 400 });
   }
-  const effectiveAssignedTo = assignedTo || memberIds[0] || null;
+  let effectiveAssignedTo = assignedTo || memberIds[0] || null;
+  if (!effectiveAssignedTo) {
+    // No member sent (the screen no longer asks): the account's owner, else the person registering.
+    const fallback = await loadDefaultMember(familyId, bankAccountId, membership.membership);
+    if (!fallback.ok) return toErrorResponse(fallback.cause, { status: 400, publicMessage: fallback.error });
+    effectiveAssignedTo = fallback.memberId;
+  }
   if (!effectiveAssignedTo) {
     return NextResponse.json({ error: "A despesa recorrente exige pelo menos um membro atribuído." }, { status: 400 });
   }

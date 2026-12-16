@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
@@ -60,8 +60,6 @@ const parseFrequency = (frequency: string | null | undefined): { interval: numbe
   if (raw === "yearly") return { interval: 1, unit: "year" };
   return { interval: 1, unit: "month" };
 };
-const unique = (values: string[]) => Array.from(new Set(values));
-
 const frequencyLabel = (frequency: string | null | undefined) => {
   const parsed = parseFrequency(frequency);
   const names = { day: ["dia", "dias"], week: ["semana", "semanas"], month: ["mês", "meses"], year: ["ano", "anos"] } as const;
@@ -71,8 +69,6 @@ const frequencyLabel = (frequency: string | null | undefined) => {
 export default function RecurringPage() {
   const { selectedFamily, selectedAccount, accounts: contextAccounts } = useAppState();
   const [accountId, setAccountId] = useState("");
-  const [memberId, setMemberId] = useState("");
-  const [applyToAllSharedMembers, setApplyToAllSharedMembers] = useState(true);
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
   const [everyInterval, setEveryInterval] = useState("1");
@@ -153,51 +149,10 @@ export default function RecurringPage() {
     setDidInitAccountPreset(true);
   }, [didInitAccountPreset, accountOptions, selectedAccount?.id]);
 
-  const selectedRecurringAccount = accountOptions.find((account) => account.id === accountId) ?? null;
-  const sharedRecurringMemberIds = useMemo(
-    () =>
-      unique(
-        (selectedRecurringAccount?.member_ids ?? []).filter((memberValue) =>
-          (data?.members ?? []).some((member) => member.id === memberValue)
-        )
-      ),
-    [selectedRecurringAccount, data?.members]
-  );
-  const selectableRecurringMembers = useMemo(() => {
-    if (!sharedRecurringMemberIds.length) return data?.members ?? [];
-    return (data?.members ?? []).filter((member) => sharedRecurringMemberIds.includes(member.id));
-  }, [data?.members, sharedRecurringMemberIds]);
-  const memberSelectOptions = selectableRecurringMembers.map((member) => ({ value: member.id, label: member.name }));
-  const canApplyAllSharedMembers =
-    Boolean(selectedRecurringAccount?.is_shared) && selectableRecurringMembers.length > 1;
-
-  useEffect(() => {
-    if (!canApplyAllSharedMembers) {
-      setApplyToAllSharedMembers(false);
-      return;
-    }
-    setApplyToAllSharedMembers(true);
-  }, [canApplyAllSharedMembers, accountId]);
-
-  useEffect(() => {
-    if (!selectableRecurringMembers.length) return;
-    if (selectableRecurringMembers.some((member) => member.id === memberId)) return;
-    setMemberId(selectableRecurringMembers[0].id);
-  }, [selectableRecurringMembers, memberId]);
-
   const createRecurring = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedFamily) return;
     if (!accountId || !amount) return;
-    const effectiveMemberId =
-      canApplyAllSharedMembers && applyToAllSharedMembers
-        ? selectableRecurringMembers[0]?.id ?? ""
-        : memberId;
-    if (!effectiveMemberId) {
-      setErrorMessage("Selecione um membro.");
-      return;
-    }
-
     setErrorMessage(null);
     setIsSaving(true);
     try {
@@ -211,11 +166,6 @@ export default function RecurringPage() {
         body: JSON.stringify({
           familyId: selectedFamily.id,
           bank_account_id: accountId,
-          assigned_to: effectiveMemberId,
-          member_ids:
-            canApplyAllSharedMembers && applyToAllSharedMembers
-              ? selectableRecurringMembers.map((member) => member.id)
-              : [effectiveMemberId],
           amount: Number(amount),
           category_id: categoryId || null,
           frequency: encodeFrequency(Number(everyInterval), everyUnit),
@@ -384,62 +334,7 @@ export default function RecurringPage() {
                   </label>
                 </div>
 
-                <div className="grid gap-3 lg:grid-cols-[minmax(280px,1fr)_minmax(300px,1fr)]">
-                  <div className="space-y-2">
-                    {canApplyAllSharedMembers ? (
-                      <div className="rounded-xl border border-slate-200 p-1">
-                        <div className="grid grid-cols-2 gap-1 text-xs sm:text-sm">
-                          <button
-                            type="button"
-                            className={`whitespace-nowrap rounded-lg px-3 py-2 transition ${
-                              applyToAllSharedMembers
-                                ? "bg-emerald-500 text-emerald-950 font-semibold shadow-sm"
-                                : "text-slate-600 hover:bg-slate-100"
-                            }`}
-                            onClick={() => setApplyToAllSharedMembers(true)}
-                          >
-                            Todos os membros
-                          </button>
-                          <button
-                            type="button"
-                            className={`whitespace-nowrap rounded-lg px-3 py-2 transition ${
-                              !applyToAllSharedMembers
-                                ? "bg-emerald-500 text-emerald-950 font-semibold shadow-sm"
-                                : "text-slate-600 hover:bg-slate-100"
-                            }`}
-                            onClick={() => {
-                              setApplyToAllSharedMembers(false);
-                              const fallback = selectableRecurringMembers[0]?.id ?? "";
-                              setMemberId(fallback);
-                            }}
-                          >
-                            Escolher membro
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <PrettySelect aria-label="Membro"
-                        value={memberId}
-                        onChange={setMemberId}
-                        options={memberSelectOptions}
-                        placeholder="Selecione o membro"
-                      />
-                    )}
-                    {canApplyAllSharedMembers && applyToAllSharedMembers && (
-                      <p className="px-1 text-xs text-slate-500">
-                        Applies to {selectableRecurringMembers.length} members.
-                      </p>
-                    )}
-                    {canApplyAllSharedMembers && !applyToAllSharedMembers && (
-                      <PrettySelect aria-label="Membro"
-                        value={memberId}
-                        onChange={setMemberId}
-                        options={memberSelectOptions}
-                        placeholder="Selecione o membro"
-                      />
-                    )}
-                  </div>
-
+                <div className="grid gap-3">
                   <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
                     <span className="text-sm text-slate-600">A cada</span>
                     <input
@@ -460,11 +355,6 @@ export default function RecurringPage() {
                     />
                   </div>
                 </div>
-                {!selectableRecurringMembers.length && (
-                  <p className="text-xs text-amber-600">
-                    Nenhum membro tem acesso à conta selecionada.
-                  </p>
-                )}
                 <input aria-label="Descrição"
                   className="input"
                   placeholder="Descrição"
@@ -478,7 +368,7 @@ export default function RecurringPage() {
                   <button
                     className="btn btn-primary"
                     type="submit"
-                    disabled={isSaving || !selectableRecurringMembers.length}
+                    disabled={isSaving}
                   >
                     {isSaving ? "A guardar..." : "Criar despesa recorrente"}
                   </button>

@@ -60,7 +60,8 @@ async function loadExisting(familyId: string, accountId: string, rows: ImportRow
  * - every row is validated on its own (zod): invalid rows are reported, valid ones go on;
  * - dryRun: duplicate flags (same account + date + amount + normalised description) and the invalid rows;
  * - otherwise: rows with `skip` are counted as skipped; the others are created through
- *   create_transaction_v1 (createTransactionsBatch), assigned to the importing member. A row that
+ *   create_transaction_v1 (createTransactionsBatch), assigned to the default member (the account's
+ *   owner; on a shared account the importing human, or the family's first human owner). A row that
  *   fails is reported with its reason; the rows already created stay (the summary says what happened).
  */
 export async function importTransactions(
@@ -99,7 +100,7 @@ export async function importTransactions(
     familyId,
     bank_account_id: accountId,
     to_bank_account_id: null,
-    assigned_to: membership.membership.id,
+    assigned_to: null,
     member_ids: undefined,
     amount: row.amount,
     type: row.type,

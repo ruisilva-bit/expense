@@ -15,15 +15,13 @@ export type Category = {
   color?: string | null;
 };
 
-type Step = "type" | "member" | "account" | "amount" | "category" | "review";
+type Step = "type" | "account" | "amount" | "category" | "review";
 
 type Props = {
   familyId: string;
-  members: FamilyMember[];
   accounts: BankAccount[];
   categories: Category[];
   loans: Loan[];
-  currentUserId?: string | null;
   defaultAccountId?: string | null;
   categoryUsageCount?: Record<string, number>;
   onCreated?: () => void;
@@ -57,23 +55,18 @@ const toggleMultiValue = (current: string[], value: string, allValues: string[])
   if (nextSet.size === 0 || nextSet.size === allValues.length) return [];
   return allValues.filter((id) => nextSet.has(id));
 };
-const unique = (values: string[]) => Array.from(new Set(values));
 
 export function TransactionWizard({
   familyId,
-  members,
   accounts,
   categories,
   loans,
-  currentUserId,
   defaultAccountId,
   categoryUsageCount = {},
   onCreated,
 }: Props) {
   const [step, setStep] = useState<Step>("type");
   const [type, setType] = useState<"income" | "expense" | "transfer">("expense");
-  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>(members[0]?.id ? [members[0].id] : []);
-  const [memberAmounts, setMemberAmounts] = useState<Record<string, string>>({});
   const [accountId, setAccountId] = useState<string>(() => resolvePreferredAccountId(accounts, defaultAccountId));
   const [selectedIncomeAccountIds, setSelectedIncomeAccountIds] = useState<string[]>(() => {
     const preferred = resolvePreferredAccountId(accounts, defaultAccountId);
@@ -89,18 +82,15 @@ export function TransactionWizard({
   const [loanId, setLoanId] = useState<string>("");
   const [otherDescription, setOtherDescription] = useState<string>("");
   const [descriptionNote, setDescriptionNote] = useState<string>("");
-  const [applyToAllSharedMembers, setApplyToAllSharedMembers] = useState(true);
   const [loading, setLoading] = useState(false);
   const amountId = useId();
   const dateId = useId();
   const noteId = useId();
   const [error, setError] = useState<string | null>(null);
+  // No member step: the server assigns the account's owner (or the person registering, on the
+  // shared account). See src/server/transactions/default-member.ts.
   const flowSteps: Step[] =
-    type === "transfer"
-      ? ["type", "account", "amount", "review"]
-      : type === "expense"
-        ? ["type", "account", "member", "amount", "category", "review"]
-        : ["type", "account", "member", "amount", "category", "review"];
+    type === "transfer" ? ["type", "account", "amount", "review"] : ["type", "account", "amount", "category", "review"];
 
   const filteredCategories = useMemo(() => {
     const base = categories.filter((category) => category.type === type);
@@ -126,44 +116,6 @@ export function TransactionWizard({
         : accounts.filter((account) => selectedIncomeAccountIds.includes(account.id)),
     [accounts, selectedIncomeAccountIds]
   );
-  const selectedExpenseAccount = accounts.find((account) => account.id === accountId) ?? null;
-  const sharedExpenseMemberIds = useMemo(
-    () =>
-      unique(
-        (selectedExpenseAccount?.member_ids ?? []).filter((memberId) =>
-          members.some((member) => member.id === memberId)
-        )
-      ),
-    [selectedExpenseAccount, members]
-  );
-  const expenseSelectableMembers = useMemo(() => {
-    if (!sharedExpenseMemberIds.length) return members;
-    return members.filter((member) => sharedExpenseMemberIds.includes(member.id));
-  }, [members, sharedExpenseMemberIds]);
-  const incomeSelectableMembers = useMemo(() => {
-    const scopedSets = selectedIncomeAccounts
-      .map((account) =>
-        unique(
-          (account.member_ids ?? []).filter((memberId) =>
-            members.some((member) => member.id === memberId)
-          )
-        )
-      )
-      .filter((ids) => ids.length > 0);
-    if (!scopedSets.length) return members;
-    const intersection = scopedSets.reduce((current, ids) => current.filter((id) => ids.includes(id)));
-    const effectiveIds = intersection.length ? intersection : scopedSets[0];
-    return members.filter((member) => effectiveIds.includes(member.id));
-  }, [members, selectedIncomeAccounts]);
-  const selectableMembers = type === "income" ? incomeSelectableMembers : expenseSelectableMembers;
-  const currentScopedMemberId = useMemo(
-    () => selectableMembers.find((member) => member.user_id && member.user_id === currentUserId)?.id ?? "",
-    [selectableMembers, currentUserId]
-  );
-  const preferredSelectableMemberId = currentScopedMemberId || selectableMembers[0]?.id || "";
-  const canApplyAllSharedMembers =
-    type === "expense" && Boolean(selectedExpenseAccount?.is_shared) && expenseSelectableMembers.length > 1;
-  const applyAllMembersMode = canApplyAllSharedMembers && applyToAllSharedMembers;
   const hasIncomeMultiAccountMode = type === "income" && selectedIncomeAccounts.length > 1;
 
   useEffect(() => {
@@ -179,56 +131,6 @@ export function TransactionWizard({
     }
     setLoanId("");
   }, [mustChooseLoan, loanId, loans]);
-
-  useEffect(() => {
-    if (type !== "transfer") return;
-    setMemberAmounts({});
-    setSelectedMemberIds([]);
-  }, [type]);
-
-  useEffect(() => {
-    if (type !== "income") return;
-    setMemberAmounts({});
-    setSelectedMemberIds((current) => {
-      const firstValid = current.find((id) => incomeSelectableMembers.some((member) => member.id === id));
-      return firstValid ? [firstValid] : incomeSelectableMembers[0]?.id ? [incomeSelectableMembers[0].id] : [];
-    });
-  }, [type, incomeSelectableMembers]);
-
-  useEffect(() => {
-    if (!canApplyAllSharedMembers) {
-      setApplyToAllSharedMembers(false);
-      return;
-    }
-    setApplyToAllSharedMembers(true);
-  }, [canApplyAllSharedMembers]);
-
-  useEffect(() => {
-    if (!applyAllMembersMode) return;
-    setMemberAmounts({});
-    setSelectedMemberIds(expenseSelectableMembers.map((member) => member.id));
-  }, [applyAllMembersMode, expenseSelectableMembers]);
-
-  useEffect(() => {
-    if (type === "transfer" && step === "member") {
-      setStep("account");
-    }
-  }, [type, step]);
-
-  useEffect(() => {
-    if (type === "transfer") return;
-    const scopedIds = selectableMembers.map((member) => member.id);
-    setSelectedMemberIds((current) => {
-      const valid = current.filter((id) => scopedIds.includes(id));
-      if (type === "income") {
-        if (valid[0]) return [valid[0]];
-        return preferredSelectableMemberId ? [preferredSelectableMemberId] : scopedIds[0] ? [scopedIds[0]] : [];
-      }
-      if (applyAllMembersMode) return scopedIds;
-      if (valid.length) return valid;
-      return preferredSelectableMemberId ? [preferredSelectableMemberId] : scopedIds[0] ? [scopedIds[0]] : [];
-    });
-  }, [type, selectableMembers, applyAllMembersMode, preferredSelectableMemberId]);
 
   useEffect(() => {
     setAccountId((current) => {
@@ -265,23 +167,7 @@ export function TransactionWizard({
   const submit = async () => {
     setLoading(true);
     setError(null);
-    const expenseMemberIds = applyAllMembersMode
-      ? expenseSelectableMembers.map((member) => member.id)
-      : selectedMemberIds;
-    const multiMemberMode = type === "expense" && !applyAllMembersMode && expenseMemberIds.length > 1;
-
-    if (type === "income" && !selectedMemberIds.length) {
-      setLoading(false);
-      setError("Selecione pelo menos um membro.");
-      return;
-    }
-    if (type === "expense" && !expenseMemberIds.length) {
-      setLoading(false);
-      setError("Selecione pelo menos um membro.");
-      return;
-    }
-
-    if (!multiMemberMode && !hasIncomeMultiAccountMode) {
+    if (!hasIncomeMultiAccountMode) {
       const singleAmount = Number(amount);
       if (!Number.isFinite(singleAmount) || singleAmount <= 0) {
         setLoading(false);
@@ -344,48 +230,11 @@ export function TransactionWizard({
             body: JSON.stringify({
               ...baseBody,
               bank_account_id: entry.bank_account_id,
-              assigned_to: selectedMemberIds[0] ?? null,
-              member_ids: selectedMemberIds[0] ? [selectedMemberIds[0]] : [],
-              amount: entry.amount,
-            }),
-          });
-        }
-      } else if (multiMemberMode) {
-        const entries = expenseMemberIds.map((id) => ({
-          assigned_to: id,
-          amount: Number(memberAmounts[id] ?? 0),
-        }));
-        const invalidEntry = entries.find((entry) => !Number.isFinite(entry.amount) || entry.amount <= 0);
-        if (invalidEntry) {
-          setLoading(false);
-          setError("Indique um montante válido para cada membro selecionado.");
-          return;
-        }
-
-        for (const entry of entries) {
-          await fetchClientJson<{ transaction: { id: string } }>("/api/transactions", {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              ...headers,
-            },
-            body: JSON.stringify({
-              ...baseBody,
-              assigned_to: entry.assigned_to,
-              member_ids: [entry.assigned_to],
               amount: entry.amount,
             }),
           });
         }
       } else {
-        const singleMemberIds =
-          type === "transfer"
-            ? []
-            : type === "expense"
-              ? expenseMemberIds
-              : selectedMemberIds[0]
-                ? [selectedMemberIds[0]]
-                : [];
         await fetchClientJson<{ transaction: { id: string } }>("/api/transactions", {
           method: "POST",
           headers: {
@@ -393,26 +242,21 @@ export function TransactionWizard({
             ...headers,
           },
           body: JSON.stringify({
-              ...baseBody,
-              assigned_to: type === "transfer" ? null : singleMemberIds[0] ?? null,
-              member_ids: singleMemberIds,
-              amount: Number(amount || 0),
+            ...baseBody,
+            amount: Number(amount || 0),
           }),
         });
       }
 
       onCreated?.();
       setAmount("");
-      setMemberAmounts({});
       setIncomeAccountAmounts({});
-      setSelectedMemberIds(members[0]?.id ? [members[0].id] : []);
       setSelectedIncomeAccountIds(() => {
         const preferred = resolvePreferredAccountId(accounts, defaultAccountId);
         return preferred ? [preferred] : [];
       });
       setOtherDescription("");
       setDescriptionNote("");
-      setApplyToAllSharedMembers(true);
       setLoanId("");
       setDate(todayIso());
       setStep("type");
@@ -445,139 +289,6 @@ export function TransactionWizard({
               {t === "income" ? "RECEITA" : t === "expense" ? "DESPESA" : "TRANSFERÊNCIA"}
             </button>
           ))}
-        </div>
-      )}
-
-      {step === "member" && (
-        <div className="space-y-2">
-          {type === "transfer" ? (
-            <>
-              <p className="text-sm text-slate-500">Para quem é?</p>
-              <p className="text-xs text-slate-500">As transferências não são atribuídas a membros.</p>
-            </>
-          ) : (
-            <>
-              <p className="text-sm text-slate-500">Para quem é?</p>
-              {type === "expense" && canApplyAllSharedMembers ? (
-                <div className="space-y-2">
-                  <div className="rounded-xl border border-slate-200 p-1">
-                    <div className="grid grid-cols-2 gap-1 text-sm">
-                      <button
-                        type="button"
-                        className={`rounded-lg px-3 py-2 transition ${
-                          applyToAllSharedMembers
-                            ? "bg-emerald-500 text-emerald-950 font-semibold shadow-sm"
-                            : "text-slate-600 hover:bg-slate-100"
-                        }`}
-                        onClick={() => setApplyToAllSharedMembers(true)}
-                      >
-                        Todos os membros
-                      </button>
-                      <button
-                        type="button"
-                        className={`rounded-lg px-3 py-2 transition ${
-                          !applyToAllSharedMembers
-                            ? "bg-emerald-500 text-emerald-950 font-semibold shadow-sm"
-                            : "text-slate-600 hover:bg-slate-100"
-                        }`}
-                        onClick={() => {
-                          setApplyToAllSharedMembers(false);
-                          setSelectedMemberIds(preferredSelectableMemberId ? [preferredSelectableMemberId] : []);
-                        }}
-                      >
-                        Escolher membros
-                      </button>
-                    </div>
-                  </div>
-                  {applyToAllSharedMembers ? (
-                    <p className="text-xs text-slate-500">
-                      Um registo de despesa incluirá {expenseSelectableMembers.length} membros.
-                    </p>
-                  ) : (
-                    <>
-                      <p className="text-xs text-slate-500">
-                        Selecione um ou mais membros. Se selecionar vários membros, pode definir montantes personalizados no passo seguinte.
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {expenseSelectableMembers.map((member) => {
-                          const selected = selectedMemberIds.includes(member.id);
-                          return (
-                            <button
-                              key={member.id}
-                              onClick={() =>
-                                setSelectedMemberIds((current) => {
-                                  if (current.includes(member.id)) {
-                                    return current.filter((id) => id !== member.id);
-                                  }
-                                  return [...current, member.id];
-                                })
-                              }
-                              className={`btn ${selected ? "btn-primary" : "btn-ghost"}`}
-                            >
-                              {member.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <p className="text-xs text-slate-500">
-                    {type === "income"
-                      ? "Selecione um membro para esta receita."
-                      : "Selecione um ou mais membros. Se selecionar vários membros, pode definir montantes personalizados no passo seguinte."}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {selectableMembers.map((member) => {
-                      const selected = selectedMemberIds.includes(member.id);
-                      return (
-                        <button
-                          key={member.id}
-                          onClick={() =>
-                            setSelectedMemberIds((current) => {
-                              if (type === "income") return [member.id];
-                              if (current.includes(member.id)) {
-                                return current.filter((id) => id !== member.id);
-                              }
-                              return [...current, member.id];
-                            })
-                          }
-                          className={`btn ${selected ? "btn-primary" : "btn-ghost"}`}
-                        >
-                          {member.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {type !== "income" && selectableMembers.length > 1 && (
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        className="text-xs text-emerald-700 hover:underline"
-                        onClick={() => setSelectedMemberIds(selectableMembers.map((member) => member.id))}
-                      >
-                        Selecionar todos
-                      </button>
-                      <button
-                        type="button"
-                        className="text-xs text-slate-500 hover:underline"
-                        onClick={() => setSelectedMemberIds([])}
-                      >
-                        Limpar
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-              {!selectableMembers.length && (
-                <p className="text-xs text-amber-600">
-                  No members have visibility to the selected account(s). Change account selection first.
-                </p>
-              )}
-            </>
-          )}
         </div>
       )}
 
@@ -657,7 +368,7 @@ export function TransactionWizard({
 
       {step === "amount" && (
         <div className="space-y-2">
-          {!((type === "expense" && !applyAllMembersMode && selectedMemberIds.length > 1) || hasIncomeMultiAccountMode) && (
+          {!hasIncomeMultiAccountMode && (
             <>
               <p id={amountId + "-label"} className="text-sm text-slate-500">Montante</p>
               <input
@@ -724,48 +435,6 @@ export function TransactionWizard({
               onChange={(event) => setDate(event.target.value)}
             />
           </div>
-          {type === "expense" && !applyAllMembersMode && selectedMemberIds.length > 1 && (
-            <>
-              <p className="text-sm text-slate-500">Montantes por membro</p>
-              <div className="space-y-2">
-                {selectedMemberIds
-                  .map((memberId) => members.find((member) => member.id === memberId))
-                  .filter((member): member is FamilyMember => Boolean(member))
-                  .map((member) => (
-                  <label
-                    key={member.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2"
-                  >
-                    <span className="text-sm text-slate-700">{member.name}</span>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      className="input w-36"
-                      value={memberAmounts[member.id] ?? ""}
-                      placeholder="0,00"
-                      onChange={(event) =>
-                        setMemberAmounts((current) => ({
-                          ...current,
-                          [member.id]: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-              <p className="text-xs text-slate-500">
-                Total:{" "}
-                {formatEur(
-                  selectedMemberIds.reduce((sum, memberId) => {
-                    const value = memberAmounts[memberId] ?? "";
-                    const parsed = Number(value);
-                    return Number.isFinite(parsed) && parsed > 0 ? sum + parsed : sum;
-                  }, 0)
-                )}
-              </p>
-            </>
-          )}
         </div>
       )}
 
@@ -852,14 +521,6 @@ export function TransactionWizard({
                       return Number.isFinite(parsed) && parsed > 0 ? sum + parsed : sum;
                     }, 0)
                   )
-                : type === "expense" && !applyAllMembersMode && selectedMemberIds.length > 1
-                ? formatEur(
-                    selectedMemberIds.reduce((sum, memberId) => {
-                      const value = memberAmounts[memberId] ?? "";
-                      const parsed = Number(value);
-                      return Number.isFinite(parsed) && parsed > 0 ? sum + parsed : sum;
-                    }, 0)
-                  )
                 : formatEur(Number(amount || 0))}
             </p>
           </div>
@@ -892,13 +553,6 @@ export function TransactionWizard({
             onClick={next}
             className="btn btn-primary"
             disabled={
-              (step === "member" &&
-                type === "income" &&
-                !selectedMemberIds.length) ||
-              (step === "member" &&
-                type === "expense" &&
-                !applyAllMembersMode &&
-                !selectedMemberIds.length) ||
               (step === "account" && hasInvalidTransferPair) ||
               (step === "category" &&
                 type !== "transfer" &&

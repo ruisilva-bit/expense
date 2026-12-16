@@ -32,7 +32,7 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
 }
 
 export default function DashboardPage() {
-  const { user, selectedFamily, selectedAccount, isFamiliesLoading, familiesError } = useAppState();
+  const { selectedFamily, selectedAccount, isFamiliesLoading, familiesError } = useAppState();
   // null = what the server picks: the current month (Europe/Lisbon) and the shared account.
   // Choices are tied to the family they were made in: another family starts from the defaults again.
   const [choice, setChoice] = useState<{ familyId: string | null; month: string | null; scope: string | null }>({
@@ -198,11 +198,9 @@ export default function DashboardPage() {
               >
                 <TransactionWizard
                   familyId={selectedFamily.id}
-                  members={view.members}
                   accounts={view.wizardAccounts}
                   categories={view.categories}
                   loans={view.loans}
-                  currentUserId={user?.id ?? null}
                   defaultAccountId={
                     activeScope && activeScope !== "all" ? activeScope : (selectedAccount?.id ?? view.defaultScope)
                   }
