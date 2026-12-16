@@ -18,9 +18,9 @@ Autorização: «membro» = qualquer membro da família (o Agent é membro); «d
 | --- | --- | --- | --- |
 | GET | `/api/families` | autenticado | Famílias do utilizador e o seu papel |
 | GET | `/api/family-members?familyId=` | membro | Membros da família (ids para `assigned_to`) |
-| GET | `/api/bank-accounts?familyId=[&includeArchived=1]` | membro | Contas (o `balance` continua na resposta, mas a app já não mostra saldos) |
+| GET | `/api/bank-accounts?familyId=[&includeArchived=1]` | membro | Contas (sem saldos: a API não os expõe) |
 | POST | `/api/bank-accounts` | membro | Criar conta |
-| PATCH | `/api/bank-accounts` | membro (nome) / dono da conta (acessos) | Mudar nome ou acessos; o **saldo** nunca pelo Agent |
+| PATCH | `/api/bank-accounts` | membro (nome) / dono da conta (acessos) | Mudar nome ou acessos (o saldo não é gerido pela app) |
 | DELETE | `/api/bank-accounts` | dono da conta, nunca o Agent | Eliminar conta |
 | GET | `/api/categories?familyId=` | membro | Listar categorias |
 | POST / PATCH / DELETE | `/api/categories` | membro | Criar, alterar, eliminar categoria |
@@ -52,7 +52,8 @@ Criar, alterar e eliminar famílias e membros (`POST/PATCH/DELETE /api/families`
 
 O Agent (`kind = system`, papel `member`) recebe `403` em:
 
-- **Alterar o saldo de uma conta** (`PATCH /api/bank-accounts` com `balance`) e **eliminar contas** (`DELETE /api/bank-accounts`): são impossíveis para o Agent, mesmo que lhe seja dado o papel de proprietário, porque a rota exclui sempre os utilizadores de sistema destas duas ações (`ensureAccountOwner` com `allowSystem: false`). Têm de ser feitas por uma pessoa na aplicação.
+- **Eliminar contas** (`DELETE /api/bank-accounts`): impossível para o Agent, mesmo que lhe seja dado o papel de proprietário, porque a rota exclui sempre os utilizadores de sistema desta ação (`ensureAccountOwner` com `allowSystem: false`). Tem de ser feita por uma pessoa na aplicação.
+- **Saldos das contas**: ninguém os lê nem altera pela API (nem o Agent, nem pessoas). `balance` em `POST`/`PATCH /api/bank-accounts` → `400` `O saldo das contas não é gerido pela app.`
 - **Alterar os acessos de uma conta** (`visible_user_ids`, `owner_user_ids`): o Agent só o consegue se tiver o papel de proprietário da família; com o papel `member` recebe `403`.
 - **Orçamentos**: `PUT` e `DELETE /api/budgets` (só dono).
 - **Fecho mensal**: `PUT /api/monthly-close/rules` e `POST/PATCH/DELETE /api/monthly-close/events` (só dono).
@@ -60,7 +61,7 @@ O Agent (`kind = system`, papel `member`) recebe `403` em:
 
 Tudo o resto deste documento (movimentos, categorias, poupanças, empréstimos, recorrentes, fecho e anulação do fecho, exportação, importação, criar contas e mudar o nome) está ao alcance de qualquer membro, Agent incluído.
 
-**Dar ao Agent o papel de proprietário** (para ele gerir eventos, regras e orçamentos): um proprietário humano abre «Famílias», na secção «Utilizadores API» clica em **Editar** no Agent, escolhe **Proprietário** em «Role» e grava (corresponde a `PATCH /api/family-members` com `{ memberId, role: "owner" }`). Em alternativa, no SQL Editor do Supabase: `update family_members set role = 'owner' where id = '<memberId do Agent>';`. Atenção: um Agent proprietário passa a poder também gerir famílias e membros, e continua sem poder mudar saldos nem eliminar contas. Sem esta alteração, o Agent deve pedir ao utilizador para fazer essas operações na aplicação.
+**Dar ao Agent o papel de proprietário** (para ele gerir eventos, regras e orçamentos): um proprietário humano abre «Famílias», na secção «Utilizadores API» clica em **Editar** no Agent, escolhe **Proprietário** em «Role» e grava (corresponde a `PATCH /api/family-members` com `{ memberId, role: "owner" }`). Em alternativa, no SQL Editor do Supabase: `update family_members set role = 'owner' where id = '<memberId do Agent>';`. Atenção: um Agent proprietário passa a poder também gerir famílias e membros, e continua sem poder eliminar contas. Sem esta alteração, o Agent deve pedir ao utilizador para fazer essas operações na aplicação.
 
 ## 1. Autenticação e token do utilizador Agent
 
@@ -90,7 +91,7 @@ curl -s "https://<o-teu-dominio>/api/families" -H "Authorization: Bearer <token>
 - **Conjunta** (sem dono): despesas e receitas comuns da casa.
 - **Rui** e **Jéssica** (contas pessoais, com `owner_member_id`): rendimentos de cada pessoa e despesas pessoais.
 - Uma conta **arquivada** deixa de aceitar movimentos novos, poupanças, empréstimos ou recorrentes: qualquer escrita devolve `404` `Conta não encontrada.` Os movimentos antigos continuam visíveis nas listagens, exportação e histórico. `GET /api/bank-accounts` só lista as ativas, a menos que se passe `includeArchived=1`.
-- **Saldos**: a aplicação deixou de mostrar os saldos das contas (não fazem sentido neste momento). A API continua a devolvê-los (`balance` em `/api/bank-accounts`, `balanceCents` em `/api/dashboard`, `balance_after` em `/api/transactions`) e a atualizá-los em cada movimento, mas o agente **não deve** apresentá-los ao utilizador como dinheiro real.
+- **Saldos**: nem a aplicação nem a API expõem os saldos das contas (não fazem sentido neste momento e estavam sempre errados). Nenhuma resposta traz `balance`, `balanceCents` ou `balance_after`, e enviar `balance` a `POST`/`PATCH /api/bank-accounts` devolve `400` `O saldo das contas não é gerido pela app.` A base de dados continua a mantê-los internamente, mas o agente **não** deve falar de saldos de contas ao utilizador; para «quanto ainda posso gastar» usar `summary.availableCents` do painel (§8).
 - A visibilidade por conta (`visible_user_ids`) pode esconder uma conta a utilizadores humanos (`403` `Não tem acesso a esta conta.`), mas **não se aplica ao Agent**: um utilizador de sistema vê todas as contas da família.
 - Despesas e receitas **sem membro** recebem, ao serem **criadas**, um membro por omissão: o dono da conta numa conta pessoal; na Conjunta, o membro de quem pede (se for o Agent, o primeiro proprietário humano da família, ou, na falta, o primeiro membro humano). O mesmo vale para a importação CSV e para a criação de recorrentes. Na **edição** (`PATCH /api/transactions`) o membro por omissão só se aplica a **despesas** antigas sem membro; receitas não. Na edição de uma recorrente (`PATCH /api/recurring-transactions`) não há membro por omissão: uma recorrente sem membro devolve `400` `A despesa recorrente exige pelo menos um membro atribuído.`, por isso enviar `assigned_to` ou `member_ids`.
 
@@ -122,6 +123,7 @@ Regras práticas: não inventar categorias (listar primeiro); repetir um pedido 
 | --- | --- | --- |
 | 400 | `Dados inválidos.` + `fields` | Falha de validação (montante, data, UUID...). Corrigir o campo indicado em `fields[].path` |
 | 400 | `Corpo do pedido inválido.` | JSON malformado |
+| 400 | `O saldo das contas não é gerido pela app.` | `balance` enviado a `POST`/`PATCH /api/bank-accounts`: os saldos não são expostos nem geridos; tirar o campo |
 | 400 | `O identificador da família é obrigatório.` | Falta `familyId` na query |
 | 400 | `A despesa exige pelo menos um membro atribuído.` | Despesa sem membro que não pôde ser resolvido |
 | 400 | `plan_has_deficit` | Fecho: rendimentos insuficientes para as regras |
@@ -148,14 +150,14 @@ curl -s "https://<o-teu-dominio>/api/bank-accounts?familyId=<familyId>" -H "Auth
 ```
 
 ```json
-{ "accounts": [ { "id": "<accountId>", "name": "Conjunta", "balance": 1234.56,
+{ "accounts": [ { "id": "<accountId>", "name": "Conjunta",
     "visible_user_ids": ["<userId>"], "owner_user_ids": ["<userId>"] } ],
   "family_users": [ { "id": "<memberId>", "user_id": "<userId>", "role": "owner", "name": "Rui" } ] }
 ```
 
-**POST** `{ familyId, name (1–120), balance? (euros, pode ser negativo, por omissão 0) }` → `201 { "account": { id, name, balance, family_id } }`.
+**POST** `{ familyId, name (1–120) }` → `201 { "account": { id, name, family_id } }`. Com `balance` → `400` `O saldo das contas não é gerido pela app.`
 
-**PATCH** `{ accountId, name?, balance?, visible_user_ids?, owner_user_ids? }` (pelo menos um campo) → `{ "account": {...} }`. O **Agent não pode alterar o saldo** (`balance` → sempre `403`) e só pode alterar os acessos se for proprietário da família; mudar o nome está ao seu alcance. Ver «O que o Agent não pode fazer».
+**PATCH** `{ accountId, name?, visible_user_ids?, owner_user_ids? }` (pelo menos um campo) → `{ "account": { id, family_id, name, visible_user_ids, owner_user_ids } }`. Com `balance` → `400` `O saldo das contas não é gerido pela app.` O Agent só pode alterar os acessos se for proprietário da família; mudar o nome está ao seu alcance. Ver «O que o Agent não pode fazer».
 
 **DELETE** `{ accountId }` → `{ "success": true }`. Impossível para o Agent (`403` sempre); só um proprietário humano da conta.
 
@@ -203,7 +205,7 @@ curl -s "https://<o-teu-dominio>/api/transactions?familyId=<familyId>&dateFrom=2
     "category_id": "<categoryId>", "category": { "id": "<categoryId>", "name": "Supermercado", "type": "expense", "affects_loan": false, "color": "#0f8b7e" },
     "bank_account": { "id": "<accountId>", "name": "Conjunta" },
     "member": { "id": "<memberId>", "name": "Rui" }, "member_ids": ["<memberId>"], "member_label": "Rui",
-    "transfer_side": null, "goal_move_type": null, "goal_id": null, "paid_from_savings": false, "loan": null, "balance_after": 1213.56 } ],
+    "transfer_side": null, "goal_move_type": null, "goal_id": null, "paid_from_savings": false, "loan": null } ],
   "page": 1, "pageSize": 20,
   "members": [ { "id": "<memberId>", "name": "Rui" } ],
   "accounts": [ { "id": "<accountId>", "name": "Conjunta", "is_shared": true, "member_ids": ["<memberId>"] } ],
@@ -238,7 +240,7 @@ curl -s -X POST "https://<o-teu-dominio>/api/transactions" \
         "category_id": "<categoryId>", "description": "Continente", "date": "2026-12-12" }'
 ```
 
-Resposta `201`: `{ "transaction": { id, family_id, bank_account_id, assigned_to, amount, type, category_id, description, date, created_at, paid_from_savings } }`. Transferência: `{ transaction, transactions: [duas linhas], transfer_id }`. O saldo das contas é atualizado na mesma operação atómica. A marca `paid_from_savings` é gravada logo a seguir, no mesmo pedido; se essa segunda escrita falhar, a resposta continua `201` (a despesa existe, **não repetir**), com `paid_from_savings: false` e `warning` a explicar: tentar de novo só a marca com `PATCH`.
+Resposta `201`: `{ "transaction": { id, family_id, bank_account_id, assigned_to, amount, type, category_id, description, date, created_at, paid_from_savings } }`. Transferência: `{ transaction, transactions: [duas linhas], transfer_id }`. A base de dados atualiza internamente o saldo da conta na mesma operação atómica (não é exposto). A marca `paid_from_savings` é gravada logo a seguir, no mesmo pedido; se essa segunda escrita falhar, a resposta continua `201` (a despesa existe, **não repetir**), com `paid_from_savings: false` e `warning` a explicar: tentar de novo só a marca com `PATCH`.
 
 ```bash
 # Transferência de 100 € da Conjunta para a conta da Jéssica
@@ -257,7 +259,7 @@ curl -s -X PATCH "https://<o-teu-dominio>/api/transactions" -H "Authorization: B
 
 ### Eliminar
 
-`DELETE /api/transactions` com `{ "transactionId": "<id>" }` → `{ "success": true }`. Reverte o saldo (e, numa transferência, as duas linhas).
+`DELETE /api/transactions` com `{ "transactionId": "<id>" }` → `{ "success": true }`. Reverte os efeitos do movimento (e, numa transferência, apaga as duas linhas).
 
 ### Exportar CSV
 
@@ -286,7 +288,7 @@ Campos principais (valores em **cêntimos**):
 - `summary.savingsPaidCents`: total pago com poupanças no mês, no `scope` pedido (0 se nada);
 - `summary.savingsByCategory[]`: `{ categoryId, name, color, cents, share }` do pago com poupanças; `share` sobre `savingsPaidCents` (a soma dá 100; vazio se nada). Cartão «Pago com poupanças» (só aparece com valor > 0). A mesma categoria pode aparecer nas duas listas (ex.: parte da manutenção do carro paga dos fixos e parte da poupança);
 - `summary.incomeByMember[]`, `summary.perAccount[]`;
-- `accounts[]` (com `balanceCents`; a app não o mostra), `pendingRecurring { paidCount, totalCents, items[] }`, `savings { totalCents, goals[] }`, `lastSixMonths`, `analysis`;
+- `accounts[]` (`accountId`, `name`, `ownerMemberId`, `fixedCents`, `hasRule`, `color`; sem saldos), `pendingRecurring { paidCount, totalCents, items[] }`, `savings { totalCents, goals[] }`, `lastSixMonths`, `analysis`;
 - listas de apoio: `members`, `categories`, `loans`, `wizardAccounts`, `category_usage`.
 
 ```bash

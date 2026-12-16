@@ -106,18 +106,10 @@ Depois: merge e deploy da branch `claude/optimistic-dirac-8nqxv8` em produção 
 
 ## 5. Depois do deploy
 
-1. **Saldos (opcional, não é preciso).** A app deixou de mostrar os saldos das contas (os dados e os campos da API mantêm-se, e o `PATCH /api/bank-accounts` com `balance` continua a funcionar só para proprietários). Já não é preciso acertá-los. Se um dia voltarem a ser mostrados, o saldo de uma conta é o saldo **livre** (as alocações às poupanças saem de `bank_accounts.balance`):
-   - **Conjunta** = saldo real da conta conjunta + poupanças no Revolut − total alocado às poupanças na app (query abaixo).
-   - **Rui** e **Jéssica** = os saldos reais das contas pessoais (o 29 criou-as com saldo 0).
-
-   ```sql
-   select sum(g.current_amount) as total_alocado
-     from goals g join bank_accounts b on b.id = g.bank_account_id
-    where b.name = 'Conjunta';
-   ```
+1. **Saldos: nada a fazer.** A app e a API deixaram de mostrar e de gerir os saldos das contas (nenhuma resposta da API os devolve e `POST`/`PATCH /api/bank-accounts` com `balance` são recusados com `400`). A base de dados continua a mantê-los internamente; não é preciso acertá-los.
 2. **Contas arquivadas.** Moey, Moey Jé e Santander ficam escondidas dos seletores, totais e API do agente.
 3. **Eventos.** Em Regras, carregar a lista de eventos do ano (nome, mês, dia opcional, valor). A poupança "Presentes/Eventos do mês" já está definida como destino.
-4. **Agente.** Atualizar o agente a partir de `docs/agent-api.md` (rotas do fecho mensal; `paid_from_savings` nas transações; `savingsByCategory` no painel).
+4. **Agente.** Atualizar o agente a partir de `docs/agent-api.md` (rotas do fecho mensal; `paid_from_savings` nas transações; `savingsByCategory` e a vista anual `period=year` no painel; sem saldos nem histórico de rendimentos).
 5. Fazer o primeiro fecho (ex.: dezembro de 2026) e conferir o resumo antes de confirmar. Se algo estiver errado, anular e confirmar de novo.
 
 ## 6. Rollback
