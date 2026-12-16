@@ -83,9 +83,19 @@ export function PrettySelect({
     };
     window.addEventListener("resize", updatePlacement);
     window.addEventListener("scroll", onScroll, true);
+    // Close once the trigger leaves the visible area (page or a scrolling dialog body clips it),
+    // so the list never floats detached from its field.
+    let observer: IntersectionObserver | null = null;
+    if (buttonRef.current && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => !entry.isIntersecting)) setOpen(false);
+      });
+      observer.observe(buttonRef.current);
+    }
     return () => {
       window.removeEventListener("resize", updatePlacement);
       window.removeEventListener("scroll", onScroll, true);
+      observer?.disconnect();
     };
   }, [open, updatePlacement]);
 
@@ -249,6 +259,8 @@ export function PrettySelect({
           ref={menuRef}
           className="select-menu fixed z-[90]"
           data-placement={placement.placement}
+          // Clicking the list padding or its scrollbar must not blur the trigger (which closes the list).
+          onMouseDown={(event) => event.preventDefault()}
           style={{
             left: placement.left,
             width: placement.width,
