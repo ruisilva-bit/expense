@@ -110,7 +110,7 @@ async function loadRows(input: {
   const raw = await fetchAllPages<Row>(async (page) => {
     let query = admin
       .from("transactions")
-      .select(`id,amount,type,date,reference_month,bank_account_id,assigned_to,category_id,description,${TX_META_SELECT}`)
+      .select(`id,amount,type,date,reference_month,bank_account_id,assigned_to,category_id,description,paid_from_savings,${TX_META_SELECT}`)
       .eq("family_id", input.familyId)
       .in("bank_account_id", input.accountIds)
       .lte("date", input.to);
@@ -146,6 +146,7 @@ async function loadRows(input: {
       loan_id: str(r.loan_id),
       recurring_id: str(r.recurring_id),
       recurring_occurrence_date: str(r.recurring_occurrence_date),
+      paid_from_savings: r.paid_from_savings === true,
     };
   });
 }

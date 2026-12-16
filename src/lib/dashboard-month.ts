@@ -4,10 +4,11 @@
  *
  * - Spending: `type = expense` dated inside the calendar month. Transfers, goal allocate/release and
  *   rows without a valid amount do not count.
- * - Paid with savings: a goal "spend" (e.g. the annual car insurance paid from its goal). It was
- *   saved in earlier months, so it does NOT count against the monthly fixed budget (spent, available,
- *   ring, per-account, 6 months, analysis); it shows in "Por categoria" (fromSavingsCents) and in
- *   savingsPaidCents.
+ * - Paid with savings: a goal "spend" (e.g. the annual car insurance paid from its goal) or an expense
+ *   marked `paid_from_savings` (SQL 31: e.g. the land and car maintenance payments). It was saved in
+ *   earlier months, so it does NOT count against the monthly fixed budget (spent, available, ring,
+ *   per-account, "Por categoria", 6 months, analysis); it has its own total (savingsPaidCents) and
+ *   breakdown by category (savingsByCategory).
  * - Income: by `reference_month`, falling back to the month of the date.
  */
 import type { CloseAccountRule } from "./monthly-close";
@@ -27,6 +28,17 @@ export type DashboardTxRow = TransactionMetaSource & {
   category_id: string | null;
   category_name: string | null;
   category_color: string | null;
+  /** SQL 31: an ordinary expense paid with savings (not a goal movement). */
+  paid_from_savings?: boolean | null;
+};
+
+export type CategorySlice = {
+  categoryId: string | null;
+  name: string;
+  color: string | null;
+  cents: number;
+  /** Integer percentage 0-100 of its list (the list adds up to 100). */
+  share: number;
 };
 
 export type MonthSummary = {
@@ -34,20 +46,12 @@ export type MonthSummary = {
   spentCents: number;
   fixedCents: number;
   availableCents: number;
-  /** Expenses of the month paid from a savings goal (goal "spend"), in the scope. */
+  /** Expenses of the month paid with savings (goal "spend" or paid_from_savings), in the scope. */
   savingsPaidCents: number;
-  /**
-   * All spending of the month by category, savings-paid included (shares add up to 100 over
-   * spentCents + savingsPaidCents); fromSavingsCents is the part of `cents` paid with savings.
-   */
-  byCategory: {
-    categoryId: string | null;
-    name: string;
-    color: string | null;
-    cents: number;
-    fromSavingsCents: number;
-    share: number;
-  }[];
+  /** Budget spending of the month by category (savings-paid excluded; shares add up to 100 over spentCents). */
+  byCategory: CategorySlice[];
+  /** Savings-paid spending of the month by category (shares add up to 100 over savingsPaidCents). */
+  savingsByCategory: CategorySlice[];
   incomeByMember: { memberId: string; name: string; salaryCents: number; allowanceCents: number; otherCents: number }[];
   perAccount: { accountId: string; name: string; fixedCents: number; spentCents: number; availableCents: number }[];
 };
@@ -103,9 +107,12 @@ export function isSpendingRow(row: DashboardTxRow): boolean {
   return toCents(row.amount) !== null;
 }
 
-/** A goal "spend": an expense paid with savings (not counted against the monthly fixed budget). */
+/**
+ * Spending paid with savings (not counted against the monthly fixed budget): a goal "spend", or an
+ * ordinary expense marked paid_from_savings (SQL 31).
+ */
 export const isSavingsPaidRow = (row: DashboardTxRow) =>
-  effectiveTransactionMeta(row).goalMoveType === "spend" && toCents(row.amount) !== null;
+  isSpendingRow(row) && (effectiveTransactionMeta(row).goalMoveType === "spend" || row.paid_from_savings === true);
 
 /** Spending that counts against the monthly fixed budget (savings-paid excluded). */
 export const isBudgetSpendingRow = (row: DashboardTxRow) => isSpendingRow(row) && !isSavingsPaidRow(row);
@@ -197,6 +204,25 @@ export function incomeByMemberOf(rows: DashboardTxRow[], month: string): MonthSu
   return Array.from(byMember.values()).sort((a, b) => a.name.localeCompare(b.name, "pt-PT"));
 }
 
+/** Rows grouped by category, largest first, with integer shares that add up to 100. */
+export function categorySlices(rows: DashboardTxRow[]): CategorySlice[] {
+  const byCat = new Map<string, Omit<CategorySlice, "share">>();
+  for (const r of rows) {
+    const key = r.category_id ?? "";
+    const entry = byCat.get(key) ?? {
+      categoryId: r.category_id,
+      name: r.category_name ?? (effectiveTransactionMeta(r).goalMoveType === "spend" ? "Despesa da poupança" : "Sem categoria"),
+      color: r.category_color ?? null,
+      cents: 0,
+    };
+    entry.cents += toCents(r.amount) ?? 0;
+    byCat.set(key, entry);
+  }
+  const cats = Array.from(byCat.values()).sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, "pt-PT"));
+  const shares = sharesOf(cats.map((c) => c.cents));
+  return cats.map((c, i) => ({ ...c, share: shares[i] }));
+}
+
 export function summarizeMonth(
   rows: DashboardTxRow[],
   accounts: CloseAccountRule[],
@@ -204,30 +230,12 @@ export function summarizeMonth(
   scope: DashboardAccountKey,
 ): MonthSummary {
   const allSpending = spendingRowsOf(rows, accounts, month, scope, { includeSavings: true });
-  const spentCents = sumCents(allSpending.filter((r) => !isSavingsPaidRow(r)));
-  const savingsPaidCents = sumCents(allSpending.filter(isSavingsPaidRow));
   const fixedCents = fixedCentsOf(accounts, scope);
 
-  const byCat = new Map<
-    string,
-    { categoryId: string | null; name: string; color: string | null; cents: number; fromSavingsCents: number }
-  >();
-  for (const r of allSpending) {
-    const key = r.category_id ?? "";
-    const entry = byCat.get(key) ?? {
-      categoryId: r.category_id,
-      name: r.category_name ?? (effectiveTransactionMeta(r).goalMoveType === "spend" ? "Despesa da poupança" : "Sem categoria"),
-      color: r.category_color ?? null,
-      cents: 0,
-      fromSavingsCents: 0,
-    };
-    const cents = toCents(r.amount) ?? 0;
-    entry.cents += cents;
-    if (isSavingsPaidRow(r)) entry.fromSavingsCents += cents;
-    byCat.set(key, entry);
-  }
-  const cats = Array.from(byCat.values()).sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, "pt-PT"));
-  const shares = sharesOf(cats.map((c) => c.cents));
+  const budgetRows = allSpending.filter((r) => !isSavingsPaidRow(r));
+  const savingsRows = allSpending.filter(isSavingsPaidRow);
+  const spentCents = sumCents(budgetRows);
+  const savingsPaidCents = sumCents(savingsRows);
 
   const perAccount =
     scope === "all"
@@ -242,7 +250,8 @@ export function summarizeMonth(
     fixedCents,
     availableCents: fixedCents - spentCents,
     savingsPaidCents,
-    byCategory: cats.map((c, i) => ({ ...c, share: shares[i] })),
+    byCategory: categorySlices(budgetRows),
+    savingsByCategory: categorySlices(savingsRows),
     incomeByMember: incomeByMemberOf(rows, month),
     perAccount,
   };

@@ -1989,11 +1989,12 @@ html.dark .text-emerald-300 {
 .dash-hero { order: 1; }
 .dash-avail { order: 2; }
 .dash-cats { order: 3; }
-.dash-pending { order: 4; }
-.dash-savings { order: 5; }
-.dash-income { order: 6; }
-.dash-six { order: 7; }
-.dash-analysis { order: 8; }
+.dash-fromsav { order: 4; }
+.dash-pending { order: 5; }
+.dash-savings { order: 6; }
+.dash-income { order: 7; }
+.dash-six { order: 8; }
+.dash-analysis { order: 9; }
 
 @media (min-width: 768px) {
   .dash-grid {
@@ -2035,6 +2036,16 @@ html.dark .text-emerald-300 {
   .dash-avail > section {
     height: 100%;
   }
+
+  /* "Por categoria" and "Pago com poupanças" share the left column (no row gaps between them). */
+  .dash-col-a {
+    grid-area: cats;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+  }
+  .dash-col-a > * { grid-area: auto; }
 }
 
 @media (min-width: 1280px) {
@@ -2066,6 +2077,7 @@ html.dark .text-emerald-300 {
     gap: 1rem;
     min-width: 0;
   }
+  .dash-col-a { grid-area: cats; }
   .dash-col-b { grid-area: colb; }
   .dash-col-c { grid-area: colc; }
   .dash-col > * { grid-area: auto; }

@@ -7,7 +7,7 @@ import { AppNav } from "@/components/AppNav";
 import { TransactionWizard } from "@/components/TransactionWizard";
 import { AccountAvailability } from "@/components/dashboard/AccountAvailability";
 import { AnalysisPanel } from "@/components/dashboard/AnalysisPanel";
-import { CategoryShare } from "@/components/dashboard/CategoryShare";
+import { CategoryShare, SavingsPaidShare } from "@/components/dashboard/CategoryShare";
 import { MonthIncome } from "@/components/dashboard/MonthIncome";
 import { PendingRecurring } from "@/components/dashboard/PendingRecurring";
 import { SavingsOverview } from "@/components/dashboard/SavingsOverview";
@@ -161,7 +161,6 @@ export default function DashboardPage() {
                 spentCents={view.summary.spentCents}
                 fixedCents={view.summary.fixedCents}
                 availableCents={view.summary.availableCents}
-                savingsPaidCents={view.summary.savingsPaidCents ?? 0}
                 hasRule={hasRule}
                 color={scopeColor}
               />
@@ -173,8 +172,19 @@ export default function DashboardPage() {
               </div>
             )}
 
-            <div className="dash-cats">
-              <CategoryShare byCategory={view.summary.byCategory} />
+            <div className="dash-col dash-col-a">
+              <div className="dash-cats">
+                <CategoryShare byCategory={view.summary.byCategory} />
+              </div>
+
+              {(view.summary.savingsPaidCents ?? 0) > 0 && (
+                <div className="dash-fromsav">
+                  <SavingsPaidShare
+                    totalCents={view.summary.savingsPaidCents}
+                    byCategory={view.summary.savingsByCategory ?? []}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="dash-col dash-col-b">

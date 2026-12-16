@@ -1,4 +1,4 @@
-import type { MonthSummary } from "@/lib/dashboard-month";
+import type { CategorySlice, MonthSummary } from "@/lib/dashboard-month";
 import { resolveCategoryColor } from "@/lib/category-color";
 import { eurCents, numClass, Panel } from "./shared";
 
@@ -31,21 +31,10 @@ const RULES: Array<[RegExp, keyof typeof ICONS]> = [
 
 export const categoryIcon = (name: string) => ICONS[RULES.find(([re]) => re.test(name))?.[1] ?? "tag"];
 
-export function CategoryShare({ byCategory }: { byCategory: MonthSummary["byCategory"] }) {
-  // Shares are computed over every expense of the month, savings-paid included, so they add up to 100%.
-  const hasSavings = byCategory.some((c) => (c.fromSavingsCents ?? 0) > 0);
+function CategoryRows({ items, unit }: { items: CategorySlice[]; unit: string }) {
   return (
-    <Panel
-      title="Por categoria"
-      labelledBy="dash-categorias"
-      aside={
-        <span className="text-xs text-[var(--foreground-muted)]">
-          {hasSavings ? "% das despesas (inclui poupanças)" : "% do gasto do mês"}
-        </span>
-      }
-    >
-      {!byCategory.length && <p className="m-0 text-sm text-[var(--foreground-muted)]">Ainda não há despesas neste mês.</p>}
-      {byCategory.map((c) => {
+    <>
+      {items.map((c) => {
         const color = resolveCategoryColor(c.color, c.name);
         // share is already a 0-100 percentage (sharesOf); never multiply or divide it again.
         const pct = Math.min(100, Math.max(0, Math.round(c.share)));
@@ -64,28 +53,56 @@ export function CategoryShare({ byCategory }: { byCategory: MonthSummary["byCate
               <div
                 className="h-2 overflow-hidden rounded-full bg-[var(--surface-muted)]"
                 role="progressbar"
-                aria-label={`${c.name}: ${pct}% do gasto`}
+                aria-label={`${c.name}: ${pct}% ${unit}`}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={pct}
               >
                 <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
               </div>
-              <span className="text-[11px] text-[var(--foreground-muted)]">{pct.toLocaleString("pt-PT")}% do gasto</span>
-              {(c.fromSavingsCents ?? 0) > 0 && (
-                <span className="flex items-center gap-1 text-[11px] font-medium text-[var(--foreground-soft)]">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d={ICONS.piggy} />
-                  </svg>
-                  {c.fromSavingsCents === c.cents
-                    ? "Pago com poupanças"
-                    : `Inclui ${eurCents(c.fromSavingsCents)} pago com poupanças`}
-                </span>
-              )}
+              <span className="text-[11px] text-[var(--foreground-muted)]">
+                {pct.toLocaleString("pt-PT")}% {unit}
+              </span>
             </div>
           </div>
         );
       })}
+    </>
+  );
+}
+
+/** Budget spending of the month (paid from the fixed amounts) by category; shares add up to 100. */
+export function CategoryShare({ byCategory }: { byCategory: MonthSummary["byCategory"] }) {
+  return (
+    <Panel
+      title="Por categoria"
+      labelledBy="dash-categorias"
+      aside={<span className="text-xs text-[var(--foreground-muted)]">% do gasto dos fixos</span>}
+    >
+      {!byCategory.length && <p className="m-0 text-sm text-[var(--foreground-muted)]">Ainda não há despesas neste mês.</p>}
+      <CategoryRows items={byCategory} unit="do gasto" />
+    </Panel>
+  );
+}
+
+/**
+ * Expenses of the month paid with savings (goal "spend" or marked paid_from_savings), apart from the
+ * fixed budget, with their own breakdown by category. Render only when totalCents > 0.
+ */
+export function SavingsPaidShare({ totalCents, byCategory }: { totalCents: number; byCategory: CategorySlice[] }) {
+  return (
+    <Panel
+      title="Pago com poupanças"
+      labelledBy="dash-pago-poupancas"
+      aside={<span className={`text-sm font-semibold ${numClass}`}>{eurCents(totalCents)}</span>}
+    >
+      <p className="m-0 flex items-center gap-1.5 text-xs text-[var(--foreground-muted)]">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={ICONS.piggy} />
+        </svg>
+        Não conta para os valores fixos do mês.
+      </p>
+      <CategoryRows items={byCategory} unit="do pago com poupanças" />
     </Panel>
   );
 }

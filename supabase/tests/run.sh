@@ -81,7 +81,7 @@ for f in "$SQL"/[01][0-9]_*.sql; do
 done
 echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
 
-MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23a 23b 24 25 26 27 28 29 30)
+MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23a 23b 24 25 26 27 28 29 30 31)
 # T402: md5 of pg_get_functiondef + ACL of the functions 21b redefines. Taken just before the first
 # 21b; rollback/21b must give exactly the same definitions back (it re-creates the 14/17–20 bodies).
 DUAL_WRITE_FNS="'apply_goal_movement_v1','create_transaction_v1','delete_transaction_v1','update_transaction_v1','delete_loan_payment_v1'"
@@ -134,9 +134,9 @@ apply_migrations() {
   done
 }
 
-step "migrations 15–30 (pass 1)"
+step "migrations 15–31 (pass 1)"
 apply_migrations
-step "migrations 15–30 (pass 2: idempotency)"
+step "migrations 15–31 (pass 2: idempotency)"
 apply_migrations
 [[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
 if [[ "$(fn_defs)" == "$DEFS_BEFORE_21B" || $(wc -w <<<"$DEFS_BEFORE_21B") != 5 ]]; then
@@ -177,6 +177,23 @@ step "T703: two confirms of the same month at once (monthly-close-concurrency.sh
 if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/monthly-close-concurrency.sh"; then
   echo "   monthly-close-concurrency.sh: FAILED"; FAILED=1
 fi
+
+step "rollback 31 (twice: idempotency) drops paid_from_savings and its back-fill table"
+for pass in 1 2; do
+  f="$SQL/rollback/31_paid_from_savings.sql"
+  if out="$(apply_tx "$f")"; then
+    echo "   pass $pass $(basename "$f"): ok"
+  else
+    echo "   pass $pass $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
+  if [[ "$(in_db -At -c "select to_regclass('public.paid_from_savings_backfill') is null
+                            and not exists (select 1 from information_schema.columns where table_schema = 'public'
+                                             and table_name = 'transactions' and column_name = 'paid_from_savings')")" == t ]]; then
+    echo "   pass $pass: 31 objects removed"
+  else
+    echo "   pass $pass: rollback 31 left objects behind: FAILED"; FAILED=1
+  fi
+done
 
 step "rollback 30 (twice: idempotency) restores the 23b materialize_recurring_v1, drops annual_since"
 for pass in 1 2; do
