@@ -66,7 +66,7 @@ export function AnalysisPanel({
               type="button"
               aria-pressed={mode === id}
               onClick={() => setMode(id)}
-              className={`min-h-9 rounded-full px-3 text-xs font-semibold ${
+              className={`min-h-11 rounded-full px-3 text-xs font-semibold ${
                 mode === id ? "bg-[#1B1F2A] text-white" : "text-[var(--foreground-soft)]"
               }`}
             >

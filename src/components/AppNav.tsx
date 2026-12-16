@@ -194,7 +194,7 @@ export function AppNav() {
     <>
       <aside className="app-rail hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-[17rem] lg:flex-col">
         <div className="app-brand-block">
-          <Link href="/dashboard" className="flex items-center gap-3">
+          <Link href="/dashboard" className="flex min-h-11 items-center gap-3">
             <BrandMark />
             <div className="min-w-0">
               <p className="app-brand-name">HomeFund</p>
@@ -240,7 +240,7 @@ export function AppNav() {
             </svg>
           </button>
 
-          <Link href="/dashboard" className="flex min-w-0 flex-1 items-center gap-3">
+          <Link href="/dashboard" className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
             <BrandMark />
             <div className="min-w-0">
               <p className="mobile-family-name">{familyName}</p>
@@ -279,7 +279,7 @@ export function AppNav() {
           />
           <aside className="mobile-drawer absolute inset-y-0 left-0 flex w-[88%] max-w-sm flex-col px-4 py-4">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <Link href="/dashboard" className="flex min-w-0 items-center gap-3" onClick={() => setMobileOpen(false)}>
+              <Link href="/dashboard" className="flex min-h-11 min-w-0 items-center gap-3" onClick={() => setMobileOpen(false)}>
                 <BrandMark />
                 <div className="min-w-0">
                   <p className="mobile-family-name">{familyName}</p>

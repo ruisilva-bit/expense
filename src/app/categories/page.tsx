@@ -226,12 +226,13 @@ export default function CategoriesPage() {
                         {category.affects_loan ? " · afeta empréstimo" : ""}
                       </p>
                     </div>
-                    <div className="grid grid-cols-[minmax(96px,auto)_1fr_1fr] gap-2 sm:flex sm:items-center">
-                      <label className="btn btn-ghost px-3 text-xs">
-                        <span>Color</span>
+                    <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+                      <label className="btn btn-ghost min-w-0 gap-1.5 px-2 text-xs sm:px-3">
+                        <span>Cor</span>
                         <input
-                          className="h-7 w-8"
+                          className="h-7 w-8 flex-none"
                           type="color"
+                          aria-label={`Cor de ${category.name}`}
                           value={resolveCategoryColor(category.color, category.name)}
                           onChange={(event) => {
                             void updateCategoryColor(category, event.target.value);
@@ -240,7 +241,7 @@ export default function CategoriesPage() {
                       </label>
                       <button
                         type="button"
-                        className="btn btn-ghost text-xs"
+                        className="btn btn-ghost min-w-0 px-2 text-xs sm:px-3"
                         onClick={() => {
                           setEditingCategory(category);
                           setEditingName(category.name);
@@ -253,7 +254,7 @@ export default function CategoriesPage() {
                       </button>
                       <button
                         type="button"
-                        className="btn btn-ghost text-xs text-red-600"
+                        className="btn btn-ghost min-w-0 px-2 text-xs text-red-600 sm:px-3"
                         onClick={() => setDeletingCategory(category)}
                       >
                         Eliminar

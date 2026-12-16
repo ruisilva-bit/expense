@@ -104,16 +104,16 @@ export function AppDialog({
         tabIndex={-1}
         className={`dialog-panel w-full outline-none ${maxWidthClassName}`}
       >
-        <header className="dialog-header flex items-start justify-between border-b px-4 py-3 sm:px-5">
-          <div>
+        <header className="dialog-header flex items-start justify-between gap-3 border-b px-4 py-3 sm:px-5">
+          <div className="min-w-0">
             {subtitle && <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{subtitle}</p>}
             <h3 id={titleId} className="text-xl">{title}</h3>
           </div>
-          <button type="button" className="btn btn-ghost px-3 py-1.5 text-sm" onClick={onClose}>
+          <button type="button" className="btn btn-ghost flex-none px-3 py-1.5 text-sm" onClick={onClose}>
             Fechar
           </button>
         </header>
-        <div className="dialog-body max-h-[78vh] space-y-4 overflow-y-auto p-4 sm:p-5">{children}</div>
+        <div className="dialog-body max-h-[78vh] space-y-4 overflow-y-auto overscroll-contain p-4 supports-[height:100dvh]:max-h-[78dvh] sm:p-5">{children}</div>
       </section>
     </div>,
     document.body

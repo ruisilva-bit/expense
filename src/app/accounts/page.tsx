@@ -284,11 +284,13 @@ export default function AccountsPage() {
 
         {selectedFamily && (
           <>
-            <form action={createAccount} className="card editorial-form space-y-3 p-4">
+            <form action={createAccount} className="card editorial-form max-w-3xl space-y-3 p-4">
               <p className="text-sm text-slate-600">Criar conta</p>
-              <input aria-label="Nome da conta" name="name" className="input" placeholder="Nome da conta" required />
-              <input aria-label="Saldo inicial" name="balance" type="number" step="0.01" className="input" placeholder="Saldo inicial" />
-              <button className="btn btn-primary w-fit">Criar</button>
+              <div className="flex flex-col gap-3 md:flex-row md:items-start">
+                <input aria-label="Nome da conta" name="name" className="input md:flex-[2]" placeholder="Nome da conta" required />
+                <input aria-label="Saldo inicial" name="balance" type="number" step="0.01" className="input md:flex-1" placeholder="Saldo inicial" />
+                <button className="btn btn-primary w-fit flex-none">Criar</button>
+              </div>
               {createError && <p className="text-sm text-red-600">{createError}</p>}
               {transactionsError && (
                 <p className="text-sm text-red-600">Não foi possível carregar as transações: {transactionsError.message}</p>

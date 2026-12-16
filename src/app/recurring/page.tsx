@@ -493,7 +493,7 @@ export default function RecurringPage() {
               required
             />
           </label>
-          <div className="grid gap-3 sm:grid-cols-[120px,1fr]">
+          <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
             <label className="space-y-1">
               <span className="text-xs font-medium text-slate-600">A cada</span>
               <input

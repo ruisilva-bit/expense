@@ -182,15 +182,17 @@ export default function RulesPage() {
           <>
             <section className="card space-y-3 p-4" aria-label="Valores fixos por conta">
               <h2 className="text-base font-semibold">Valores fixos por conta</h2>
-              {rules.accounts.map((a) => (
-                <AmountField
-                  key={a.accountId}
-                  label={a.name}
-                  value={fixedText(a.accountId, a.fixedAmount)}
-                  readOnly={!canEdit}
-                  onChange={(text) => update({ fixed: { ...d.fixed, [a.accountId]: text } })}
-                />
-              ))}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {rules.accounts.map((a) => (
+                  <AmountField
+                    key={a.accountId}
+                    label={a.name}
+                    value={fixedText(a.accountId, a.fixedAmount)}
+                    readOnly={!canEdit}
+                    onChange={(text) => update({ fixed: { ...d.fixed, [a.accountId]: text } })}
+                  />
+                ))}
+              </div>
             </section>
 
             <section className="card space-y-3 p-4" aria-label="Poupanças fixas">

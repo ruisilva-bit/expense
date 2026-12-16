@@ -1492,7 +1492,7 @@ form.card > p:first-child {
 
 .chip-toggle,
 .ledger-filter {
-  min-height: 2.4rem;
+  min-height: 2.75rem;
   padding: 0.42rem 0.78rem;
   border-color: var(--border);
   background: var(--surface);
@@ -1795,7 +1795,7 @@ ol.card.divide-y {
 }
 
 .app-nav-link {
-  min-height: 2.7rem;
+  min-height: 2.75rem;
   padding: 0.65rem 0.78rem;
   color: #aab2c1;
   border: 0;

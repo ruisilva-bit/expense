@@ -285,13 +285,15 @@ export default function FamiliesPage() {
           </div>
         </div>
 
-        <form action={handleCreateFamily} className="card editorial-form space-y-3 p-4">
+        <form action={handleCreateFamily} className="card editorial-form max-w-3xl space-y-3 p-4">
           <p className="text-sm text-slate-600">Criar família</p>
-          <input aria-label="Nome da família" name="name" className="input" placeholder="Nome da família" required />
+          <div className="flex flex-col gap-3 md:flex-row md:items-start">
+            <input aria-label="Nome da família" name="name" className="input md:flex-1" placeholder="Nome da família" required />
+            <button className="btn btn-primary w-fit flex-none" type="submit" disabled={isCreating || isAuthLoading}>
+              {isCreating ? "A criar..." : "Criar"}
+            </button>
+          </div>
           {createError && <p className="text-sm text-red-600">{createError}</p>}
-          <button className="btn btn-primary w-fit" type="submit" disabled={isCreating || isAuthLoading}>
-            {isCreating ? "A criar..." : "Criar"}
-          </button>
         </form>
 
         {familiesError && (

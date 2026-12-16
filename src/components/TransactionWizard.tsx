@@ -268,15 +268,15 @@ export function TransactionWizard({
   };
 
   return (
-    <div className="card p-4 space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold">Adicionar transação</h3>
-        <p className="text-sm text-slate-500">
-          Step {Math.max(1, flowSteps.indexOf(step) + 1)} / {flowSteps.length}
+    <div className="card space-y-4 p-3 sm:p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="min-w-0 text-lg font-semibold">Adicionar transação</h3>
+        <p className="flex-none text-sm text-slate-500">
+          Passo {Math.max(1, flowSteps.indexOf(step) + 1)} de {flowSteps.length}
         </p>
       </div>
       {step === "type" && (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-3">
           {(["income", "expense", "transfer"] as Array<"income" | "expense" | "transfer">).map((t) => (
             <button
               key={t}
@@ -284,9 +284,9 @@ export function TransactionWizard({
                 setType(t);
                 setStep("account");
               }}
-              className={`btn ${type === t ? "btn-primary" : "btn-ghost"}`}
+              className={`btn min-w-0 px-2 ${type === t ? "btn-primary" : "btn-ghost"}`}
             >
-              {t === "income" ? "RECEITA" : t === "expense" ? "DESPESA" : "TRANSFERÊNCIA"}
+              {t === "income" ? "Receita" : t === "expense" ? "Despesa" : "Transferência"}
             </button>
           ))}
         </div>
