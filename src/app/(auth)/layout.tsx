@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 export const metadata: Metadata = {
-  title: "Sign in | HomeFund",
+  title: "Iniciar sessão | HomeFund",
 };
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -14,27 +14,27 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <div className="auth-grid">
         <section className="auth-hero">
           <div>
-            <p className="auth-eyebrow">Household finance</p>
+            <p className="auth-eyebrow">Finanças familiares</p>
             <h1 className="mt-4 text-4xl font-semibold tracking-tight text-slate-950 dark:text-slate-50">
-              Clear money visibility for the whole family.
+              Visão clara do dinheiro para toda a família.
             </h1>
             <p className="mt-4 max-w-xl text-base text-slate-600 dark:text-slate-300">
-              HomeFund keeps balances, recurring costs, goals, loans, and day-to-day activity in one calm workspace built for fast mobile check-ins.
+              O HomeFund reúne os gastos do mês, despesas recorrentes, objetivos, empréstimos e movimentos do dia a dia num espaço tranquilo, pensado para consultas rápidas no telemóvel.
             </p>
           </div>
 
           <ul className="auth-list">
             <li>
               <span className="auth-bullet" />
-              <span>Quick access to balances, reserves, and upcoming recurring costs.</span>
+              <span>Acesso rápido aos gastos do mês, reservas e próximas despesas recorrentes.</span>
             </li>
             <li>
               <span className="auth-bullet" />
-              <span>Shared visibility by family and account without changing the underlying finance rules.</span>
+              <span>Visibilidade partilhada por família e conta, sem alterar as regras financeiras de base.</span>
             </li>
             <li>
               <span className="auth-bullet" />
-              <span>Compact, touch-friendly flows for adding or reviewing money movement on the go.</span>
+              <span>Fluxos compactos e adaptados ao toque para registar ou rever movimentos em qualquer lugar.</span>
             </li>
           </ul>
         </section>

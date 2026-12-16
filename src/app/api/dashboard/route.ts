@@ -1,227 +1,60 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureFamilyMember, getAccessibleAccountIds, getAccountMembershipMap } from "@/lib/api-auth";
-import { extractGoalMove, stripGoalTags } from "@/lib/goal-moves";
+import {
+  addMonths,
+  analysisSeries,
+  incomeLoadEnd,
+  isSpendingRow,
+  keepUpToMonthEnd,
+  monthOf,
+  spendingRowsOf,
+  summarizeMonth,
+  toCents,
+  type DashboardAccountKey,
+  type DashboardTxRow,
+} from "@/lib/dashboard-month";
+import { isYear, monthlySpendSeries, summarizeYear, yearLoadRange, yearMonths } from "@/lib/dashboard-period";
+import { fetchAllPages } from "@/lib/fetch-all-pages";
+import { applyGoalQuery, dashboardGoalsQuery } from "@/lib/goal-queries";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { filterHumanMembers } from "@/lib/member-kind";
-import { matchesMemberFilter, stripMemberTag } from "@/lib/member-tags";
+import type { CloseAccountRule } from "@/lib/monthly-close";
+import { daysInMonth, effectiveAnchorDay, nextOccurrenceDate, todayInTimeZone } from "@/lib/recurrence";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { supabaseServer } from "@/lib/supabase-server";
-import {
-  BALANCE_TIMELINE_REUSE_LIMIT,
-  buildBalanceAfterMapFromRows,
-  buildTransferLookupMap,
-  canReusePrefetchedBalanceTimeline,
-  collectTransferIds,
-  inferTransferSideFromDescription,
-  normalizeTransactionType,
-  transferSideFromType,
-  type BalanceTimelineRow,
-  type TransferLookupRow,
-} from "@/lib/transaction-balance";
+import { stripSystemTags } from "@/lib/transaction-export";
+import { effectiveTransactionMeta, TX_META_SELECT } from "@/lib/tx-meta";
 
-const LOAN_TAG_REGEX = /\[loan:([0-9a-fA-F-]{36})\]/;
-const LOAN_TAG_STRIP_REGEX = /\s*\[loan:[0-9a-fA-F-]{36}\]\s*/g;
-const TRANSFER_TAG_REGEX = /\[transfer:([0-9a-fA-F-]{36})(?::(source|dest))?\]/;
-const TRANSFER_TAG_STRIP_REGEX = /\s*\[transfer:[0-9a-fA-F-]{36}(?::(?:source|dest))?\]\s*/g;
-const RECURRING_TAG_STRIP_REGEX = /\s*\[recurring:[0-9a-fA-F-]{36}:\d{4}-\d{2}-\d{2}\]\s*/g;
+/**
+ * T708: the visual dashboard of one month.
+ *
+ * GET /api/dashboard?familyId=…[&month=YYYY-MM-01][&scope=<accountId>|all]
+ *   → { period: "month", month, scope, defaultScope, accounts, summary, pendingRecurring, savings,
+ *       lastSixMonths, analysis (last 12 months), + what the "create transaction" wizard needs }.
+ * GET /api/dashboard?familyId=…&period=year[&year=YYYY][&scope=…]
+ *   → the same for the calendar year: summary of the year (fixed x 12), months (the 12 months of
+ *     the year), analysis (the 12 months), pendingRecurring: null; no lastSixMonths.
+ * GET /api/dashboard?familyId=…&analysis=year → { analysis } per calendar year (all history).
+ *
+ * Only the user's accessible, NON-archived accounts count (goals, recurring, rows). Account balances
+ * are never part of the response.
+ */
 
-const extractLoanId = (description: string | null | undefined) => {
-  if (!description) return null;
-  const match = description.match(LOAN_TAG_REGEX);
-  return match?.[1] ?? null;
-};
+const PAGE_SIZE = 1000;
+const SHARED_COLOR = "#0F8B7E";
+// Rui, Jéssica (spec colours), then a fallback palette for any other personal account.
+const PERSONAL_COLORS: Array<{ match: RegExp; color: string }> = [
+  { match: /^rui\b/i, color: "#3D6BE0" },
+  { match: /^j[ée]ssica\b/i, color: "#E08418" },
+];
+const EXTRA_COLORS = ["#5B5FD6", "#C0398A", "#B26A00", "#E2553A", "#7A8597"];
+const GOAL_COLORS = ["#0F8B7E", "#3D6BE0", "#5B5FD6", "#B26A00", "#C0398A", "#E2553A", "#7A8597", "#E08418", "#2F7D32", "#8E5AC8"];
 
-const extractTransferTag = (description: string | null | undefined) => {
-  if (!description) return null;
-  const match = description.match(TRANSFER_TAG_REGEX);
-  if (!match?.[1]) return null;
-  const side = match[2] === "source" || match[2] === "dest" ? match[2] : null;
-  return { id: match[1], side };
-};
+type Row = Record<string, unknown>;
+type QueryResult = { data: unknown; error: { message: string; code?: string | null } | null };
 
-const stripLoanTag = (description: string | null | undefined) => {
-  if (!description) return null;
-  const stripped = description.replace(LOAN_TAG_STRIP_REGEX, " ").trim();
-  return stripped || null;
-};
-
-const stripTransferTag = (description: string | null | undefined) => {
-  if (!description) return null;
-  const stripped = description.replace(TRANSFER_TAG_STRIP_REGEX, " ").trim();
-  return stripped || null;
-};
-
-const stripRecurringTag = (description: string | null | undefined) => {
-  if (!description) return null;
-  const stripped = description.replace(RECURRING_TAG_STRIP_REGEX, " ").trim();
-  return stripped || null;
-};
-
-const stripSystemTags = (description: string | null | undefined) =>
-  stripMemberTag(stripLoanTag(stripTransferTag(stripRecurringTag(stripGoalTags(description)))));
-
-type CategoryRow = {
-  id: string;
-  name: string | null;
-  type: string | null;
-  affects_loan: boolean | null;
-  color?: string | null;
-};
-type AccountRow = { id: string; name: string | null; balance: number | string | null };
-type FamilyMemberRow = { id: string; name: string | null; user_id: string | null };
-type LoanRow = {
-  id: string;
-  name: string | null;
-  remaining_amount: number | string | null;
-  account_id?: string | null;
-  bank_account_id?: string | null;
-};
-type TxnRow = {
-  id: string;
-  amount: number | string | null;
-  type: string | null;
-  date: string | null;
-  description: string | null;
-  assigned_to: string | null;
-  category_id: string | null;
-  bank_account_id: string | null;
-};
-type GoalRow = {
-  current_amount: number | string | null;
-  bank_account_id?: string | null;
-  account_id?: string | null;
-};
-type QueryError = { message: string } | null;
-type CategoryQueryResult = { data: CategoryRow[] | null; error: QueryError };
-type LoanQueryResult = { data: LoanRow[] | null; error: QueryError };
-type RecurringRow = {
-  id: string;
-  bank_account_id: string;
-  assigned_to: string | null;
-  amount: number | string | null;
-  category_id: string | null;
-  frequency: string | null;
-  next_execution_date: string | null;
-  description?: string | null;
-};
-
-const isMissingColorColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  const mentionsColorColumn = lower.includes("color") && (lower.includes("column") || lower.includes("schema cache"));
-  const missingSignal = lower.includes("does not exist") || lower.includes("could not find");
-  return mentionsColorColumn && missingSignal;
-};
-
-const isMissingLoanBankAccountColumnError = (message: string) => {
-  const lower = message.toLowerCase();
-  return lower.includes("bank_account_id") && lower.includes("does not exist");
-};
-
-const parseCsvList = (value: string | null) =>
-  (value ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-const toIsoDate = (date: Date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
-const normalizeFrequency = (value: string | null | undefined) => {
-  const raw = (value ?? "").trim().toLowerCase();
-  if (!raw) return "every:1:month";
-
-  const modern = raw.match(/^every:(\d+):(day|days|week|weeks|month|months|year|years)$/);
-  if (modern) {
-    const interval = Math.max(1, Number(modern[1] ?? 1));
-    const unitRaw = modern[2] ?? "month";
-    const unit = unitRaw.endsWith("s") ? unitRaw.slice(0, -1) : unitRaw;
-    return `every:${interval}:${unit}`;
-  }
-
-  const text = raw.match(/^every\s+(\d+)\s+(day|days|week|weeks|month|months|year|years)$/);
-  if (text) {
-    const interval = Math.max(1, Number(text[1] ?? 1));
-    const unitRaw = text[2] ?? "month";
-    const unit = unitRaw.endsWith("s") ? unitRaw.slice(0, -1) : unitRaw;
-    return `every:${interval}:${unit}`;
-  }
-
-  if (raw === "daily") return "every:1:day";
-  if (raw === "weekly") return "every:1:week";
-  if (raw === "monthly") return "every:1:month";
-  if (raw === "quarterly") return "every:3:month";
-  if (raw === "yearly") return "every:1:year";
-  return "every:1:month";
-};
-
-const parseFrequency = (value: string | null | undefined) => {
-  const normalized = normalizeFrequency(value);
-  const parsed = normalized.match(/^every:(\d+):(day|week|month|year)$/);
-  if (!parsed) return { interval: 1, unit: "month" as const };
-  const interval = Math.max(1, Number(parsed[1] ?? 1));
-  const unit = parsed[2] as "day" | "week" | "month" | "year";
-  return { interval, unit };
-};
-
-const nextDateFromFrequency = (startDate: string, frequency: string | null | undefined) => {
-  const { interval, unit } = parseFrequency(frequency);
-  const next = new Date(`${startDate}T00:00:00.000Z`);
-  if (unit === "day") next.setUTCDate(next.getUTCDate() + interval);
-  if (unit === "week") next.setUTCDate(next.getUTCDate() + interval * 7);
-  if (unit === "month") next.setUTCMonth(next.getUTCMonth() + interval);
-  if (unit === "year") next.setUTCFullYear(next.getUTCFullYear() + interval);
-  return next.toISOString().slice(0, 10);
-};
-
-async function computeBalanceAfterMap(input: {
-  familyId: string;
-  accountCurrentBalance: Map<string, number>;
-  accountIds: string[];
-  sinceDate?: string | null;
-}) {
-  const { familyId, accountCurrentBalance, accountIds, sinceDate } = input;
-  const map = new Map<string, number>();
-  if (!accountIds.length) return map;
-
-  const admin = supabaseAdmin();
-  let timelineQuery = admin
-    .from("transactions")
-    .select("id,bank_account_id,amount,type,description,date,created_at")
-    .eq("family_id", familyId)
-    .in("bank_account_id", accountIds);
-
-  if (sinceDate) timelineQuery = timelineQuery.gte("date", sinceDate);
-
-  const timelineRes = await timelineQuery
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false });
-
-  if (timelineRes.error) return map;
-
-  const timelineRows = (timelineRes.data ?? []) as BalanceTimelineRow[];
-  const transferIds = collectTransferIds(timelineRows);
-
-  let transferById = new Map<string, { sourceAccountId: string; destAccountId: string }>();
-  if (transferIds.length) {
-    const transferRes = await admin
-      .from("transfers")
-      .select("id,source_account_id,dest_account_id")
-      .in("id", transferIds);
-    if (!transferRes.error) {
-      transferById = buildTransferLookupMap((transferRes.data ?? []) as TransferLookupRow[]);
-    }
-  }
-
-  return buildBalanceAfterMapFromRows({
-    accountCurrentBalance,
-    accountIds,
-    rows: timelineRows,
-    transferById,
-  });
-}
+const str = (value: unknown) => (value === null || value === undefined ? null : String(value));
+const isMonth = (value: string | null): value is string => Boolean(value && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(value));
 
 async function getUserFromAuthHeader(request: Request) {
   const admin = supabaseAdmin();
@@ -233,416 +66,326 @@ async function getUserFromAuthHeader(request: Request) {
         data: { user },
         error,
       } = await supabase.auth.getUser();
-      if (error || !user) return { user: null, error: "Missing bearer token." };
+      if (error || !user) return { user: null, error: "Falta o token de autenticação." };
       return { user, error: null };
     } catch {
-      return { user: null, error: "Missing bearer token." };
+      return { user: null, error: "Falta o token de autenticação." };
     }
   }
 
   const token = header.slice(7).trim();
-  if (!token) return { user: null, error: "Missing bearer token." };
+  if (!token) return { user: null, error: "Falta o token de autenticação." };
 
   const { data, error } = await admin.auth.getUser(token);
-  if (error || !data.user) return { user: null, error: error?.message ?? "Invalid token." };
+  if (error || !data.user) return { user: null, error: toPublicError(error, "Token inválido.") };
   return { user: data.user, error: null };
 }
 
-export async function GET(request: NextRequest) {
-  const familyId = request.nextUrl.searchParams.get("familyId");
-  if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
-  }
+export type DashboardAccount = CloseAccountRule & { hasRule: boolean; color: string };
 
-  const dateFrom = request.nextUrl.searchParams.get("dateFrom");
-  const dateTo = request.nextUrl.searchParams.get("dateTo");
-  const accountIds = parseCsvList(request.nextUrl.searchParams.get("accountIds"));
-  const memberIds = parseCsvList(request.nextUrl.searchParams.get("memberIds"));
+/** Shared account(s) first, then personal ones (Rui, Jéssica, others by name), each with its colour. */
+function orderAccounts(accounts: Array<Omit<DashboardAccount, "color">>): DashboardAccount[] {
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "pt-PT");
+  const shared = accounts.filter((a) => a.ownerMemberId === null).sort(byName);
+  const personal = accounts
+    .filter((a) => a.ownerMemberId !== null)
+    .map((a) => ({ a, rank: PERSONAL_COLORS.findIndex((p) => p.match.test(a.name.trim())) }))
+    .sort((x, y) => (x.rank < 0 ? 99 : x.rank) - (y.rank < 0 ? 99 : y.rank) || byName(x.a, y.a));
+  let extra = 0;
+  return [
+    ...shared.map((a, i) => ({ ...a, color: i === 0 ? SHARED_COLOR : EXTRA_COLORS[extra++ % EXTRA_COLORS.length] })),
+    ...personal.map(({ a, rank }) => ({
+      ...a,
+      color: rank >= 0 ? PERSONAL_COLORS[rank].color : EXTRA_COLORS[extra++ % EXTRA_COLORS.length],
+    })),
+  ];
+}
+
+async function loadRows(input: {
+  familyId: string;
+  accountIds: string[];
+  from: string | null;
+  to: string;
+  categoryById: Map<string, { name: string; color: string | null }>;
+  memberNameById: Map<string, string>;
+}): Promise<DashboardTxRow[]> {
+  if (!input.accountIds.length) return [];
+  const admin = supabaseAdmin();
+  const raw = await fetchAllPages<Row>(async (page) => {
+    let query = admin
+      .from("transactions")
+      .select(`id,amount,type,date,reference_month,bank_account_id,assigned_to,category_id,description,paid_from_savings,${TX_META_SELECT}`)
+      .eq("family_id", input.familyId)
+      .in("bank_account_id", input.accountIds)
+      .lte("date", input.to);
+    if (input.from) query = query.gte("date", input.from);
+    const res = (await query
+      .order("date", { ascending: true })
+      .order("id", { ascending: true })
+      .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)) as QueryResult;
+    if (res.error) throw res.error;
+    return { items: (res.data ?? []) as Row[], pageSize: PAGE_SIZE };
+  });
+  return raw.map((r) => {
+    const categoryId = str(r.category_id);
+    const category = categoryId ? input.categoryById.get(categoryId) : undefined;
+    const assignedTo = str(r.assigned_to);
+    return {
+      id: String(r.id),
+      amount: r.amount as number | string | null,
+      type: str(r.type),
+      date: r.date ? String(r.date).slice(0, 10) : null,
+      reference_month: r.reference_month ? String(r.reference_month).slice(0, 10) : null,
+      bank_account_id: str(r.bank_account_id),
+      assigned_to: assignedTo,
+      member_name: assignedTo ? (input.memberNameById.get(assignedTo) ?? null) : null,
+      category_id: categoryId,
+      category_name: category?.name ?? null,
+      category_color: category?.color ?? null,
+      description: str(r.description),
+      goal_id: str(r.goal_id),
+      goal_move_type: str(r.goal_move_type),
+      transfer_id: str(r.transfer_id),
+      transfer_side: str(r.transfer_side),
+      loan_id: str(r.loan_id),
+      recurring_id: str(r.recurring_id),
+      recurring_occurrence_date: str(r.recurring_occurrence_date),
+      paid_from_savings: r.paid_from_savings === true,
+    };
+  });
+}
+
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+  const familyId = params.get("familyId");
+  if (!familyId) {
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
+  }
+  const today = todayInTimeZone();
+  const monthParam = params.get("month");
+  const month = isMonth(monthParam) ? monthParam : monthOf(today);
+  const analysisMode = params.get("analysis") === "year" ? "year" : null;
+  const period = params.get("period") === "year" ? "year" : "month";
+  const yearParam = params.get("year");
+  if (period === "year" && yearParam !== null && !isYear(yearParam)) {
+    return NextResponse.json({ error: "Ano inválido (use AAAA)." }, { status: 400 });
+  }
+  const year = yearParam ?? today.slice(0, 4);
 
   const { user, error: userError } = await getUserFromAuthHeader(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in" }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
-
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) {
     return NextResponse.json({ error: membership.error }, { status: membership.status });
   }
-
-  const admin = supabaseAdmin();
   const access = await getAccessibleAccountIds(familyId, user.id, { membership: membership.membership });
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const accessibleAccountIds = access.accountIds;
-  const accessibleSet = new Set(accessibleAccountIds);
 
-  if (accountIds.length && accountIds.some((accountId) => !accessibleSet.has(accountId))) {
-    return NextResponse.json({ error: "One or more selected accounts are not accessible." }, { status: 403 });
-  }
+  const admin = supabaseAdmin();
+  const accountsQuery = accessibleAccountIds.length
+    ? admin
+        .from("bank_accounts")
+        .select("id,name,owner_member_id")
+        .eq("family_id", familyId)
+        .in("id", accessibleAccountIds)
+        .is("archived_at", null)
+    : Promise.resolve({ data: [], error: null });
 
-  if (!accessibleAccountIds.length) {
-    const membersRes = await admin.from("family_members").select("id,name,user_id").eq("family_id", familyId);
-    let categoriesRes = (await admin
-      .from("categories")
-      .select("id,name,type,affects_loan,color")
-      .eq("family_id", familyId)) as CategoryQueryResult;
-    let includeColor = true;
-    if (categoriesRes.error && isMissingColorColumnError(categoriesRes.error.message)) {
-      includeColor = false;
-      categoriesRes = (await admin
-        .from("categories")
-        .select("id,name,type,affects_loan")
-        .eq("family_id", familyId)) as CategoryQueryResult;
-    }
-
-    if (membersRes.error) return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
-    if (categoriesRes.error) return NextResponse.json({ error: categoriesRes.error.message }, { status: 400 });
-
-    const visibleMembers = await filterHumanMembers((membersRes.data ?? []) as FamilyMemberRow[]);
-
-    return NextResponse.json({
-      members: visibleMembers.map((member) => ({
-        id: member.id,
-        name: member.name ?? "Member",
-      })),
-      accounts: [],
-      categories: (categoriesRes.data ?? []).map((category) => ({
-        ...category,
-        color: includeColor ? (category as { color?: string | null }).color ?? null : null,
-      })),
-      loans: [],
-      txns: [],
-      category_usage: {},
-      recurring_month_paid: 0,
-      recurring_month_to_pay: 0,
-    });
-  }
-
-  const loansPromise = (async () => {
-    let includeBankAccountId = true;
-    let loansRes = (await admin
-      .from("loans")
-      .select("id,name,remaining_amount,account_id,bank_account_id")
-      .eq("family_id", familyId)) as LoanQueryResult;
-
-    if (loansRes.error && isMissingLoanBankAccountColumnError(loansRes.error.message)) {
-      includeBankAccountId = false;
-      loansRes = (await admin
-        .from("loans")
-        .select("id,name,remaining_amount,account_id")
-        .eq("family_id", familyId)) as LoanQueryResult;
-    }
-
-    return { includeBankAccountId, loansRes };
-  })();
-
-  const categoriesPromise = (async () => {
-    let categoriesRes = (await admin
-      .from("categories")
-      .select("id,name,type,affects_loan,color")
-      .eq("family_id", familyId)) as CategoryQueryResult;
-    let includeColor = true;
-    if (categoriesRes.error && isMissingColorColumnError(categoriesRes.error.message)) {
-      includeColor = false;
-      categoriesRes = (await admin
-        .from("categories")
-        .select("id,name,type,affects_loan")
-        .eq("family_id", familyId)) as CategoryQueryResult;
-    }
-
-    return { categoriesRes, includeColor };
-  })();
-
-  let txnsQuery = admin
-    .from("transactions")
-    .select("id,amount,type,date,description,assigned_to,category_id,bank_account_id,created_at")
-    .eq("family_id", familyId)
-    .in("bank_account_id", accessibleAccountIds)
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(BALANCE_TIMELINE_REUSE_LIMIT);
-
-  if (dateFrom) txnsQuery = txnsQuery.gte("date", dateFrom);
-  if (dateTo) txnsQuery = txnsQuery.lte("date", dateTo);
-  if (accountIds.length) txnsQuery = txnsQuery.in("bank_account_id", accountIds);
-
-  const [membersRes, accountsRes, loansBundle, categoriesBundle, txnsRes, usageRes] = await Promise.all([
+  const [membersRes, accountsRes, rulesRes, categoriesRes] = (await Promise.all([
     admin.from("family_members").select("id,name,user_id").eq("family_id", familyId),
-    admin.from("bank_accounts").select("id,name,balance").eq("family_id", familyId).in("id", accessibleAccountIds),
-    loansPromise,
-    categoriesPromise,
-    txnsQuery,
-    admin
-      .from("transactions")
-      .select("category_id")
-      .eq("family_id", familyId)
-      .in("bank_account_id", accessibleAccountIds)
-      .eq("type", "expense"),
-  ]);
+    accountsQuery,
+    admin.from("monthly_close_account_rules").select("bank_account_id,fixed_amount").eq("family_id", familyId),
+    admin.from("categories").select("id,name,type,affects_loan,color").eq("family_id", familyId),
+  ])) as QueryResult[];
+  for (const res of [membersRes, accountsRes, rulesRes, categoriesRes]) {
+    if (res.error) return toErrorResponse(res.error, { status: 400 });
+  }
 
-  const { categoriesRes, includeColor } = categoriesBundle;
+  const members = await filterHumanMembers(
+    ((membersRes.data ?? []) as Row[]).map((m) => ({ id: String(m.id), name: str(m.name), user_id: str(m.user_id) }))
+  );
+  const memberNameById = new Map(members.map((m) => [m.id, m.name ?? "Membro"]));
+  const categories = ((categoriesRes.data ?? []) as Row[]).map((c) => ({
+    id: String(c.id),
+    name: str(c.name) ?? "Sem categoria",
+    type: str(c.type),
+    affects_loan: c.affects_loan === true,
+    color: str(c.color),
+  }));
+  const categoryById = new Map(categories.map((c) => [c.id, { name: c.name, color: c.color }]));
 
-  if (membersRes.error) return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
-  if (accountsRes.error) return NextResponse.json({ error: accountsRes.error.message }, { status: 400 });
-  if (categoriesRes.error) return NextResponse.json({ error: categoriesRes.error.message }, { status: 400 });
-  if (loansBundle.loansRes.error) return NextResponse.json({ error: loansBundle.loansRes.error.message }, { status: 400 });
-  if (txnsRes.error) return NextResponse.json({ error: txnsRes.error.message }, { status: 400 });
-  if (usageRes.error) return NextResponse.json({ error: usageRes.error.message }, { status: 400 });
+  const fixedByAccount = new Map(((rulesRes.data ?? []) as Row[]).map((r) => [String(r.bank_account_id), toCents(r.fixed_amount) ?? 0]));
+  const accounts = orderAccounts(
+    ((accountsRes.data ?? []) as Row[]).map((a) => ({
+      accountId: String(a.id),
+      ownerMemberId: str(a.owner_member_id),
+      name: str(a.name) ?? "Conta",
+      fixedCents: fixedByAccount.get(String(a.id)) ?? 0,
+      hasRule: fixedByAccount.has(String(a.id)),
+    }))
+  );
+  const activeIds = accounts.map((a) => a.accountId);
+  const monthEnd = `${month.slice(0, 7)}-${String(daysInMonth(Number(month.slice(0, 4)), Number(month.slice(5, 7)))).padStart(2, "0")}`;
 
-  const categories = (categoriesRes.data ?? []) as CategoryRow[];
-  const familyMembers = await filterHumanMembers((membersRes.data ?? []) as FamilyMemberRow[]);
-  const accounts = (accountsRes.data ?? []) as AccountRow[];
-  const accountMembership = await getAccountMembershipMap(accounts.map((account) => account.id));
+  // Year analysis: every row of the active accounts, grouped by calendar year.
+  if (analysisMode === "year") {
+    try {
+      const rows = await loadRows({ familyId, accountIds: activeIds, from: null, to: `${today.slice(0, 4)}-12-31`, categoryById, memberNameById });
+      const years = new Set<string>();
+      for (const r of rows) if (r.date) years.add(r.date.slice(0, 4));
+      years.add(today.slice(0, 4));
+      const periods = Array.from(years).sort();
+      return NextResponse.json({ analysis: { granularity: "year", points: analysisSeries(rows, accounts, periods, "year") } });
+    } catch (error) {
+      return toErrorResponse(error, { status: 400 });
+    }
+  }
+
+  const defaultScope: DashboardAccountKey = accounts.find((a) => a.ownerMemberId === null)?.accountId ?? "all";
+  const scopeParam = params.get("scope");
+  const scope: DashboardAccountKey =
+    scopeParam === "all" ? "all" : scopeParam && activeIds.includes(scopeParam) ? scopeParam : defaultScope;
+  const scopeIds = scope === "all" ? activeIds : [scope];
+
+  // Month: 12 months for the analysis (+1 month before: incomes dated late in the month belong to the
+  // next one; +1 month after: a close of this month confirmed late dates its incomes next month).
+  // Year: the 12 months of the year with the same margins. Only incomes are kept past the period end;
+  // incomeMonthOf places them.
+  const firstMonth = period === "year" ? `${year}-01-01` : addMonths(month, -11);
+  const range =
+    period === "year"
+      ? yearLoadRange(year)
+      : { from: addMonths(firstMonth, -1), to: incomeLoadEnd(month), periodEnd: monthEnd };
+  let rows: DashboardTxRow[];
+  try {
+    const loaded = await loadRows({ familyId, accountIds: activeIds, from: range.from, to: range.to, categoryById, memberNameById });
+    rows = keepUpToMonthEnd(loaded, range.periodEnd);
+  } catch (error) {
+    return toErrorResponse(error, { status: 400 });
+  }
+
+  // goals has no family_id column: they are scoped by their account (the active accessible accounts).
+  const [goalsRes, recurringRes, loansRes] = (await Promise.all([
+    activeIds.length
+      ? applyGoalQuery(admin.from("goals"), dashboardGoalsQuery(activeIds))
+      : Promise.resolve({ data: [], error: null }),
+    scopeIds.length && period === "month"
+      ? admin
+          .from("recurring_transactions")
+          .select("id,bank_account_id,amount,category_id,frequency,next_execution_date,anchor_day,description")
+          .eq("family_id", familyId)
+          .in("bank_account_id", scopeIds)
+      : Promise.resolve({ data: [], error: null }),
+    admin.from("loans").select("id,name,remaining_amount,account_id,bank_account_id").eq("family_id", familyId),
+  ])) as QueryResult[];
+  for (const res of [goalsRes, recurringRes, loansRes]) {
+    if (res.error) return toErrorResponse(res.error, { status: 400 });
+  }
+
+  const summary = period === "year" ? summarizeYear(rows, accounts, year, scope) : summarizeMonth(rows, accounts, month, scope);
+
+  // Recurring: paid = occurrences already materialised this month; pending = the rules' next
+  // occurrences that still fall inside the month.
+  const recurringPaid = spendingRowsOf(rows, accounts, month, scope).filter((r) => effectiveTransactionMeta(r).recurringId);
+  const pendingItems: Array<{ id: string; name: string; date: string; cents: number; accountId: string }> = [];
+  for (const rule of (recurringRes.data ?? []) as Row[]) {
+    const categoryId = str(rule.category_id);
+    if (categoryId && categories.find((c) => c.id === categoryId)?.type === "income") continue;
+    const cents = toCents(rule.amount);
+    if (!cents || cents < 0) continue;
+    const next = str(rule.next_execution_date)?.slice(0, 10);
+    if (!next) continue;
+    const anchorDay = effectiveAnchorDay({ anchor_day: rule.anchor_day as number | null, next_execution_date: next });
+    const name = stripSystemTags(str(rule.description)) || (categoryId ? (categoryById.get(categoryId)?.name ?? "Recorrente") : "Recorrente");
+    let date = next;
+    for (let safety = 0; date <= monthEnd && safety < 500; safety += 1) {
+      if (date >= month) pendingItems.push({ id: `${String(rule.id)}:${date}`, name, date, cents, accountId: String(rule.bank_account_id) });
+      date = nextOccurrenceDate(date, rule.frequency, anchorDay);
+    }
+  }
+  pendingItems.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, "pt-PT"));
+
+  // Savings: goals of the active accessible accounts (family-wide, not per tab).
+  const activeSet = new Set(activeIds);
+  const goals = ((goalsRes.data ?? []) as Row[])
+    .filter((g) => {
+      const accountId = str(g.bank_account_id) ?? str(g.account_id);
+      return accountId !== null && activeSet.has(accountId);
+    })
+    .map((g) => ({
+      id: String(g.id),
+      name: str(g.name) ?? "Poupança",
+      cents: toCents(g.current_amount) ?? 0,
+      accountId: (str(g.bank_account_id) ?? str(g.account_id)) as string,
+    }))
+    .filter((g) => g.cents > 0)
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, "pt-PT"))
+    .map((g, i) => ({ ...g, color: GOAL_COLORS[i % GOAL_COLORS.length] }));
+
+  const periods = period === "year" ? yearMonths(year) : Array.from({ length: 12 }, (_, i) => addMonths(firstMonth, i));
+  const evolution =
+    period === "year"
+      ? { months: monthlySpendSeries(rows, accounts, periods, scope) }
+      : { lastSixMonths: monthlySpendSeries(rows, accounts, periods.slice(-6), scope) };
+
+  // What the "create transaction" wizard needs (active accounts only).
+  const accountMembership = await getAccountMembershipMap(activeIds);
   if (accountMembership.error) {
     return NextResponse.json({ error: accountMembership.error }, { status: 400 });
   }
-  const memberByUserId = new Map(
-    familyMembers
-      .filter((member) => Boolean(member.user_id))
-      .map((member) => [member.user_id as string, member.id])
-  );
+  const memberByUserId = new Map(members.filter((m) => m.user_id).map((m) => [m.user_id as string, m.id]));
   const realUserIds = Array.from(memberByUserId.keys());
-  const accountsWithMeta = accounts.map((account) => {
-    const membershipRows = accountMembership.map.get(account.id) ?? [];
+  const wizardAccounts = accounts.map((account) => {
+    const membershipRows = accountMembership.map.get(account.accountId) ?? [];
     const visibleUserIds = membershipRows.length
       ? Array.from(new Set(membershipRows.map((row) => row.user_id).filter(Boolean)))
       : realUserIds;
-    const memberIds = visibleUserIds
-      .map((userId) => memberByUserId.get(userId))
-      .filter((value): value is string => Boolean(value));
-    return {
-      id: account.id,
-      name: account.name ?? "Account",
-      balance: Number(account.balance ?? 0),
-      is_shared: memberIds.length > 1,
-      member_ids: memberIds,
-    };
+    const memberIds = visibleUserIds.map((userId) => memberByUserId.get(userId)).filter((v): v is string => Boolean(v));
+    return { id: account.accountId, name: account.name, is_shared: memberIds.length > 1, member_ids: memberIds };
   });
-  const loans = ((loansBundle.loansRes.data ?? []) as LoanRow[]).filter(
-    (loan) => {
-      const accountId =
-        loan.account_id ?? (loansBundle.includeBankAccountId ? loan.bank_account_id ?? null : null);
-      if (!accountId) return false;
-      return accessibleSet.has(accountId);
-    }
-  );
-  const categoryById = new Map<string, { name: string; color: string | null }>(
-    categories.map((category) => [
-      category.id,
-      {
-        name: category.name ?? "Uncategorized",
-        color: includeColor ? category.color ?? null : null,
-      },
-    ])
-  );
-  const accountById = new Map(accounts.map((account) => [account.id, account.name ?? "Account"]));
-  const loanById = new Map(loans.map((loan) => [loan.id, loan.name ?? "Loan"]));
-
-  const rawTxns = ((txnsRes.data ?? []) as TxnRow[]).filter((txn) =>
-    matchesMemberFilter(txn.assigned_to, txn.description, memberIds)
-  );
-  const now = new Date();
-  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-  const monthEnd = toIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-  const scopedAccountIds = accountIds.length ? accountIds : accessibleAccountIds;
-
-  const recurringPaidQuery = admin
-    .from("transactions")
-    .select("amount,assigned_to,description")
-    .eq("family_id", familyId)
-    .in("bank_account_id", scopedAccountIds)
-    .eq("type", "expense")
-    .gte("date", monthStart)
-    .lte("date", monthEnd)
-    .ilike("description", "%[recurring:%");
-
-  const recurringScheduleQuery = admin
-    .from("recurring_transactions")
-    .select("id,bank_account_id,assigned_to,amount,category_id,frequency,next_execution_date,description")
-    .eq("family_id", familyId)
-    .in("bank_account_id", scopedAccountIds);
-
-  const [recurringPaidRes, recurringScheduleRes] = await Promise.all([recurringPaidQuery, recurringScheduleQuery]);
-  if (recurringPaidRes.error) return NextResponse.json({ error: recurringPaidRes.error.message }, { status: 400 });
-  if (recurringScheduleRes.error) return NextResponse.json({ error: recurringScheduleRes.error.message }, { status: 400 });
-
-  const recurringMonthPaid = (recurringPaidRes.data ?? []).reduce((sum, row) => {
-    const recurringRow = row as { amount?: number | string | null; assigned_to?: string | null; description?: string | null };
-    if (!matchesMemberFilter(recurringRow.assigned_to ?? null, recurringRow.description ?? null, memberIds)) {
-      return sum;
-    }
-    const value = Number((row as { amount?: number | string | null }).amount ?? 0);
-    return sum + (Number.isFinite(value) ? value : 0);
-  }, 0);
-
-  const categoryTypeById = new Map<string, string | null>(
-    categories.map((category) => [category.id, (category.type ?? "").toLowerCase() || null])
-  );
-  const recurringMonthToPay = ((recurringScheduleRes.data ?? []) as RecurringRow[]).reduce((sum, recurring) => {
-    if (!matchesMemberFilter(recurring.assigned_to, (recurring as { description?: string | null }).description ?? null, memberIds)) return sum;
-    const categoryType = recurring.category_id ? categoryTypeById.get(recurring.category_id) : null;
-    if (categoryType === "income") return sum;
-
-    const amount = Number(recurring.amount ?? 0);
-    if (!Number.isFinite(amount) || amount <= 0) return sum;
-    let occurrenceDate = recurring.next_execution_date ?? monthStart;
-    let accumulator = 0;
-    let safety = 0;
-
-    while (occurrenceDate <= monthEnd && safety < 500) {
-      safety += 1;
-      if (occurrenceDate >= monthStart) accumulator += amount;
-      occurrenceDate = nextDateFromFrequency(occurrenceDate, recurring.frequency);
-    }
-
-    return sum + accumulator;
-  }, 0);
-
-  const transferIds = collectTransferIds(rawTxns);
-
-  let transferById = new Map<string, { sourceAccountId: string; destAccountId: string }>();
-  if (transferIds.length) {
-    const transferRes = await admin
-      .from("transfers")
-      .select("id,source_account_id,dest_account_id")
-      .in("id", transferIds);
-    if (transferRes.error) {
-      return NextResponse.json({ error: transferRes.error.message }, { status: 400 });
-    }
-    transferById = buildTransferLookupMap((transferRes.data ?? []) as TransferLookupRow[]);
+  const loans = ((loansRes.data ?? []) as Row[])
+    .filter((loan) => {
+      const accountId = str(loan.bank_account_id) ?? str(loan.account_id);
+      return accountId !== null && activeSet.has(accountId);
+    })
+    .map((loan) => ({ id: String(loan.id), name: str(loan.name) ?? "Empréstimo", remaining_amount: Number(loan.remaining_amount ?? 0) }));
+  // Ordering hint for the wizard's category picker: spending per category over the loaded 12 months.
+  const categoryUsage: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.category_id && isSpendingRow(r)) categoryUsage[r.category_id] = (categoryUsage[r.category_id] ?? 0) + (toCents(r.amount) ?? 0) / 100;
   }
-
-  const txns = rawTxns.map((txn) => {
-    const loanId = extractLoanId(txn.description as string | null | undefined);
-    const transferTag = extractTransferTag(txn.description as string | null | undefined);
-    const goalMove = extractGoalMove(txn.description as string | null | undefined);
-    const normalizedType = goalMove && goalMove.moveType !== "spend"
-      ? "transfer"
-      : normalizeTransactionType(txn.type as string | null | undefined);
-    let transferSide = transferSideFromType(txn.type as string | null | undefined) ?? transferTag?.side ?? null;
-    if (!transferSide && transferTag?.id) {
-      const transfer = transferById.get(transferTag.id);
-      if (transfer) {
-        if (txn.bank_account_id === transfer.sourceAccountId) transferSide = "source";
-        if (txn.bank_account_id === transfer.destAccountId) transferSide = "dest";
-      }
-    }
-    if (!transferSide) {
-      transferSide = inferTransferSideFromDescription(txn.description as string | null | undefined);
-    }
-    return {
-      id: txn.id,
-      bank_account_id: txn.bank_account_id,
-      amount: txn.amount,
-      type: normalizedType,
-      transfer_side: goalMove && goalMove.moveType !== "spend" ? null : transferSide,
-      goal_move_type: goalMove?.moveType ?? null,
-      date: txn.date,
-      description: stripSystemTags(txn.description as string | null | undefined),
-      assigned_to: txn.assigned_to,
-      category: {
-        id: txn.category_id,
-        name:
-          goalMove?.moveType === "allocate"
-            ? "Reserva para goal"
-            : goalMove?.moveType === "release"
-              ? "Libertar do goal"
-              : categoryById.get(txn.category_id as string)?.name
-                ?? (goalMove?.moveType === "spend"
-                  ? "Despesa do goal"
-                  : normalizedType === "transfer"
-                    ? "Transfer"
-                    : "Uncategorized"),
-        color: categoryById.get(txn.category_id as string)?.color ?? null,
-      },
-      bank_account: { name: accountById.get(txn.bank_account_id as string) ?? "Account" },
-      loan: loanId ? { id: loanId, name: loanById.get(loanId) ?? "Loan" } : null,
-    };
-  });
-
-  const goalsRes = await admin.from("goals").select("current_amount,bank_account_id,account_id");
-  if (goalsRes.error) {
-    return NextResponse.json({ error: goalsRes.error.message }, { status: 400 });
-  }
-  const reservedGoalAmount = ((goalsRes.data ?? []) as Array<GoalRow>).reduce((sum, goal) => {
-    const accountId = goal.bank_account_id ?? goal.account_id ?? null;
-    if (!accountId || !scopedAccountIds.includes(accountId)) return sum;
-    return sum + Number(goal.current_amount ?? 0);
-  }, 0);
-
-  const recentTxnsForBalance = txns.slice(0, 10);
-  const oldestRecentTxnDate = recentTxnsForBalance.reduce<string | null>((oldest, txn) => {
-    if (!txn.date) return oldest;
-    if (!oldest) return txn.date;
-    return txn.date < oldest ? txn.date : oldest;
-  }, null);
-  const recentBalanceAccountIds = Array.from(
-    new Set(
-      recentTxnsForBalance
-        .map((txn) => txn.bank_account_id)
-        .filter((accountId): accountId is string => Boolean(accountId))
-    )
-  );
-  const accountCurrentBalance = new Map(accountsWithMeta.map((account) => [account.id, Number(account.balance ?? 0)]));
-  const canReuseTimeline =
-    Boolean(oldestRecentTxnDate) &&
-    recentBalanceAccountIds.length > 0 &&
-    canReusePrefetchedBalanceTimeline({
-      hasUpperDateBound: Boolean(dateTo),
-      fetchedRowCount: (txnsRes.data ?? []).length,
-      fetchLimit: BALANCE_TIMELINE_REUSE_LIMIT,
-    });
-
-  const balanceAfterById = canReuseTimeline
-    ? buildBalanceAfterMapFromRows({
-        accountCurrentBalance,
-        accountIds: recentBalanceAccountIds,
-        rows: ((txnsRes.data ?? []) as BalanceTimelineRow[]).filter(
-          (row) =>
-            recentBalanceAccountIds.includes(row.bank_account_id) &&
-            Boolean(row.date) &&
-            (row.date as string) >= (oldestRecentTxnDate as string)
-        ),
-        transferById,
-      })
-    : await computeBalanceAfterMap({
-        familyId,
-        accountCurrentBalance,
-        accountIds: recentBalanceAccountIds,
-        sinceDate: oldestRecentTxnDate,
-      });
-
-  const txnsWithBalance = txns.map((txn) => ({
-    ...txn,
-    balance_after: balanceAfterById.get(txn.id) ?? null,
-  }));
-
-  const categoryUsage = ((usageRes.data ?? []) as Array<{ category_id: string | null }>).reduce(
-    (acc, row) => {
-      if (!row.category_id) return acc;
-      acc[row.category_id] = (acc[row.category_id] ?? 0) + 1;
-      return acc;
-    },
-    {} as Record<string, number>
-  );
 
   return NextResponse.json({
-    members: familyMembers.map((member) => ({
-      id: member.id,
-      name: member.name ?? "Member",
-      user_id: member.user_id ?? null,
-    })),
-    accounts: accountsWithMeta,
-    categories: categories.map((category) => ({
-      ...category,
-      color: includeColor ? category.color ?? null : null,
-    })),
+    familyId,
+    period,
+    ...(period === "year" ? { year } : {}),
+    month: period === "year" ? `${year}-01-01` : month,
+    today,
+    scope,
+    defaultScope,
+    accounts,
+    summary,
+    // Year view: the recurring card is about the current month only, so it is not sent.
+    pendingRecurring:
+      period === "year"
+        ? null
+        : {
+            paidCount: recurringPaid.length,
+            totalCents: pendingItems.reduce((sum, item) => sum + item.cents, 0),
+            items: pendingItems,
+          },
+    savings: { totalCents: goals.reduce((sum, g) => sum + g.cents, 0), goals },
+    ...evolution,
+    analysis: { granularity: "month", points: analysisSeries(rows, accounts, periods, "month") },
+    members: members.map((m) => ({ id: m.id, name: m.name ?? "Membro", user_id: m.user_id })),
+    wizardAccounts,
+    categories,
     loans,
-    txns: txnsWithBalance,
     category_usage: categoryUsage,
-    recurring_month_paid: recurringMonthPaid,
-    recurring_month_to_pay: recurringMonthToPay,
-    reserved_goal_amount: reservedGoalAmount,
   });
 }

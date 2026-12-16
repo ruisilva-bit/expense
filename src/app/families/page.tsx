@@ -20,6 +20,10 @@ type FamilyMember = {
   is_api_user?: boolean;
 };
 
+function roleLabel(role: string | null | undefined) {
+  return role === "owner" ? "proprietário" : "membro";
+}
+
 export default function FamiliesPage() {
   const router = useRouter();
   const [isCreating, setIsCreating] = useState(false);
@@ -80,9 +84,9 @@ export default function FamiliesPage() {
   );
 
   const handleCreateFamily = async (formData: FormData) => {
-    const name = String(formData.get("name") || "My family").trim();
+    const name = String(formData.get("name") || "A minha família").trim();
     if (!name) {
-      setCreateError("Please choose a family name.");
+      setCreateError("Escolha um nome para a família.");
       return;
     }
 
@@ -106,7 +110,7 @@ export default function FamiliesPage() {
       };
 
       if (!response.ok || !payload.family) {
-        setCreateError(payload.error ?? "Could not create family.");
+        setCreateError(payload.error ?? "Não foi possível criar a família.");
         return;
       }
 
@@ -117,7 +121,7 @@ export default function FamiliesPage() {
         setCreateError(payload.warning);
       }
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Could not create family.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível criar a família.");
     } finally {
       setIsCreating(false);
     }
@@ -138,7 +142,7 @@ export default function FamiliesPage() {
       });
       refreshFamilies();
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Could not update family.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível atualizar a família.");
     }
   };
 
@@ -161,7 +165,7 @@ export default function FamiliesPage() {
       refreshFamilies();
       return true;
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Could not delete family.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível eliminar a família.");
       return false;
     }
   };
@@ -174,7 +178,7 @@ export default function FamiliesPage() {
     const role: "owner" | "member" = roleValue === "owner" ? "owner" : "member";
 
     if (!name) {
-      setMemberError("Please add at least a name.");
+      setMemberError("Indique pelo menos um nome.");
       return;
     }
 
@@ -204,7 +208,7 @@ export default function FamiliesPage() {
       setNewMemberKind("human");
       setNewSystemPassword("");
     } catch (error) {
-      setMemberError(error instanceof Error ? error.message : "Could not add member.");
+      setMemberError(error instanceof Error ? error.message : "Não foi possível adicionar o membro.");
     } finally {
       setIsAddingMember(false);
     }
@@ -239,7 +243,7 @@ export default function FamiliesPage() {
       void mutateMembers();
       refreshFamilies();
     } catch (error) {
-      setMemberError(error instanceof Error ? error.message : "Could not update member.");
+      setMemberError(error instanceof Error ? error.message : "Não foi possível atualizar o membro.");
     }
   };
 
@@ -258,7 +262,7 @@ export default function FamiliesPage() {
       void mutateMembers();
       refreshFamilies();
     } catch (error) {
-      setMemberError(error instanceof Error ? error.message : "Could not remove member.");
+      setMemberError(error instanceof Error ? error.message : "Não foi possível remover o membro.");
     }
   };
 
@@ -273,25 +277,27 @@ export default function FamiliesPage() {
       <main className="app-main page-families max-w-5xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Family</p>
-            <h1 className="page-title">The people behind the numbers</h1>
+            <p className="page-kicker">Família</p>
+            <h1 className="page-title">As pessoas por trás dos números</h1>
             <p className="page-subtitle">
-              {user?.email ? `Signed in as ${user.email}` : "Checking your session..."}
+              {user?.email ? `Sessão iniciada como ${user.email}` : "A verificar a sessão..."}
             </p>
           </div>
         </div>
 
-        <form action={handleCreateFamily} className="card editorial-form space-y-3 p-4">
-          <p className="text-sm text-slate-600">Create family</p>
-          <input name="name" className="input" placeholder="Family name" required />
+        <form action={handleCreateFamily} className="card editorial-form max-w-3xl space-y-3 p-4">
+          <p className="text-sm text-slate-600">Criar família</p>
+          <div className="flex flex-col gap-3 md:flex-row md:items-start">
+            <input aria-label="Nome da família" name="name" className="input md:flex-1" placeholder="Nome da família" required />
+            <button className="btn btn-primary w-fit flex-none" type="submit" disabled={isCreating || isAuthLoading}>
+              {isCreating ? "A criar..." : "Criar"}
+            </button>
+          </div>
           {createError && <p className="text-sm text-red-600">{createError}</p>}
-          <button className="btn btn-primary w-fit" type="submit" disabled={isCreating || isAuthLoading}>
-            {isCreating ? "Creating..." : "Create"}
-          </button>
         </form>
 
         {familiesError && (
-          <div className="card border-red-200 bg-red-50 p-3 text-sm text-red-700">Could not load families: {familiesError}</div>
+          <div className="card border-red-200 bg-red-50 p-3 text-sm text-red-700">Não foi possível carregar as famílias: {familiesError}</div>
         )}
 
         {isLoading && (
@@ -320,18 +326,18 @@ export default function FamiliesPage() {
                 onClick={() => setActiveFamilyId(family.id)}
               >
                 <div>
-                  <p className="text-sm text-slate-500">{family.role ?? "member"}</p>
+                  <p className="text-sm text-slate-500">{roleLabel(family.role)}</p>
                   <p className="text-lg font-semibold">{family.name}</p>
                 </div>
-                {selectedFamily?.id === family.id && <span className="text-xs font-medium text-emerald-700">Selected</span>}
+                {selectedFamily?.id === family.id && <span className="text-xs font-medium text-emerald-700">Selecionada</span>}
               </button>
             ))}
 
             {!families.length && (
               <div className="card p-4">
-                <p className="font-medium">No families yet.</p>
+                <p className="font-medium">Ainda não há famílias.</p>
                 <p className="mt-1 text-sm text-slate-500">
-                  Create your first family to start organising accounts and expenses.
+                  Crie a sua primeira família para começar a organizar contas e despesas.
                 </p>
               </div>
             )}
@@ -342,7 +348,7 @@ export default function FamiliesPage() {
       {activeFamily && (
         <EntityPopover
           title={activeFamily.name}
-          subtitle={activeFamily.role === "owner" ? "Owner" : "Member"}
+          subtitle={activeFamily.role === "owner" ? "Proprietário" : "Membro"}
           onClose={() => setActiveFamilyId(null)}
         >
           <section className="grid gap-2 sm:grid-cols-3">
@@ -354,7 +360,7 @@ export default function FamiliesPage() {
                 setActiveFamilyId(null);
               }}
             >
-              Select family
+              Selecionar família
             </button>
             <button
               type="button"
@@ -365,7 +371,7 @@ export default function FamiliesPage() {
                 setEditingFamilyName(activeFamily.name);
               }}
             >
-              Edit family
+              Editar família
             </button>
             <button
               type="button"
@@ -375,43 +381,43 @@ export default function FamiliesPage() {
                 setDeletingFamily(activeFamily);
               }}
             >
-              Delete family
+              Eliminar família
             </button>
           </section>
 
           {activeFamily.role !== "owner" && (
-            <p className="text-xs text-slate-500">Only owners can edit or delete this family.</p>
+            <p className="text-xs text-slate-500">Só os proprietários podem editar ou eliminar esta família.</p>
           )}
 
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-lg font-semibold">People & API users</h3>
+              <h3 className="text-lg font-semibold">Pessoas e utilizadores API</h3>
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <span className="rounded-full bg-slate-100 px-2.5 py-1">{humanMembers.length} membros</span>
                 <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">{apiUsers.length} API</span>
               </div>
             </div>
-            {membersError && <p className="text-sm text-red-600">Could not load members: {membersError.message}</p>}
+            {membersError && <p className="text-sm text-red-600">Não foi possível carregar os membros: {membersError.message}</p>}
             {memberError && <p className="text-sm text-red-600">{memberError}</p>}
-            {isMembersLoading && <div className="card p-3 text-sm text-slate-500">Loading members...</div>}
+            {isMembersLoading && <div className="card p-3 text-sm text-slate-500">A carregar membros...</div>}
             {!isMembersLoading && !(membersData ?? []).length && (
-              <div className="card p-3 text-sm text-slate-500">No members yet.</div>
+              <div className="card p-3 text-sm text-slate-500">Ainda não há membros.</div>
             )}
 
             {!!humanMembers.length && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Members</h4>
-                  <p className="text-xs text-slate-400">Dashboard users e membros fictícios</p>
+                  <h4 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Membros</h4>
+                  <p className="text-xs text-slate-400">Utilizadores do painel e membros fictícios</p>
                 </div>
                 <ul className="card divide-y divide-slate-200 px-4">
                   {humanMembers.map((member) => (
                     <li key={member.id} className="flex items-center justify-between gap-3 py-3">
                       <div>
                         <p className="font-medium text-slate-900">{member.name}</p>
-                        <p className="text-xs text-slate-500">{member.role ?? "member"}</p>
+                        <p className="text-xs text-slate-500">{roleLabel(member.role)}</p>
                         <p className="text-xs text-slate-500">
-                          {member.email ? member.email : member.user_id ? "Linked user" : "Fictitious member"}
+                          {member.email ? member.email : member.user_id ? "Utilizador associado" : "Membro fictício"}
                         </p>
                       </div>
                       {activeFamily.role === "owner" && (
@@ -428,7 +434,7 @@ export default function FamiliesPage() {
                               setEditingMemberPassword("");
                             }}
                           >
-                            Edit
+                            Editar
                           </button>
                           <button
                             type="button"
@@ -437,7 +443,7 @@ export default function FamiliesPage() {
                               setDeletingMember(member);
                             }}
                           >
-                            Remove
+                            Remover
                           </button>
                         </div>
                       )}
@@ -449,12 +455,12 @@ export default function FamiliesPage() {
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <h4 className="text-sm font-semibold uppercase tracking-wide text-slate-500">API users</h4>
+                <h4 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Utilizadores API</h4>
                 <p className="text-xs text-slate-400">Acesso programático / integrações</p>
               </div>
               {!apiUsers.length ? (
                 <div className="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 p-4 text-sm text-emerald-900">
-                  Ainda não tens utilizadores de API nesta família.
+                  Ainda não tem utilizadores de API nesta família.
                 </div>
               ) : (
                 <ul className="card divide-y divide-slate-200 px-4">
@@ -465,7 +471,7 @@ export default function FamiliesPage() {
                           <p className="font-medium text-slate-900">{member.name}</p>
                           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">API</span>
                         </div>
-                        <p className="text-xs text-slate-500">{member.role ?? "member"}</p>
+                        <p className="text-xs text-slate-500">{roleLabel(member.role)}</p>
                         <p className="text-xs text-slate-500">{member.email ?? "Sem email"}</p>
                       </div>
                       {activeFamily.role === "owner" && (
@@ -482,7 +488,7 @@ export default function FamiliesPage() {
                               setEditingMemberPassword("");
                             }}
                           >
-                            Edit
+                            Editar
                           </button>
                           <button
                             type="button"
@@ -491,7 +497,7 @@ export default function FamiliesPage() {
                               setDeletingMember(member);
                             }}
                           >
-                            Remove
+                            Remover
                           </button>
                         </div>
                       )}
@@ -506,7 +512,7 @@ export default function FamiliesPage() {
             <form action={addMember} className="space-y-3 rounded-xl border border-slate-200 p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-slate-700">Add member</p>
+                  <p className="text-sm font-medium text-slate-700">Adicionar membro</p>
                   <p className="text-xs text-slate-500">
                     Cria um membro humano para o dashboard ou um utilizador técnico para integrações via API.
                   </p>
@@ -531,12 +537,12 @@ export default function FamiliesPage() {
 
               {newMemberKind === "system" && (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-                  Este utilizador serve para chamadas API e integrações. Não aparece como pessoa normal no dashboard nem pode ser atribuído a despesas/receitas.
+                  Este utilizador serve para chamadas API e integrações. Não aparece como pessoa normal no painel nem pode ser atribuído a despesas/receitas.
                 </div>
               )}
 
-              <input name="name" className="input" placeholder={newMemberKind === "system" ? "Nome do utilizador API" : "Nome do membro"} required />
-              <input
+              <input aria-label={newMemberKind === "system" ? "Nome do utilizador API" : "Nome do membro"} name="name" className="input" placeholder={newMemberKind === "system" ? "Nome do utilizador API" : "Nome do membro"} required />
+              <input aria-label={newMemberKind === "system" ? "Email de início de sessão do utilizador API" : "Email (opcional para utilizadores reais)"}
                 name="email"
                 type="email"
                 className="input"
@@ -544,11 +550,11 @@ export default function FamiliesPage() {
                 required={newMemberKind === "system"}
               />
               {newMemberKind === "system" && (
-                <input
+                <input aria-label="Palavra-passe para autenticação API"
                   name="password"
                   type="password"
                   className="input"
-                  placeholder="Password para autenticação API"
+                  placeholder="Palavra-passe para autenticação API"
                   minLength={8}
                   required
                   value={newSystemPassword}
@@ -563,12 +569,12 @@ export default function FamiliesPage() {
                   value={newMemberRole}
                   onChange={(event) => setNewMemberRole(event.target.value === "owner" ? "owner" : "member")}
                 >
-                  <option value="member">Member</option>
-                  <option value="owner">Owner</option>
+                  <option value="member">Membro</option>
+                  <option value="owner">Proprietário</option>
                 </select>
               </label>
               <button className="btn btn-primary w-full" type="submit" disabled={isAddingMember}>
-                {isAddingMember ? "Saving..." : newMemberKind === "system" ? "Criar utilizador API" : "Add member"}
+                {isAddingMember ? "A guardar..." : newMemberKind === "system" ? "Criar utilizador API" : "Adicionar membro"}
               </button>
             </form>
           )}
@@ -578,7 +584,7 @@ export default function FamiliesPage() {
       <AppDialog
         open={Boolean(editingFamily)}
         onClose={() => setEditingFamily(null)}
-        title="Edit family"
+        title="Editar família"
         subtitle="Household settings"
       >
         <form
@@ -596,21 +602,21 @@ export default function FamiliesPage() {
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Family name</span>
+            <span className="text-xs font-medium text-slate-600">Nome da família</span>
             <input
               className="input"
               value={editingFamilyName}
               onChange={(event) => setEditingFamilyName(event.target.value)}
-              placeholder="Family name"
+              placeholder="Nome da família"
               required
             />
           </label>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingFamily(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -618,9 +624,9 @@ export default function FamiliesPage() {
 
       <ConfirmDialog
         open={Boolean(deletingFamily)}
-        title="Delete family"
-        description={`Delete "${deletingFamily?.name ?? "this family"}" and all related data? This cannot be undone.`}
-        confirmLabel="Delete family"
+        title="Eliminar família"
+        description={`Eliminar "${deletingFamily?.name ?? "esta família"}" e todos os dados associados? Esta ação não pode ser anulada.`}
+        confirmLabel="Eliminar família"
         destructive
         onClose={() => setDeletingFamily(null)}
         onConfirm={() => {
@@ -636,8 +642,8 @@ export default function FamiliesPage() {
       <AppDialog
         open={Boolean(editingMember)}
         onClose={() => setEditingMember(null)}
-        title="Edit member"
-        subtitle={editingMemberKind === "system" ? "API system user" : "Family member"}
+        title="Editar membro"
+        subtitle={editingMemberKind === "system" ? "Utilizador de sistema da API" : "Membro da família"}
       >
         <form
           className="space-y-3"
@@ -651,30 +657,30 @@ export default function FamiliesPage() {
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Display name</span>
+            <span className="text-xs font-medium text-slate-600">Nome a apresentar</span>
             <input
               className="input"
               value={editingMemberName}
               onChange={(event) => setEditingMemberName(event.target.value)}
-              placeholder="Member name"
+              placeholder="Nome do membro"
               required
             />
           </label>
           {editingMemberKind === "system" && (
             <label className="space-y-1">
-              <span className="text-xs font-medium text-slate-600">Rotate password (optional)</span>
+              <span className="text-xs font-medium text-slate-600">Alterar palavra-passe (opcional)</span>
               <input
                 className="input"
                 type="password"
                 minLength={8}
                 value={editingMemberPassword}
                 onChange={(event) => setEditingMemberPassword(event.target.value)}
-                placeholder="Leave blank to keep current password"
+                placeholder="Deixe em branco para manter a palavra-passe atual"
               />
             </label>
           )}
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">{editingMemberKind === "system" ? "System login email" : "Email (optional)"}</span>
+            <span className="text-xs font-medium text-slate-600">{editingMemberKind === "system" ? "Email de início de sessão do sistema" : "Email (opcional)"}</span>
             <input
               className="input"
               type="email"
@@ -690,16 +696,16 @@ export default function FamiliesPage() {
               value={editingMemberRole}
               onChange={(event) => setEditingMemberRole(event.target.value === "owner" ? "owner" : "member")}
             >
-              <option value="member">Member</option>
-              <option value="owner">Owner</option>
+              <option value="member">Membro</option>
+              <option value="owner">Proprietário</option>
             </select>
           </label>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingMember(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -707,9 +713,9 @@ export default function FamiliesPage() {
 
       <ConfirmDialog
         open={Boolean(deletingMember)}
-        title="Remove member"
-        description={`Remove "${deletingMember?.name ?? "this member"}" from this family?`}
-        confirmLabel="Remove member"
+        title="Remover membro"
+        description={`Remover "${deletingMember?.name ?? "este membro"}" desta família?`}
+        confirmLabel="Remover membro"
         destructive
         onClose={() => setDeletingMember(null)}
         onConfirm={() => {

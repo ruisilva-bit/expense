@@ -9,10 +9,10 @@ import { useAppState } from "@/context/AppState";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import {
-  calculateNetBalance,
   calculateTotalReceived,
   sumFinancialTransactions,
 } from "@/lib/financial-totals";
+import { canDeleteAccount, canRenameAccount } from "@/lib/authz-policy";
 import { formatEur } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
@@ -23,12 +23,12 @@ type FamilyUser = {
   user_id: string | null;
   name: string;
   role: "owner" | "member" | null;
+  kind?: "human" | "system" | null;
 };
 
 type Account = {
   id: string;
   name: string;
-  balance: number;
   visible_user_ids?: string[];
   owner_user_ids?: string[];
 };
@@ -40,7 +40,6 @@ type Transaction = {
   type: "income" | "expense" | "transfer";
   transfer_side?: "source" | "dest" | null;
   goal_move_type?: "allocate" | "release" | "spend" | null;
-  balance_after?: number | null;
   description: string | null;
   date: string | null;
   category?: { id: string; name: string } | null;
@@ -54,9 +53,6 @@ export default function AccountsPage() {
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingAccountName, setEditingAccountName] = useState("");
-  const [editingAccountBalance, setEditingAccountBalance] = useState("");
-  const [adjustingAccount, setAdjustingAccount] = useState<Account | null>(null);
-  const [adjustBalanceValue, setAdjustBalanceValue] = useState("");
   const [deletingAccount, setDeletingAccount] = useState<Account | null>(null);
 
   const { data: familyUsersData } = useSWR(
@@ -108,13 +104,11 @@ export default function AccountsPage() {
   );
   const accountTotalReceived = calculateTotalReceived(accountMovementTotals);
   const accountTotalSpent = accountMovementTotals.spent;
-  const accountNetBalance = calculateNetBalance(accountMovementTotals);
 
   const createAccount = async (formData: FormData) => {
     if (!selectedFamily) return;
     setCreateError(null);
-    const name = String(formData.get("name") || "Account");
-    const balance = Number(formData.get("balance") || 0);
+    const name = String(formData.get("name") || "Conta");
     try {
       const {
         data: { session },
@@ -127,22 +121,23 @@ export default function AccountsPage() {
           "content-type": "application/json",
           ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ familyId: selectedFamily.id, name, balance }),
+        body: JSON.stringify({ familyId: selectedFamily.id, name }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to create account.");
+        setCreateError(payload.error ?? "Não foi possível criar a conta.");
         return;
       }
 
       refresh();
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to create account.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível criar a conta.");
     }
   };
 
-  const editAccount = async (accountId: string, name: string, balance: number) => {
-    if (!name.trim() || !Number.isFinite(balance)) return;
+  // Balances are not shown in the app (they stay in the data and the API): the dialog only renames.
+  const editAccount = async (accountId: string, name: string) => {
+    if (!name.trim()) return;
     try {
       const {
         data: { session },
@@ -155,47 +150,16 @@ export default function AccountsPage() {
           "content-type": "application/json",
           ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ accountId, name: name.trim(), balance }),
+        body: JSON.stringify({ accountId, name: name.trim() }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to update account.");
+        setCreateError(payload.error ?? "Não foi possível atualizar a conta.");
         return;
       }
       refresh();
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to update account.");
-    }
-  };
-
-  const adjustBalance = async (accountId: string, balance: number) => {
-    if (!Number.isFinite(balance)) {
-      setCreateError("Balance must be a valid number.");
-      return;
-    }
-
-    try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const token = session?.access_token;
-
-      const response = await fetch("/api/bank-accounts", {
-        method: "PATCH",
-        headers: {
-          "content-type": "application/json",
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ accountId, balance }),
-      });
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to update balance.");
-        return;
-      }
-      refresh();
-    } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to update balance.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível atualizar a conta.");
     }
   };
 
@@ -216,12 +180,12 @@ export default function AccountsPage() {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to update account visibility.");
+        setCreateError(payload.error ?? "Não foi possível atualizar a visibilidade da conta.");
         return;
       }
       refresh();
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to update account visibility.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível atualizar a visibilidade da conta.");
     }
   };
 
@@ -242,7 +206,7 @@ export default function AccountsPage() {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setCreateError(payload.error ?? "Failed to delete account.");
+        setCreateError(payload.error ?? "Não foi possível eliminar a conta.");
         return false;
       }
       if (selectedAccount?.id === accountId) {
@@ -251,7 +215,7 @@ export default function AccountsPage() {
       refresh();
       return true;
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Failed to delete account.");
+      setCreateError(error instanceof Error ? error.message : "Não foi possível eliminar a conta.");
       return false;
     }
   };
@@ -262,24 +226,25 @@ export default function AccountsPage() {
       <main className="app-main page-accounts max-w-5xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Accounts</p>
-            <h1 className="page-title">{selectedFamily?.name || "Select a family"}</h1>
-            <p className="page-subtitle">Balances and account access in one clear view.</p>
+            <p className="page-kicker">Contas</p>
+            <h1 className="page-title">{selectedFamily?.name || "Selecione uma família"}</h1>
+            <p className="page-subtitle">Contas e acesso de cada membro numa só vista.</p>
           </div>
         </div>
 
-        {!selectedFamily && <div className="card p-4">Choose a family first.</div>}
+        {!selectedFamily && <div className="card p-4">Escolha primeiro uma família.</div>}
 
         {selectedFamily && (
           <>
-            <form action={createAccount} className="card editorial-form space-y-3 p-4">
-              <p className="text-sm text-slate-600">Create account</p>
-              <input name="name" className="input" placeholder="Account name" required />
-              <input name="balance" type="number" step="0.01" className="input" placeholder="Starting balance" />
-              <button className="btn btn-primary w-fit">Create</button>
+            <form action={createAccount} className="card editorial-form max-w-3xl space-y-3 p-4">
+              <p className="text-sm text-slate-600">Criar conta</p>
+              <div className="flex flex-col gap-3 md:flex-row md:items-start">
+                <input aria-label="Nome da conta" name="name" className="input md:flex-[2]" placeholder="Nome da conta" required />
+                <button className="btn btn-primary w-fit flex-none">Criar</button>
+              </div>
               {createError && <p className="text-sm text-red-600">{createError}</p>}
               {transactionsError && (
-                <p className="text-sm text-red-600">Could not load transactions: {transactionsError.message}</p>
+                <p className="text-sm text-red-600">Não foi possível carregar as transações: {transactionsError.message}</p>
               )}
             </form>
 
@@ -298,19 +263,18 @@ export default function AccountsPage() {
                     type="button"
                   >
                     <div>
-                      <p className="text-sm text-slate-500">Bank account</p>
+                      <p className="text-sm text-slate-500">Conta bancária</p>
                       <p className="text-lg font-semibold">{currentAccount.name}</p>
                       {selectedAccount?.id === currentAccount.id && (
-                        <p className="mt-0.5 text-xs font-medium text-emerald-700">Main account</p>
+                        <p className="mt-0.5 text-xs font-medium text-emerald-700">Conta principal</p>
                       )}
                     </div>
-                    <p className="text-xl font-semibold">{formatEur(Number(currentAccount.balance || 0))}</p>
                   </button>
                 );
               })}
 
-              {isAccountsLoading && <div className="card p-4">Loading accounts...</div>}
-              {!isAccountsLoading && !accounts.length && <div className="card p-4">No accounts yet.</div>}
+              {isAccountsLoading && <div className="card p-4">A carregar contas...</div>}
+              {!isAccountsLoading && !accounts.length && <div className="card p-4">Ainda não há contas.</div>}
             </section>
           </>
         )}
@@ -319,7 +283,7 @@ export default function AccountsPage() {
       {activeAccount && (
         <EntityPopover
           title={activeAccount.name}
-          subtitle={`Balance ${formatEur(Number(activeAccount.balance || 0))}`}
+          subtitle="Conta bancária"
           onClose={() => setActiveAccountId(null)}
         >
           {(() => {
@@ -330,28 +294,27 @@ export default function AccountsPage() {
                   .filter((userId): userId is string => Boolean(userId));
             const ownerUserIds = activeAccount.owner_user_ids?.length ? activeAccount.owner_user_ids : visibleUserIds.slice(0, 1);
             const canManageAccess = ownerUserIds.includes(user?.id ?? "");
+            const policyInput = {
+              familyRole: (realUsers.find((member) => member.user_id === user?.id)?.role ?? "member") as "owner" | "member",
+              accountOwnerIds: ownerUserIds,
+              accountVisibleIds: visibleUserIds,
+              userId: user?.id ?? "",
+              kind: realUsers.find((member) => member.user_id === user?.id)?.kind ?? null,
+            };
+            const canDelete = canDeleteAccount(policyInput);
+            const canRename = canRenameAccount(policyInput);
 
             return (
               <>
-                <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <section className="grid gap-3 sm:grid-cols-2">
                   <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Total received</p>
+                    <p className="text-xs text-slate-500">Total recebido</p>
                     <p className="text-lg font-semibold">{formatEur(accountTotalReceived)}</p>
-                    <p className="text-[11px] text-slate-500">income - transfer out + transfer in + goal releases</p>
+                    <p className="text-[11px] text-slate-500">receitas - transferências enviadas + transferências recebidas + libertações de poupanças</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Total spent</p>
+                    <p className="text-xs text-slate-500">Total gasto</p>
                     <p className="text-lg font-semibold text-red-600">{formatEur(accountTotalSpent)}</p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Net balance</p>
-                    <p className={`text-lg font-semibold ${accountNetBalance >= 0 ? "text-emerald-700" : "text-red-600"}`}>
-                      {formatEur(accountNetBalance)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Current balance</p>
-                    <p className="text-lg font-semibold">{formatEur(Number(activeAccount.balance || 0))}</p>
                   </div>
                 </section>
 
@@ -364,29 +327,21 @@ export default function AccountsPage() {
                         if (event.target.checked) setSelectedAccount(activeAccount);
                       }}
                     />
-                    Main account
+                    Conta principal
                   </label>
-                  <button
-                    className="btn btn-ghost border border-slate-200"
-                    type="button"
-                    onClick={() => {
-                      setAdjustingAccount(activeAccount);
-                      setAdjustBalanceValue(String(Number(activeAccount.balance || 0)));
-                    }}
-                  >
-                    Adjust balance
-                  </button>
+                  {canRename && (
                   <button
                     className="btn btn-ghost border border-slate-200"
                     type="button"
                     onClick={() => {
                       setEditingAccount(activeAccount);
                       setEditingAccountName(activeAccount.name);
-                      setEditingAccountBalance(String(Number(activeAccount.balance || 0)));
                     }}
                   >
-                    Edit name/balance
+                    Editar nome
                   </button>
+                  )}
+                  {canDelete && (
                   <button
                     className="btn btn-ghost border border-red-200 text-red-600 hover:bg-red-50"
                     type="button"
@@ -394,15 +349,16 @@ export default function AccountsPage() {
                       setDeletingAccount(activeAccount);
                     }}
                   >
-                    Delete account
+                    Eliminar conta
                   </button>
+                  )}
                 </section>
 
                 {realUsers.length > 1 && (
                   <section className="space-y-3 rounded-xl border border-slate-200 p-3">
                     <div>
-                      <p className="text-sm font-medium text-slate-700">Account visibility</p>
-                      <p className="text-xs text-slate-500">New accounts start owner-only.</p>
+                      <p className="text-sm font-medium text-slate-700">Visibilidade da conta</p>
+                      <p className="text-xs text-slate-500">As contas novas começam visíveis apenas para o proprietário.</p>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                       {realUsers.map((member) => {
@@ -423,11 +379,11 @@ export default function AccountsPage() {
                                   : ownerUserIds;
 
                                 if (!nextVisible.length) {
-                                  setCreateError("At least one user must have account access.");
+                                  setCreateError("Pelo menos um utilizador tem de ter acesso à conta.");
                                   return;
                                 }
                                 if (!nextOwners.length) {
-                                  setCreateError("At least one account owner is required.");
+                                  setCreateError("É necessário pelo menos um proprietário da conta.");
                                   return;
                                 }
 
@@ -441,8 +397,8 @@ export default function AccountsPage() {
                     </div>
 
                     <div>
-                      <p className="text-sm font-medium text-slate-700">Account owners</p>
-                      <p className="text-xs text-slate-500">Only owners can change visibility and owners.</p>
+                      <p className="text-sm font-medium text-slate-700">Proprietários da conta</p>
+                      <p className="text-xs text-slate-500">Só os proprietários podem alterar a visibilidade e os proprietários.</p>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                       {realUsers.map((member) => {
@@ -463,7 +419,7 @@ export default function AccountsPage() {
                                   : [...visibleUserIds, userId];
 
                                 if (!nextOwners.length) {
-                                  setCreateError("At least one account owner is required.");
+                                  setCreateError("É necessário pelo menos um proprietário da conta.");
                                   return;
                                 }
 
@@ -477,16 +433,16 @@ export default function AccountsPage() {
                     </div>
 
                     {!canManageAccess && (
-                      <p className="text-xs text-slate-500">You are not an owner of this account, so settings are read-only.</p>
+                      <p className="text-xs text-slate-500">Não é proprietário desta conta, por isso as definições são só de leitura.</p>
                     )}
                   </section>
                 )}
 
                 <section className="space-y-3">
-                  <h3 className="text-lg font-semibold">Past transactions</h3>
-                  {isTransactionsLoading && <div className="card p-3 text-sm text-slate-500">Loading transactions...</div>}
+                  <h3 className="text-lg font-semibold">Transações anteriores</h3>
+                  {isTransactionsLoading && <div className="card p-3 text-sm text-slate-500">A carregar transações...</div>}
                   {!isTransactionsLoading && !accountTransactions.length && (
-                    <div className="card p-3 text-sm text-slate-500">No transactions yet for this account.</div>
+                    <div className="card p-3 text-sm text-slate-500">Ainda não há transações nesta conta.</div>
                   )}
                   {!!accountTransactions.length && (
                     <ul className="card divide-y divide-slate-200 px-4">
@@ -494,11 +450,11 @@ export default function AccountsPage() {
                         <li key={transaction.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                           <div>
                             <p className="font-medium text-slate-900">
-                              {transaction.category?.name ?? (transaction.type === "transfer" ? "Transfer" : "Uncategorized")}
+                              {transaction.category?.name ?? (transaction.type === "transfer" ? "Transferência" : "Sem categoria")}
                             </p>
-                            <p className="text-sm text-slate-600">{transaction.description || "No description"}</p>
+                            <p className="text-sm text-slate-600">{transaction.description || "Sem descrição"}</p>
                             <p className="text-xs text-slate-500">
-                              {transaction.date ?? "No date"} · {transaction.member?.name ?? "Unassigned"}
+                              {transaction.date ?? "Sem data"} · {transaction.member?.name ?? "Sem atribuição"}
                             </p>
                           </div>
                           <div className="sm:text-right">
@@ -513,9 +469,6 @@ export default function AccountsPage() {
                             >
                               {transaction.type === "income" ? "+" : transaction.type === "expense" ? "-" : ""}
                               {formatEur(Number(transaction.amount ?? 0))}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              Saldo ap&oacute;s: {transaction.balance_after == null ? "-" : formatEur(transaction.balance_after)}
                             </p>
                           </div>
                         </li>
@@ -532,8 +485,8 @@ export default function AccountsPage() {
       <AppDialog
         open={Boolean(editingAccount)}
         onClose={() => setEditingAccount(null)}
-        title="Edit bank account"
-        subtitle="Account settings"
+        title="Editar conta bancária"
+        subtitle="Definições da conta"
       >
         <form
           className="space-y-3"
@@ -541,77 +494,27 @@ export default function AccountsPage() {
             event.preventDefault();
             if (!editingAccount) return;
             void (async () => {
-              await editAccount(editingAccount.id, editingAccountName, Number(editingAccountBalance));
+              await editAccount(editingAccount.id, editingAccountName);
               setEditingAccount(null);
             })();
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Account name</span>
+            <span className="text-xs font-medium text-slate-600">Nome da conta</span>
             <input
               className="input"
               value={editingAccountName}
               onChange={(event) => setEditingAccountName(event.target.value)}
-              placeholder="Account name"
-              required
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Current balance</span>
-            <input
-              className="input"
-              type="number"
-              step="0.01"
-              value={editingAccountBalance}
-              onChange={(event) => setEditingAccountBalance(event.target.value)}
+              placeholder="Nome da conta"
               required
             />
           </label>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingAccount(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
-            </button>
-          </div>
-        </form>
-      </AppDialog>
-
-      <AppDialog
-        open={Boolean(adjustingAccount)}
-        onClose={() => setAdjustingAccount(null)}
-        title="Adjust balance"
-        subtitle={adjustingAccount?.name ?? "Bank account"}
-      >
-        <form
-          className="space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!adjustingAccount) return;
-            void (async () => {
-              await adjustBalance(adjustingAccount.id, Number(adjustBalanceValue));
-              setAdjustingAccount(null);
-            })();
-          }}
-        >
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">New current balance</span>
-            <input
-              className="input"
-              type="number"
-              step="0.01"
-              value={adjustBalanceValue}
-              onChange={(event) => setAdjustBalanceValue(event.target.value)}
-              required
-            />
-          </label>
-          <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-            <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setAdjustingAccount(null)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary">
-              Update balance
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -619,9 +522,9 @@ export default function AccountsPage() {
 
       <ConfirmDialog
         open={Boolean(deletingAccount)}
-        title="Delete account"
-        description={`Delete "${deletingAccount?.name ?? "this account"}"? This cannot be undone.`}
-        confirmLabel="Delete account"
+        title="Eliminar conta"
+        description={`Eliminar "${deletingAccount?.name ?? "esta conta"}"? Esta ação não pode ser anulada.`}
+        confirmLabel="Eliminar conta"
         destructive
         onClose={() => setDeletingAccount(null)}
         onConfirm={() => {

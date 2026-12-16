@@ -60,8 +60,8 @@ export function ThemePicker({ compact = false, iconOnly = false, className = "" 
       <button
         type="button"
         className={`theme-picker-trigger btn btn-ghost ${compact ? "px-3 py-2 text-xs" : "text-sm"} ${className}`}
-        aria-label={iconOnly ? "Choose appearance" : undefined}
-        title="Choose appearance"
+        aria-label={iconOnly ? "Escolher aspeto" : undefined}
+        title="Escolher aspeto"
         data-theme-picker-trigger
         onClick={() => {
           clearPreferenceError();
@@ -69,17 +69,17 @@ export function ThemePicker({ compact = false, iconOnly = false, className = "" 
         }}
       >
         <span className="inline-flex h-5 w-5 items-center justify-center"><PaletteIcon /></span>
-        {!iconOnly && "Appearance"}
+        {!iconOnly && "Aspeto"}
       </button>
 
       <AppDialog
         open={open}
         onClose={() => setOpen(false)}
-        title="Choose your theme"
-        subtitle="Appearance"
+        title="Escolha o seu tema"
+        subtitle="Aspeto"
         maxWidthClassName="max-w-2xl"
       >
-        <div className="theme-picker-grid" role="radiogroup" aria-label="Visual theme">
+        <div className="theme-picker-grid" role="radiogroup" aria-label="Tema visual">
           {VISUAL_THEMES.map((option) => {
             const selected = option.id === visualTheme;
             return (
@@ -111,12 +111,12 @@ export function ThemePicker({ compact = false, iconOnly = false, className = "" 
               {preferenceError
                 ? preferenceError
                 : isSavingPreference
-                  ? "Saving to your account…"
+                  ? "A guardar na sua conta…"
                   : preferenceScope === "account"
-                    ? "Saved to your HomeFund account."
-                    : "Saved on this device until you sign in."}
+                    ? "Guardado na sua conta HomeFund."
+                    : "Guardado neste dispositivo até iniciar sessão."}
             </p>
-            <p className="theme-picker-hint">Your data, calculations and features stay exactly the same.</p>
+            <p className="theme-picker-hint">Os seus dados, cálculos e funcionalidades mantêm-se exatamente iguais.</p>
           </div>
           <ThemeToggle compact />
         </div>

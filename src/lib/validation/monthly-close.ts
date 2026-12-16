@@ -1,0 +1,86 @@
+import { z } from "zod";
+import { uuidSchema } from "./common";
+import { requiredId } from "./fields";
+
+/** Largest amount accepted by the monthly close (euros). */
+export const CLOSE_MAX_EUROS = 1_000_000;
+export const MAX_CLOSE_INCOMES = 10;
+
+export const eurosToCents = (euros: number): number => Math.round(euros * 100);
+
+const hasAtMostTwoDecimals = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+
+/** Euros, finite, >= 0, at most 2 decimals, up to 1 000 000. */
+const euroAmount = z
+  .number({ error: "Montante inválido." })
+  .finite("Montante inválido.")
+  .min(0, "O montante não pode ser negativo.")
+  .max(CLOSE_MAX_EUROS, "O montante é demasiado elevado.")
+  .refine(hasAtMostTwoDecimals, "O montante pode ter no máximo 2 casas decimais.");
+
+/** Euros → integer cents. */
+const centsFromEuros = euroAmount.transform(eurosToCents);
+
+/** `YYYY-MM-01` and a real month. */
+export const closeMonthSchema = z
+  .string({ error: "Mês inválido." })
+  .regex(/^\d{4}-(0[1-9]|1[0-2])-01$/, "Mês inválido (use AAAA-MM-01).");
+
+export const closeQuerySchema = z.object({ familyId: requiredId, month: closeMonthSchema });
+
+
+const incomeSchema = z.object({
+  memberId: requiredId,
+  categoryId: requiredId,
+  label: z.string().trim().max(120).optional(),
+  amount: centsFromEuros,
+});
+
+const overridesSchema = z.record(z.string().min(1).max(80), centsFromEuros).default({});
+
+/** `POST /api/monthly-close`. Output has cents: `incomes[].amount` → `amountCents`, overrides in cents. */
+export const closeBodySchema = z
+  .object({
+    familyId: requiredId,
+    month: closeMonthSchema,
+    incomes: z.array(incomeSchema).max(MAX_CLOSE_INCOMES, `No máximo ${MAX_CLOSE_INCOMES} rendimentos.`),
+    overrides: overridesSchema,
+  })
+  .transform(({ incomes, ...rest }) => ({
+    ...rest,
+    incomes: incomes.map(({ amount, ...inc }) => ({ ...inc, amountCents: amount })),
+  }));
+export type CloseBody = z.infer<typeof closeBodySchema>;
+
+export const voidBodySchema = z.object({ familyId: requiredId });
+
+export const rulesQuerySchema = z.object({ familyId: requiredId });
+
+export const rulesPutSchema = z.object({
+  familyId: requiredId,
+  accounts: z.array(z.object({ accountId: requiredId, fixedAmount: euroAmount })).max(50),
+  goals: z.array(z.object({ goalId: requiredId, fixedAmount: euroAmount })).max(200),
+  remainderGoalId: requiredId,
+  eventsGoalId: uuidSchema.nullable(),
+})
+  .refine((v) => new Set(v.accounts.map((a) => a.accountId.toLowerCase())).size === v.accounts.length, {
+    message: "Conta repetida nas regras.",
+    path: ["accounts"],
+  })
+  .refine((v) => new Set(v.goals.map((g) => g.goalId.toLowerCase())).size === v.goals.length, {
+    message: "Poupança repetida nas regras.",
+    path: ["goals"],
+  });
+export type RulesPutInput = z.infer<typeof rulesPutSchema>;
+
+const eventFields = {
+  name: z.string({ error: "Nome inválido." }).trim().min(1, "Campo obrigatório.").max(80, "Máximo de 80 caracteres."),
+  month: z.number().int("Mês inválido.").min(1, "Mês inválido.").max(12, "Mês inválido."),
+  day: z.number().int("Dia inválido.").min(1, "Dia inválido.").max(31, "Dia inválido.").nullable().optional(),
+  amount: euroAmount.gt(0, "O montante tem de ser superior a zero."),
+};
+
+export const eventsQuerySchema = z.object({ familyId: requiredId });
+export const eventCreateSchema = z.object({ familyId: requiredId, ...eventFields });
+export const eventUpdateSchema = z.object({ familyId: requiredId, id: requiredId, ...eventFields });
+export const eventDeleteSchema = z.object({ familyId: requiredId, id: requiredId });

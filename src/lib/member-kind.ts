@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { resolveMemberKind, type FamilyMemberKind } from "@/lib/member-kind-resolve";
 
-export type FamilyMemberKind = "human" | "system";
+export type { FamilyMemberKind };
 
 type AuthUserLike = {
   id?: string;
@@ -10,9 +11,8 @@ type AuthUserLike = {
 };
 
 export function getMemberKindFromAuthUser(user: AuthUserLike | null | undefined): FamilyMemberKind {
-  const appKind = user?.app_metadata?.homefund_member_kind;
-  const userKind = user?.user_metadata?.homefund_member_kind;
-  return appKind === "system" || userKind === "system" ? "system" : "human";
+  // Only app_metadata is trusted: user_metadata can be edited by the user themselves.
+  return resolveMemberKind(user?.app_metadata);
 }
 
 export async function getAuthUsersByIds(userIds: string[]) {
@@ -45,16 +45,6 @@ export async function getAuthUsersByIds(userIds: string[]) {
   }
 
   return byUserId;
-}
-
-export async function getAuthUserKindById(userId: string | null | undefined): Promise<FamilyMemberKind> {
-  if (!userId) return "human";
-  const admin = supabaseAdmin();
-  const userRes = await admin.auth.admin.getUserById(userId);
-  if (userRes.error || !userRes.data.user) {
-    return "human";
-  }
-  return getMemberKindFromAuthUser(userRes.data.user);
 }
 
 export async function filterHumanMembers<T extends { user_id: string | null }>(members: T[]) {

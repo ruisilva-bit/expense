@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureFamilyMember, ensureFamilyOwner, getRequestUser } from "@/lib/api-auth";
 import { getAuthUsersByIds, getMemberKindFromAuthUser, type FamilyMemberKind } from "@/lib/member-kind";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { parseJsonBody } from "@/lib/validation/parse";
+import { createMemberSchema, deleteMemberSchema, updateMemberSchema } from "@/lib/validation/family-members";
 
 type FamilyMemberRow = {
   id: string;
@@ -22,7 +25,7 @@ async function findUserByEmail(email: string) {
   while (true) {
     const candidates = await admin.auth.admin.listUsers({ page, perPage });
     if (candidates.error) {
-      return { user: null, error: candidates.error.message };
+      return { user: null, error: toPublicError(candidates.error) };
     }
 
     const users = candidates.data.users ?? [];
@@ -46,7 +49,6 @@ async function createSystemUser(input: { email: string; password: string; displa
     email_confirm: true,
     user_metadata: {
       display_name: input.displayName,
-      homefund_member_kind: "system",
     },
     app_metadata: {
       homefund_member_kind: "system",
@@ -61,6 +63,7 @@ async function updateSystemUser(userId: string, input: { email?: string; passwor
     password?: string;
     email_confirm?: boolean;
     user_metadata?: Record<string, string>;
+    app_metadata?: Record<string, unknown>;
   } = {};
 
   if (input.email) {
@@ -73,11 +76,20 @@ async function updateSystemUser(userId: string, input: { email?: string; passwor
   if (input.displayName) {
     payload.user_metadata = {
       display_name: input.displayName,
-      homefund_member_kind: "system",
     };
   }
 
   const admin = supabaseAdmin();
+  const existingUser = await admin.auth.admin.getUserById(userId);
+  if (existingUser.error || !existingUser.data.user) {
+    return { data: { user: null }, error: existingUser.error ?? new Error("Utilizador não encontrado.") } as Awaited<
+      ReturnType<typeof admin.auth.admin.updateUserById>
+    >;
+  }
+  payload.app_metadata = {
+    ...(existingUser.data.user.app_metadata ?? {}),
+    homefund_member_kind: "system",
+  };
   return admin.auth.admin.updateUserById(userId, payload);
 }
 
@@ -93,11 +105,11 @@ export async function GET(request: NextRequest) {
 
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const membership = await ensureFamilyMember(familyId, user.id);
@@ -113,7 +125,7 @@ export async function GET(request: NextRequest) {
     .order("created_at", { ascending: true });
 
   if (membersRes.error) {
-    return NextResponse.json({ error: membersRes.error.message }, { status: 400 });
+    return toErrorResponse(membersRes.error, { status: 400 });
   }
 
   const members = (membersRes.data ?? []) as FamilyMemberRow[];
@@ -140,28 +152,12 @@ export async function GET(request: NextRequest) {
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    familyId?: string;
-    name?: string;
-    email?: string;
-    password?: string;
-    role?: "owner" | "member";
-    kind?: FamilyMemberKind;
-  };
-
-  const familyId = (payload.familyId ?? "").trim();
-  const name = (payload.name ?? "").trim();
-  const email = (payload.email ?? "").trim().toLowerCase();
-  const password = (payload.password ?? "").trim();
-  const role = payload.role === "owner" ? "owner" : "member";
-  const kind: FamilyMemberKind = payload.kind === "system" ? "system" : "human";
-
-  if (!familyId || !name) {
-    return NextResponse.json({ error: "familyId and name are required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, createMemberSchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId, name, email, password, role, kind } = parsed.data;
 
   const ownerCheck = await ensureFamilyOwner(familyId, user.id);
   if (!ownerCheck.ok) {
@@ -175,10 +171,10 @@ export async function POST(request: Request) {
 
   if (kind === "system") {
     if (!email || !password) {
-      return NextResponse.json({ error: "System API users require both email and password." }, { status: 400 });
+      return NextResponse.json({ error: "Os utilizadores de sistema da API exigem email e palavra-passe." }, { status: 400 });
     }
     if (password.length < 8) {
-      return NextResponse.json({ error: "System user password must be at least 8 characters." }, { status: 400 });
+      return NextResponse.json({ error: "A palavra-passe do utilizador de sistema tem de ter pelo menos 8 caracteres." }, { status: 400 });
     }
 
     const existingUser = await findUserByEmail(email);
@@ -187,17 +183,14 @@ export async function POST(request: Request) {
     }
     if (existingUser.user) {
       return NextResponse.json(
-        { error: "A Supabase user with this email already exists. Use a different email for the API system user." },
+        { error: "Já existe um utilizador Supabase com este email. Utilize outro email para o utilizador de sistema da API." },
         { status: 400 }
       );
     }
 
     const createdUser = await createSystemUser({ email, password, displayName: name });
     if (createdUser.error || !createdUser.data.user) {
-      return NextResponse.json(
-        { error: createdUser.error?.message ?? "Failed to create system auth user." },
-        { status: 400 }
-      );
+      return toErrorResponse(createdUser.error, { status: 400, publicMessage: "Não foi possível criar o utilizador de sistema." });
     }
 
     createdSystemUserId = createdUser.data.user.id;
@@ -211,12 +204,12 @@ export async function POST(request: Request) {
     const found = foundByEmail.user;
     if (!found) {
       return NextResponse.json(
-        { error: "No Supabase user found with this email. Leave email empty to create a fictitious member." },
+        { error: "Não existe nenhum utilizador Supabase com este email. Deixe o email vazio para criar um membro fictício." },
         { status: 400 }
       );
     }
     if (getMemberKindFromAuthUser(found) === "system") {
-      return NextResponse.json({ error: "That email already belongs to an API-only system user." }, { status: 400 });
+      return NextResponse.json({ error: "Esse email já pertence a um utilizador de sistema só para a API." }, { status: 400 });
     }
     userId = found.id;
     linkedEmail = found.email?.toLowerCase() ?? email;
@@ -238,7 +231,7 @@ export async function POST(request: Request) {
     if (createdSystemUserId) {
       await admin.auth.admin.deleteUser(createdSystemUserId).catch(() => undefined);
     }
-    return NextResponse.json({ error: insert.error?.message ?? "Failed to add member." }, { status: 400 });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Não foi possível adicionar o membro." });
   }
 
   return NextResponse.json(
@@ -256,32 +249,17 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    memberId?: string;
-    name?: string;
-    role?: "owner" | "member";
-    email?: string | null;
-    password?: string | null;
-  };
-
-  const memberId = (payload.memberId ?? "").trim();
-  const name = payload.name?.trim();
-  const role = payload.role === "owner" ? "owner" : payload.role === "member" ? "member" : undefined;
-  const hasEmailUpdate = Object.prototype.hasOwnProperty.call(payload, "email");
-  const nextEmail = payload.email?.trim().toLowerCase() ?? "";
-  const password = payload.password?.trim() ?? "";
+  const parsed = await parseJsonBody(request, updateMemberSchema);
+  if (!parsed.ok) return parsed.response;
+  const { memberId, name, role, password } = parsed.data;
+  const hasEmailUpdate = parsed.data.email !== undefined;
+  const nextEmail = parsed.data.email ?? "";
   const hasPasswordUpdate = Boolean(password);
-  if (!memberId) {
-    return NextResponse.json({ error: "memberId is required." }, { status: 400 });
-  }
   if (!name && !role && !hasEmailUpdate && !hasPasswordUpdate) {
-    return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
-  }
-  if (hasPasswordUpdate && password.length < 8) {
-    return NextResponse.json({ error: "System user password must be at least 8 characters." }, { status: 400 });
+    return NextResponse.json({ error: "Nada para atualizar." }, { status: 400 });
   }
 
   const admin = supabaseAdmin();
@@ -292,7 +270,7 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (existing.error || !existing.data) {
-    return NextResponse.json({ error: existing.error?.message ?? "Member not found." }, { status: 404 });
+    return toErrorResponse(existing.error, { status: 404, publicMessage: "Membro não encontrado." });
   }
 
   const ownerCheck = await ensureFamilyOwner(existing.data.family_id as string, user.id);
@@ -307,10 +285,10 @@ export async function PATCH(request: Request) {
       .eq("family_id", existing.data.family_id as string)
       .eq("role", "owner");
     if (ownersRes.error) {
-      return NextResponse.json({ error: ownersRes.error.message }, { status: 400 });
+      return toErrorResponse(ownersRes.error, { status: 400 });
     }
     if ((ownersRes.data?.length ?? 0) <= 1) {
-      return NextResponse.json({ error: "A family must have at least one owner." }, { status: 400 });
+      return NextResponse.json({ error: "Uma família tem de ter pelo menos um proprietário." }, { status: 400 });
     }
   }
 
@@ -322,10 +300,10 @@ export async function PATCH(request: Request) {
 
   if (kind === "system") {
     if ((hasEmailUpdate || hasPasswordUpdate || name) && !existing.data.user_id) {
-      return NextResponse.json({ error: "System user is missing its auth account link." }, { status: 400 });
+      return NextResponse.json({ error: "O utilizador de sistema não tem conta de autenticação associada." }, { status: 400 });
     }
     if (hasEmailUpdate && !nextEmail) {
-      return NextResponse.json({ error: "System API users require an email." }, { status: 400 });
+      return NextResponse.json({ error: "Os utilizadores de sistema da API exigem um email." }, { status: 400 });
     }
     if (hasEmailUpdate || hasPasswordUpdate || name) {
       const updatedUser = await updateSystemUser(existing.data.user_id as string, {
@@ -334,7 +312,7 @@ export async function PATCH(request: Request) {
         displayName: name,
       });
       if (updatedUser.error) {
-        return NextResponse.json({ error: updatedUser.error.message }, { status: 400 });
+        return toErrorResponse(updatedUser.error, { status: 400 });
       }
       linkedEmail = updatedUser.data.user.email?.toLowerCase() ?? (hasEmailUpdate ? nextEmail : null);
     }
@@ -348,10 +326,10 @@ export async function PATCH(request: Request) {
       }
       const found = foundByEmail.user;
       if (!found) {
-        return NextResponse.json({ error: "No Supabase user found with this email." }, { status: 400 });
+        return NextResponse.json({ error: "Não existe nenhum utilizador Supabase com este email." }, { status: 400 });
       }
       if (getMemberKindFromAuthUser(found) === "system") {
-        return NextResponse.json({ error: "That email already belongs to an API-only system user." }, { status: 400 });
+        return NextResponse.json({ error: "Esse email já pertence a um utilizador de sistema só para a API." }, { status: 400 });
       }
       updatePayload.user_id = found.id;
       linkedEmail = found.email?.toLowerCase() ?? nextEmail;
@@ -366,7 +344,7 @@ export async function PATCH(request: Request) {
     .single();
 
   if (update.error || !update.data) {
-    return NextResponse.json({ error: update.error?.message ?? "Failed to update member." }, { status: 400 });
+    return toErrorResponse(update.error, { status: 400, publicMessage: "Não foi possível atualizar o membro." });
   }
 
   if (!linkedEmail && update.data.user_id) {
@@ -386,14 +364,12 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as { memberId?: string };
-  const memberId = (payload.memberId ?? "").trim();
-  if (!memberId) {
-    return NextResponse.json({ error: "memberId is required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, deleteMemberSchema);
+  if (!parsed.ok) return parsed.response;
+  const { memberId } = parsed.data;
 
   const admin = supabaseAdmin();
   const existing = await admin
@@ -403,7 +379,7 @@ export async function DELETE(request: Request) {
     .maybeSingle();
 
   if (existing.error || !existing.data) {
-    return NextResponse.json({ error: existing.error?.message ?? "Member not found." }, { status: 404 });
+    return toErrorResponse(existing.error, { status: 404, publicMessage: "Membro não encontrado." });
   }
 
   const ownerCheck = await ensureFamilyOwner(existing.data.family_id as string, user.id);
@@ -418,17 +394,17 @@ export async function DELETE(request: Request) {
       .eq("family_id", existing.data.family_id as string)
       .eq("role", "owner");
     if (ownersRes.error) {
-      return NextResponse.json({ error: ownersRes.error.message }, { status: 400 });
+      return toErrorResponse(ownersRes.error, { status: 400 });
     }
     if ((ownersRes.data?.length ?? 0) <= 1) {
-      return NextResponse.json({ error: "A family must have at least one owner." }, { status: 400 });
+      return NextResponse.json({ error: "Uma família tem de ter pelo menos um proprietário." }, { status: 400 });
     }
   }
 
   const kind = await getMemberKind((existing.data.user_id as string | null) ?? null, (existing.data.kind as FamilyMemberKind | null) ?? null);
   const del = await admin.from("family_members").delete().eq("id", memberId);
   if (del.error) {
-    return NextResponse.json({ error: del.error.message }, { status: 400 });
+    return toErrorResponse(del.error, { status: 400 });
   }
 
   if (kind === "system" && existing.data.user_id) {

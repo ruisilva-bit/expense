@@ -6,22 +6,52 @@ Multi-user expense tracking with families, bank accounts, and shared members. Us
 - Next.js App Router, TypeScript, RSC-first
 - Tailwind CSS v4
 - Supabase Auth, Postgres, RLS
-- Supabase Edge Functions (`create-transaction`, `recurring-runner`)
+- Supabase Edge Functions (`recurring-runner`)
 - Recharts for charts
+
+## Arranque
+```bash
+cp .env.example .env.local   # preencher os valores
+npm ci
+npm run dev
+```
+
+## Verificações
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+### SQL (local, descartável)
+`supabase/tests/run.sh` aplica `supabase/sql/*` e testa os RPC financeiros (SQL 15–20) num
+PostgreSQL **local e descartável** — nunca em produção nem no Supabase. Ver
+[`supabase/tests/README.md`](supabase/tests/README.md).
+
+### Concorrência de saldos (T306, manual)
+Prova que 20 deltas de saldo em paralelo (`apply_account_balance_delta_v1`, SQL 16) não se perdem.
+**Só em staging e com uma conta bancária de teste dedicada** (o saldo muda durante a execução e é
+reposto no fim com um único delta). `CONFIRM_TARGET` tem de repetir o URL — trava contra correr em
+produção por engano:
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://<staging>.supabase.co \
+SUPABASE_SERVICE_ROLE_KEY=<chave service role de staging> \
+ACCOUNT_ID=<uuid da conta de teste> \
+CONFIRM_TARGET=https://<staging>.supabase.co \
+npx tsx scripts/check-balance-concurrency.ts
+```
+Termina com `0` (saldo exato e reposto) ou `1`. A versão local (sem Supabase) corre dentro de
+`supabase/tests/run.sh` (`balance-concurrency.sh`, que também mostra que o antigo
+*read-modify-write* perde atualizações).
 
 ## Setup
 1. Install deps
 ```bash
-npm install
+npm ci
 ```
-2. Environment (`.env.local`)
-```
-NEXT_PUBLIC_SUPABASE_URL=...
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-SUPABASE_SERVICE_ROLE_KEY=...
-SUPABASE_URL=...            # optional fallback
-SUPABASE_ANON_KEY=...       # optional fallback
-```
+2. Environment: ver `.env.example` (copiar para `.env.local`). Para aceder ao dev server a partir de outras origens (IP de LAN, túnel), definir `NEXT_ALLOWED_DEV_ORIGINS` (hostnames separados por vírgulas).
+   Os headers de segurança (CSP em modo report-only, HSTS só em produção) estão em `next.config.ts`.
 3. Database migrations (run in order)
 ```
 01_schema.sql
@@ -35,10 +65,20 @@ SUPABASE_ANON_KEY=...       # optional fallback
 ```
 4. Edge functions
 ```bash
-supabase functions deploy create-transaction
 supabase functions deploy recurring-runner
 ```
-Schedule `recurring-runner` via Supabase cron to run daily.
+Schedule `recurring-runner` via Supabase cron to run daily. Since T405 it is a thin wrapper around the SQL RPC `materialize_recurring_v1`; the preferred scheduling is `pg_cron` (human action, instructions in `supabase/sql/22b_schedule_materialize_recurring.sql`), after which this function can be removed.
+
+**Autenticação do runner (T110).** O `recurring-runner` responde `401` a qualquer pedido sem o header `x-cron-secret` correto; se `CRON_SECRET` não estiver definido, recusa tudo (falha fechada).
+- Ação humana: definir o segredo no Supabase (não em `.env`): `supabase secrets set CRON_SECRET=<valor longo aleatório>`.
+- Ação humana: configurar o agendador externo para enviar `x-cron-secret: <mesmo valor>` em cada chamada à função. Fazer isto **antes** do deploy: um agendador sem o header deixa o runner de correr.
+- As Edge Functions verificam o JWT por omissão (`verify_jwt`), por isso o agendador/curl precisa também de `Authorization: Bearer <chave>` (anon ou service role) além de `x-cron-secret`; em alternativa, a função tem de ser implantada com `supabase functions deploy recurring-runner --no-verify-jwt` (decisão humana: nesse caso o `x-cron-secret` passa a ser a única proteção).
+- Teste manual: `curl -i -X POST -H "Authorization: Bearer <chave>" -H "x-cron-secret: <valor>" https://<projeto>.supabase.co/functions/v1/recurring-runner` (sem `x-cron-secret` correto deve devolver `401`; com `--no-verify-jwt` o header `Authorization` é dispensável).
+
+### Recuperação de palavra-passe (T509)
+- Ação humana (Supabase → Auth → URL Configuration → Redirect URLs): adicionar `<origem>/reset-password` para produção, *preview* e local (ex.: `http://localhost:3000/reset-password`). Sem isto, a ligação do email falha.
+- Ação humana: rever o modelo de email "Reset Password" (deve usar `{{ .ConfirmationURL }}`).
+- O fluxo é PKCE: a ligação tem de ser aberta no mesmo navegador em que o pedido foi feito.
 
 ## Notable features
 - Family model with real/fictitious members, bank accounts, categories, recurring transactions
@@ -60,5 +100,5 @@ Schedule `recurring-runner` via Supabase cron to run daily.
 - Families, members, bank accounts, categories, transactions created via UI; goals/loans tables exist (UI minimal) and can be extended.
 
 ## Background jobs
-- `recurring-runner` materializes due recurring transactions and advances next date.
+- `recurring-runner` calls the SQL RPC `materialize_recurring_v1` (the single executor of due recurring transactions); the browser and `GET` no longer write recurrences, only the manual "Recalculate now" (POST `recalculate`) does.
 

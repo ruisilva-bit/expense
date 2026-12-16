@@ -21,8 +21,8 @@ const iconClassName = "h-[18px] w-[18px] flex-none";
 const links: NavLink[] = [
   {
     href: "/dashboard",
-    label: "Dashboard",
-    shortLabel: "Home",
+    label: "Painel",
+    shortLabel: "Início",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <path d="M3 11.5 12 4l9 7.5" />
@@ -32,8 +32,8 @@ const links: NavLink[] = [
   },
   {
     href: "/transactions",
-    label: "Activity",
-    shortLabel: "Activity",
+    label: "Movimentos",
+    shortLabel: "Movimentos",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <path d="M4 7h9" />
@@ -44,8 +44,8 @@ const links: NavLink[] = [
   },
   {
     href: "/goals",
-    label: "Savings",
-    shortLabel: "Savings",
+    label: "Poupança",
+    shortLabel: "Poupança",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <path d="M12 3v18" />
@@ -55,8 +55,8 @@ const links: NavLink[] = [
   },
   {
     href: "/loans",
-    label: "Loans",
-    shortLabel: "Loans",
+    label: "Empréstimos",
+    shortLabel: "Empréstimos",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <path d="M4 7.5h16" />
@@ -68,9 +68,33 @@ const links: NavLink[] = [
     ),
   },
   {
+    href: "/fecho",
+    label: "Fecho do mês",
+    shortLabel: "Fecho",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
+        <rect x="4" y="5" width="16" height="15" rx="2.5" />
+        <path d="M4 10h16M9 3.5v3M15 3.5v3M9 15l2 2 4-4" />
+      </svg>
+    ),
+  },
+  {
+    href: "/regras",
+    label: "Regras",
+    shortLabel: "Regras",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
+        <path d="M5 7h14M5 12h14M5 17h14" />
+        <circle cx="9" cy="7" r="1.6" fill="currentColor" />
+        <circle cx="15" cy="12" r="1.6" fill="currentColor" />
+        <circle cx="8" cy="17" r="1.6" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
     href: "/recurring",
-    label: "Recurring",
-    shortLabel: "Recurring",
+    label: "Recorrentes",
+    shortLabel: "Recorrentes",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <path d="M20 8a8 8 0 1 0 1.2 6" />
@@ -80,8 +104,8 @@ const links: NavLink[] = [
   },
   {
     href: "/categories",
-    label: "Categories",
-    shortLabel: "Tags",
+    label: "Categorias",
+    shortLabel: "Etiquetas",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <path d="M4 7.5V4h3.5L20 16.5 16.5 20 4 7.5Z" />
@@ -91,8 +115,8 @@ const links: NavLink[] = [
   },
   {
     href: "/accounts",
-    label: "Accounts",
-    shortLabel: "Accounts",
+    label: "Contas",
+    shortLabel: "Contas",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <rect x="3.5" y="6" width="17" height="12" rx="2.5" />
@@ -102,8 +126,8 @@ const links: NavLink[] = [
   },
   {
     href: "/families",
-    label: "Family",
-    shortLabel: "Family",
+    label: "Família",
+    shortLabel: "Família",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <circle cx="8" cy="9" r="2.5" />
@@ -162,15 +186,15 @@ export function AppNav() {
     return lockBodyScroll();
   }, [mobileOpen]);
 
-  const familyName = selectedFamily?.name ?? "No family selected";
-  const userHandle = isAuthLoading ? "Loading..." : user?.email ?? "Not signed in";
+  const familyName = selectedFamily?.name ?? "Nenhuma família selecionada";
+  const userHandle = isAuthLoading ? "A carregar..." : user?.email ?? "Sem sessão iniciada";
   const mobilePrimary = links.slice(0, 4);
 
   return (
     <>
-      <aside className="app-rail hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-[17rem] lg:flex-col">
+      <aside className="app-rail hidden lg:fixed lg:inset-y-0 lg:left-0 lg:top-0 lg:flex lg:h-dvh lg:w-[17rem] lg:flex-col lg:overflow-y-auto">
         <div className="app-brand-block">
-          <Link href="/dashboard" className="flex items-center gap-3">
+          <Link href="/dashboard" className="flex min-h-11 items-center gap-3">
             <BrandMark />
             <div className="min-w-0">
               <p className="app-brand-name">HomeFund</p>
@@ -188,7 +212,7 @@ export function AppNav() {
 
         <div className="app-rail-footer space-y-3">
           <div className="app-session-note">
-            <p className="font-semibold">Session</p>
+            <p className="font-semibold">Sessão</p>
             <p className="mt-1 truncate">{userHandle}</p>
           </div>
           <ThemePicker compact className="w-full justify-start" />
@@ -197,7 +221,7 @@ export function AppNav() {
             <LogoutButton />
           ) : (
             <Link href="/login" className="btn btn-ghost w-full justify-start">
-              Log in
+              Iniciar sessão
             </Link>
           )}
         </div>
@@ -207,7 +231,7 @@ export function AppNav() {
         <div className="mx-auto flex max-w-6xl items-center gap-3">
           <button
             type="button"
-            aria-label={mobileOpen ? "Close menu" : "Open menu"}
+            aria-label={mobileOpen ? "Fechar menu" : "Abrir menu"}
             className="mobile-menu-button btn btn-ghost h-11 w-11 flex-none px-0"
             onClick={() => setMobileOpen((open) => !open)}
           >
@@ -216,7 +240,7 @@ export function AppNav() {
             </svg>
           </button>
 
-          <Link href="/dashboard" className="flex min-w-0 flex-1 items-center gap-3">
+          <Link href="/dashboard" className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
             <BrandMark />
             <div className="min-w-0">
               <p className="mobile-family-name">{familyName}</p>
@@ -250,19 +274,19 @@ export function AppNav() {
           <button
             type="button"
             className="absolute inset-0 bg-slate-950/45"
-            aria-label="Close menu"
+            aria-label="Fechar menu"
             onClick={() => setMobileOpen(false)}
           />
           <aside className="mobile-drawer absolute inset-y-0 left-0 flex w-[88%] max-w-sm flex-col px-4 py-4">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <Link href="/dashboard" className="flex min-w-0 items-center gap-3" onClick={() => setMobileOpen(false)}>
+              <Link href="/dashboard" className="flex min-h-11 min-w-0 items-center gap-3" onClick={() => setMobileOpen(false)}>
                 <BrandMark />
                 <div className="min-w-0">
                   <p className="mobile-family-name">{familyName}</p>
                   <p className="mobile-brand-name">HomeFund</p>
                 </div>
               </Link>
-              <button type="button" className="btn btn-ghost h-11 w-11 flex-none rounded-2xl px-0" onClick={() => setMobileOpen(false)}>
+              <button type="button" aria-label="Fechar menu" className="btn btn-ghost h-11 w-11 flex-none rounded-2xl px-0" onClick={() => setMobileOpen(false)}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="h-5 w-5">
                   <path d="M6 6 18 18M18 6 6 18" />
                 </svg>
@@ -270,7 +294,7 @@ export function AppNav() {
             </div>
 
             <div className="app-session-note mb-4">
-              <p className="font-semibold">Signed in as</p>
+              <p className="font-semibold">Sessão iniciada como</p>
               <p className="mt-1 truncate">{userHandle}</p>
             </div>
 
@@ -288,7 +312,7 @@ export function AppNav() {
                 <LogoutButton />
               ) : (
                 <Link href="/login" className="btn btn-ghost w-full justify-start" onClick={() => setMobileOpen(false)}>
-                  Log in
+                  Iniciar sessão
                 </Link>
               )}
             </div>

@@ -1,6 +1,7 @@
-import { extractGoalMove } from "./goal-moves";
+import { effectiveTransactionMeta, type TransactionMetaSource } from "./tx-meta";
 
-export type BalanceTimelineRow = {
+// T403: + the optional SQL 21 metadata columns (read before the description tags).
+export type BalanceTimelineRow = TransactionMetaSource & {
   id: string;
   bank_account_id: string;
   amount: number | string | null;
@@ -22,8 +23,6 @@ export type TransferLookup = {
 };
 
 const TRANSFER_TAG_REGEX = /\[transfer:([0-9a-fA-F-]{36})(?::(source|dest))?\]/;
-
-export const BALANCE_TIMELINE_REUSE_LIMIT = 1000;
 
 export function extractTransferTag(description: string | null | undefined) {
   if (!description) return null;
@@ -55,7 +54,7 @@ export function normalizeTransactionType(value: string | null | undefined) {
   return "transfer" as const;
 }
 
-export function collectTransferIds(rows: Array<Pick<BalanceTimelineRow, "type" | "description">>) {
+export function collectTransferIds(rows: Array<Pick<BalanceTimelineRow, "type" | "description"> & TransactionMetaSource>) {
   return Array.from(
     new Set(
       rows
@@ -63,7 +62,7 @@ export function collectTransferIds(rows: Array<Pick<BalanceTimelineRow, "type" |
           const kind = (row.type ?? "").toLowerCase();
           return kind === "transfer" || kind === "transfer_in" || kind === "transfer_out";
         })
-        .map((row) => extractTransferTag(row.description)?.id ?? null)
+        .map((row) => effectiveTransactionMeta(row).transferId)
         .filter((id): id is string => Boolean(id))
     )
   );
@@ -82,10 +81,11 @@ export function buildTransferLookupMap(rows: TransferLookupRow[]) {
 }
 
 export function resolveTransferSide(
-  row: Pick<BalanceTimelineRow, "type" | "description" | "bank_account_id">,
+  row: Pick<BalanceTimelineRow, "type" | "description" | "bank_account_id"> & TransactionMetaSource,
   transferById: Map<string, TransferLookup>
 ) {
-  const transferTag = extractTransferTag(row.description);
+  const meta = effectiveTransactionMeta(row);
+  const transferTag = meta.transferId ? { id: meta.transferId, side: meta.transferSide } : null;
   let transferSide = transferSideFromType(row.type) ?? transferTag?.side ?? null;
   if (!transferSide && transferTag?.id) {
     const transfer = transferById.get(transferTag.id);
@@ -101,12 +101,12 @@ export function resolveTransferSide(
 }
 
 export function transactionImpact(
-  row: Pick<BalanceTimelineRow, "type" | "amount" | "description" | "bank_account_id">,
+  row: Pick<BalanceTimelineRow, "type" | "amount" | "description" | "bank_account_id"> & TransactionMetaSource,
   transferById: Map<string, TransferLookup>
 ) {
   const amount = Number(row.amount ?? 0);
   const value = Number.isFinite(amount) ? amount : 0;
-  const goalMove = extractGoalMove(row.description);
+  const goalMove = effectiveTransactionMeta(row).goalMove;
   if (goalMove?.moveType === "allocate") return -value;
   if (goalMove?.moveType === "release") return value;
   if (goalMove?.moveType === "spend") return -value;
@@ -119,37 +119,4 @@ export function transactionImpact(
   if (transferSide === "dest") return value;
   if (transferSide === "source") return -value;
   return 0;
-}
-
-export function buildBalanceAfterMapFromRows(input: {
-  accountCurrentBalance: Map<string, number>;
-  accountIds: string[];
-  rows: BalanceTimelineRow[];
-  transferById: Map<string, TransferLookup>;
-}) {
-  const map = new Map<string, number>();
-  if (!input.accountIds.length || !input.rows.length) return map;
-
-  const runningByAccount = new Map<string, number>();
-  input.accountIds.forEach((accountId) => {
-    runningByAccount.set(accountId, input.accountCurrentBalance.get(accountId) ?? 0);
-  });
-
-  input.rows.forEach((row) => {
-    const running = runningByAccount.get(row.bank_account_id) ?? 0;
-    map.set(row.id, running);
-    const delta = transactionImpact(row, input.transferById);
-    runningByAccount.set(row.bank_account_id, running - delta);
-  });
-
-  return map;
-}
-
-export function canReusePrefetchedBalanceTimeline(input: {
-  hasUpperDateBound: boolean;
-  fetchedRowCount: number;
-  fetchLimit?: number;
-}) {
-  const fetchLimit = input.fetchLimit ?? BALANCE_TIMELINE_REUSE_LIMIT;
-  return !input.hasUpperDateBound && input.fetchedRowCount < fetchLimit;
 }

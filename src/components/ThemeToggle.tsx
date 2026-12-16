@@ -17,8 +17,8 @@ export function ThemeToggle({ compact = false, iconOnly = false, className = "" 
     () => false
   );
   const isDark = theme === "dark";
-  const label = hydrated ? (isDark ? "Switch to light mode" : "Switch to dark mode") : "Toggle theme";
-  const buttonText = hydrated ? (isDark ? "Dark" : "Light") : "Theme";
+  const label = hydrated ? (isDark ? "Mudar para o modo claro" : "Mudar para o modo escuro") : "Alternar tema";
+  const buttonText = hydrated ? (isDark ? "Escuro" : "Claro") : "Tema";
 
   return (
     <button

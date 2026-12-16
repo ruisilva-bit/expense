@@ -1,5 +1,6 @@
 "use client";
 
+import { authErrorMessage } from "@/lib/auth-errors";
 import {
   createContext,
   useCallback,
@@ -148,7 +149,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         const confirmed = Object.entries(metadata).every(
           ([key, value]) => savedMetadata?.[key] === value
         );
-        if (!confirmed) throw new Error("HomeFund could not confirm your appearance preference.");
+        if (!confirmed) throw new Error("O HomeFund não conseguiu confirmar a sua preferência de aspeto.");
       };
 
       saveQueueRef.current = saveQueueRef.current.then(writePreference, writePreference).then(
@@ -159,7 +160,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         (error: unknown) => {
           if (!mountedRef.current || version !== saveVersionRef.current) return;
           setIsSavingPreference(false);
-          setPreferenceError(error instanceof Error ? error.message : "Could not save your appearance preference.");
+          setPreferenceError(authErrorMessage(error instanceof Error ? error.message : null, "Não foi possível guardar a sua preferência de aspeto."));
         }
       );
     },

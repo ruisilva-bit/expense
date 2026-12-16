@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
+import { CsvImportDialog } from "@/components/CsvImportDialog";
 import { PrettySelect } from "@/components/PrettySelect";
 import { useAppState } from "@/context/AppState";
 import { resolveCategoryColor } from "@/lib/category-color";
@@ -32,9 +33,13 @@ type Transaction = {
   bank_account?: { id: string; name: string } | null;
   category?: { id: string; name: string; type: string; affects_loan?: boolean; color?: string | null } | null;
   loan?: { id: string; name: string } | null;
-  balance_after?: number | null;
   goal_move_type?: "allocate" | "release" | "spend" | null;
+  /** SQL 31: an ordinary expense paid with savings (outside the monthly fixed amounts). */
+  paid_from_savings?: boolean;
 };
+
+/** Only a normal expense (not a transfer nor a goal movement) can be marked as paid with savings. */
+const canMarkPaidFromSavings = (transaction: Transaction) => transaction.type === "expense" && !transaction.goal_move_type;
 
 type TransactionsPayload = {
   transactions: Transaction[];
@@ -42,23 +47,6 @@ type TransactionsPayload = {
   accounts: Account[];
   categories: Category[];
   loans: Array<{ id: string; name: string }>;
-};
-
-const unique = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
-const sameIds = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((value, index) => value === b[index]);
-
-const toggleMultiValue = (current: string[], value: string, allValues: string[]) => {
-  if (!allValues.length) return [];
-  const allMode = current.length === 0;
-  const nextSet = new Set(allMode ? allValues : current);
-  if (nextSet.has(value)) {
-    nextSet.delete(value);
-  } else {
-    nextSet.add(value);
-  }
-  if (nextSet.size === 0 || nextSet.size === allValues.length) return [];
-  return allValues.filter((id) => nextSet.has(id));
 };
 
 const buildQuery = ({
@@ -100,24 +88,22 @@ const inferActivityFlow = (transaction: Transaction): FlowFilter | null => {
 
 const exportTransactionsToXls = (transactions: Transaction[]) => {
   const headers = [
-    "Date",
-    "Type",
-    "Category",
-    "Member",
-    "Account",
-    "Amount",
-    "Balance after",
-    "Description",
-    "Loan",
+    "Data",
+    "Tipo",
+    "Categoria",
+    "Membro",
+    "Conta",
+    "Montante",
+    "Descrição",
+    "Empréstimo",
   ];
   const rows = transactions.map((transaction) => [
     transaction.date ?? "",
     transaction.type,
-    transaction.category?.name ?? (transaction.type === "transfer" ? "Transfer" : "Uncategorized"),
-    transaction.member?.name ?? "Unassigned",
+    transaction.category?.name ?? (transaction.type === "transfer" ? "Transferência" : "Sem categoria"),
+    transaction.member?.name ?? "Sem atribuição",
     transaction.bank_account?.name ?? "",
     transaction.amount.toFixed(2),
-    transaction.balance_after == null ? "" : Number(transaction.balance_after).toFixed(2),
     transaction.description ?? "",
     transaction.loan?.name ?? "",
   ]);
@@ -153,6 +139,14 @@ const exportTransactionsToXls = (transactions: Transaction[]) => {
   URL.revokeObjectURL(url);
 };
 
+const monthBounds = (reference = new Date()) => {
+  const year = reference.getFullYear();
+  const month = reference.getMonth();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const last = new Date(year, month + 1, 0).getDate();
+  return { from: `${year}-${pad(month + 1)}-01`, to: `${year}-${pad(month + 1)}-${pad(last)}` };
+};
+
 export default function TransactionsPage() {
   const { selectedFamily, selectedAccount } = useAppState();
   const [filterAccountId, setFilterAccountId] = useState("");
@@ -162,14 +156,14 @@ export default function TransactionsPage() {
   const [filterDateFrom, setFilterDateFrom] = useState("");
   const [filterDateTo, setFilterDateTo] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [editingAmount, setEditingAmount] = useState("");
   const [editingDescription, setEditingDescription] = useState("");
   const [editingDate, setEditingDate] = useState(new Date().toISOString().slice(0, 10));
   const [editingAccountId, setEditingAccountId] = useState("");
-  const [editingAssignedTo, setEditingAssignedTo] = useState("");
-  const [editingMemberIds, setEditingMemberIds] = useState<string[]>([]);
-  const [editingApplyAllMembers, setEditingApplyAllMembers] = useState(false);
+  const [editingPaidFromSavings, setEditingPaidFromSavings] = useState(false);
   const [deletingTransactionId, setDeletingTransactionId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -203,23 +197,58 @@ export default function TransactionsPage() {
     { revalidateOnFocus: false, shouldRetryOnError: false }
   );
 
+  // T601: CSV export of the visible transactions of the chosen period (both dates, else the current month).
+  const exportCsv = async () => {
+    if (!selectedFamily || exportingCsv) return;
+    const range = filterDateFrom && filterDateTo ? { from: filterDateFrom, to: filterDateTo } : monthBounds();
+    const params = new URLSearchParams({ familyId: selectedFamily.id, from: range.from, to: range.to });
+    if (filterAccountId) params.set("account_id", filterAccountId);
+    setExportingCsv(true);
+    setActionError(null);
+    try {
+      const headers = await getClientAuthHeaders();
+      const response = await fetch(`/api/transactions/export?${params.toString()}`, {
+        headers,
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(payload.error ?? "Não foi possível exportar o CSV.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `homefund-${range.from}-${range.to}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (exportError) {
+      setActionError(exportError instanceof Error ? exportError.message : "Não foi possível exportar o CSV.");
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const accountOptions = useMemo(
     () => [
-      { value: "", label: "All accounts" },
+      { value: "", label: "Todas as contas" },
       ...(data?.accounts ?? []).map((account) => ({ value: account.id, label: account.name })),
     ],
     [data?.accounts]
   );
   const memberOptions = useMemo(
     () => [
-      { value: "", label: "All members" },
+      { value: "", label: "Todos os membros" },
       ...(data?.members ?? []).map((member) => ({ value: member.id, label: member.name })),
     ],
     [data?.members]
   );
   const categoryOptions = useMemo(
     () => [
-      { value: "", label: "All categories" },
+      { value: "", label: "Todas as categorias" },
       ...(data?.categories ?? []).map((category) => ({
         value: category.id,
         label: category.name,
@@ -232,80 +261,11 @@ export default function TransactionsPage() {
     () => (data?.accounts ?? []).map((account) => ({ value: account.id, label: account.name })),
     [data?.accounts]
   );
-  const selectedEditingAccount = useMemo(
-    () => (data?.accounts ?? []).find((account) => account.id === editingAccountId) ?? null,
-    [data?.accounts, editingAccountId]
-  );
-  const sharedEditingMemberIds = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          (selectedEditingAccount?.member_ids ?? []).filter((memberId) =>
-            (data?.members ?? []).some((member) => member.id === memberId)
-          )
-        )
-      ),
-    [selectedEditingAccount, data?.members]
-  );
-  const editingMembersPool = useMemo(() => {
-    const allMembers = data?.members ?? [];
-    const byId = new Map(allMembers.map((member) => [member.id, member]));
-    if (selectedEditingAccount?.is_shared) {
-      const scoped = sharedEditingMemberIds
-        .map((memberId) => byId.get(memberId))
-        .filter((member): member is Member => Boolean(member));
-      if (scoped.length) return scoped;
-    }
-    return allMembers;
-  }, [data?.members, selectedEditingAccount?.is_shared, sharedEditingMemberIds]);
-  const editMemberOptions = useMemo(
-    () => editingMembersPool.map((member) => ({ value: member.id, label: member.name })),
-    [editingMembersPool]
-  );
-  const canApplyAllMembersOnEdit =
-    Boolean(selectedEditingAccount?.is_shared) && sharedEditingMemberIds.length > 1;
-  const isEditingTransfer = editingTransaction?.type === "transfer";
-  const isEditingExpense = editingTransaction?.type === "expense";
   const visibleTransactions = useMemo(() => {
     const transactions = data?.transactions ?? [];
     if (flowFilter === "all") return transactions;
     return transactions.filter((transaction) => inferActivityFlow(transaction) === flowFilter);
   }, [data?.transactions, flowFilter]);
-
-  useEffect(() => {
-    if (!editingTransaction || isEditingTransfer) return;
-    if (!editingMembersPool.length) return;
-
-    queueMicrotask(() => {
-      if (canApplyAllMembersOnEdit && editingApplyAllMembers) {
-        const nextIds = sharedEditingMemberIds;
-        const nextAssigned = sharedEditingMemberIds[0] ?? editingMembersPool[0].id;
-        if (!sameIds(editingMemberIds, nextIds)) setEditingMemberIds(nextIds);
-        if (editingAssignedTo !== nextAssigned) setEditingAssignedTo(nextAssigned);
-        return;
-      }
-
-      const validSelected = editingMemberIds.filter((memberId) =>
-        editingMembersPool.some((member) => member.id === memberId)
-      );
-      const fallback =
-        validSelected[0] ??
-        editingMembersPool.find((member) => member.id === editingAssignedTo)?.id ??
-        editingMembersPool[0].id;
-      const nextIds = validSelected.length ? validSelected : [fallback];
-      if (!sameIds(editingMemberIds, nextIds)) setEditingMemberIds(nextIds);
-      if (editingAssignedTo !== fallback) setEditingAssignedTo(fallback);
-    });
-  }, [
-    editingTransaction,
-    isEditingTransfer,
-    editingMembersPool,
-    canApplyAllMembersOnEdit,
-    editingApplyAllMembers,
-    sharedEditingMemberIds,
-    editingMemberIds,
-    editingAssignedTo,
-  ]);
 
   const editTransaction = async (
     transactionId: string,
@@ -313,8 +273,7 @@ export default function TransactionsPage() {
     nextDescription: string,
     nextDate: string,
     nextAccountId: string,
-    nextAssignedMemberId: string,
-    nextMemberIds: string[]
+    nextPaidFromSavings: boolean | undefined
   ) => {
     try {
       const headers = await getClientAuthHeaders();
@@ -329,14 +288,14 @@ export default function TransactionsPage() {
           amount: nextAmount,
           description: nextDescription || null,
           date: nextDate,
+          // No member fields: the server keeps the members already on the transaction.
           bank_account_id: nextAccountId,
-          assigned_to: nextAssignedMemberId || null,
-          member_ids: nextMemberIds,
+          ...(nextPaidFromSavings === undefined ? {} : { paid_from_savings: nextPaidFromSavings }),
         }),
       });
       await mutate();
     } catch (updateError) {
-      setActionError(updateError instanceof Error ? updateError.message : "Failed to update transaction.");
+      setActionError(updateError instanceof Error ? updateError.message : "Não foi possível atualizar a transação.");
     }
   };
 
@@ -353,7 +312,7 @@ export default function TransactionsPage() {
       });
       await mutate();
     } catch (deleteError) {
-      setActionError(deleteError instanceof Error ? deleteError.message : "Failed to delete transaction.");
+      setActionError(deleteError instanceof Error ? deleteError.message : "Não foi possível eliminar a transação.");
     }
   };
 
@@ -362,7 +321,7 @@ export default function TransactionsPage() {
       <div className="min-h-screen app-shell">
         <AppNav />
         <main className="app-main max-w-5xl">
-          <div className="empty-state">Select a family first.</div>
+          <div className="empty-state">Selecione primeiro uma família.</div>
         </main>
       </div>
     );
@@ -374,43 +333,60 @@ export default function TransactionsPage() {
       <main className="app-main page-transactions max-w-5xl space-y-8">
         <div className="page-header">
           <div>
-            <p className="page-kicker">Activity</p>
+            <p className="page-kicker">Movimentos</p>
             <h1 className="page-title">{selectedFamily.name}</h1>
-            <p className="page-subtitle">Review transactions, filter quickly, and export the current list.</p>
+            <p className="page-subtitle">Reveja as transações, filtre rapidamente, importe um CSV e exporte a lista atual.</p>
           </div>
         </div>
 
         {(error || actionError) && (
           <div className="status-banner status-banner-error">
-            {error ? `Could not load transactions: ${error.message}` : actionError}
+            {error ? `Não foi possível carregar as transações: ${error.message}` : actionError}
           </div>
         )}
 
         <section className="card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">Activity list</h2>
+            <h2 className="text-lg font-semibold">Lista de movimentos</h2>
             <div className="flex flex-wrap gap-2">
               <Link href="/dashboard" className="btn btn-ghost">
-                Add from dashboard
+                Adicionar a partir do painel
               </Link>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setImportOpen(true)}
+                disabled={!selectedFamily || !(data?.accounts ?? []).length}
+              >
+                Importar CSV
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => void exportCsv()}
+                disabled={!selectedFamily || exportingCsv}
+                title="Exporta o período indicado em «De» e «Até» (sem datas, o mês atual)"
+              >
+                {exportingCsv ? "A exportar…" : "Exportar CSV"}
+              </button>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={() => exportTransactionsToXls(visibleTransactions)}
                 disabled={!visibleTransactions.length}
               >
-                Export .xls
+                Exportar .xls
               </button>
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Flow</span>
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Fluxo</span>
               {[
-                { id: "all", label: "All" },
-                { id: "in", label: "In" },
-                { id: "out", label: "Out" },
+                { id: "all", label: "Todos" },
+                { id: "in", label: "Entradas" },
+                { id: "out", label: "Saídas" },
               ].map((option) => (
                 <button
                   key={option.id}
@@ -427,30 +403,30 @@ export default function TransactionsPage() {
                 </button>
               ))}
             </div>
-            <PrettySelect
+            <PrettySelect aria-label="Filtrar por conta"
               value={filterAccountId}
               onChange={setFilterAccountId}
               options={accountOptions}
-              placeholder="All accounts"
+              placeholder="Todas as contas"
             />
-            <PrettySelect
+            <PrettySelect aria-label="Filtrar por membro"
               value={filterMemberId}
               onChange={setFilterMemberId}
               options={memberOptions}
-              placeholder="All members"
+              placeholder="Todos os membros"
             />
-            <PrettySelect
+            <PrettySelect aria-label="Filtrar por categoria"
               value={filterCategoryId}
               onChange={setFilterCategoryId}
               options={categoryOptions}
-              placeholder="All categories"
+              placeholder="Todas as categorias"
             />
             <label className="space-y-1">
-              <span className="label !mb-0">From</span>
+              <span className="label !mb-0">De</span>
               <input className="input" type="date" value={filterDateFrom} onChange={(event) => setFilterDateFrom(event.target.value)} />
             </label>
             <label className="space-y-1">
-              <span className="label !mb-0">To</span>
+              <span className="label !mb-0">Até</span>
               <input className="input" type="date" value={filterDateTo} onChange={(event) => setFilterDateTo(event.target.value)} />
             </label>
             <button
@@ -465,23 +441,23 @@ export default function TransactionsPage() {
                 setFilterDateTo("");
               }}
             >
-              Clear filters
+              Limpar filtros
             </button>
           </div>
         </section>
 
         <section className="card p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Recent activity</h2>
+            <h2 className="text-lg font-semibold">Movimentos recentes</h2>
           </div>
-          {isLoading && <p className="loading-state">Loading transactions...</p>}
+          {isLoading && <p className="loading-state">A carregar transações...</p>}
           {!isLoading && !visibleTransactions.length && (
-            <p className="empty-state">No transactions for the selected filters.</p>
+            <p className="empty-state">Sem transações para os filtros selecionados.</p>
           )}
           <ul className="divide-y divide-slate-200">
             {visibleTransactions.map((transaction) => {
               const categoryName =
-                transaction.category?.name ?? (transaction.type === "transfer" ? "Transfer" : "Uncategorized");
+                transaction.category?.name ?? (transaction.type === "transfer" ? "Transferência" : "Sem categoria");
               const categoryColor = resolveCategoryColor(transaction.category?.color, categoryName);
               const activityFlow = inferActivityFlow(transaction);
               return (
@@ -491,12 +467,17 @@ export default function TransactionsPage() {
                       <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: categoryColor }} />
                       {categoryName}
                     </p>
-                    <p className="text-sm text-slate-600">{transaction.description || "No description"}</p>
+                    <p className="text-sm text-slate-600">{transaction.description || "Sem descrição"}</p>
                     <p className="text-xs text-slate-500">
-                      {transaction.date} · {transaction.bank_account?.name} · {transaction.member?.name ?? "Unassigned"}
+                      {transaction.date} · {transaction.bank_account?.name} · {transaction.member?.name ?? "Sem atribuição"}
                     </p>
                     {transaction.loan?.name && (
-                      <p className="text-xs text-amber-700">Affects loan: {transaction.loan.name}</p>
+                      <p className="text-xs text-amber-700">Afeta empréstimo: {transaction.loan.name}</p>
+                    )}
+                    {(transaction.paid_from_savings || transaction.goal_move_type === "spend") && (
+                      <p className="text-xs font-medium text-[var(--foreground-soft)]">
+                        Pago com poupanças (não conta nos valores fixos)
+                      </p>
                     )}
                   </div>
                   <div className="space-y-2 sm:text-right">
@@ -512,50 +493,20 @@ export default function TransactionsPage() {
                       {activityFlow === "in" ? "+" : activityFlow === "out" ? "-" : "↔ "}
                       {formatEur(transaction.amount)}
                     </p>
-                    <p className="text-xs text-slate-500">
-                      Saldo ap&oacute;s: {transaction.balance_after == null ? "-" : formatEur(transaction.balance_after)}
-                    </p>
                     <div className="flex gap-2">
                       <button
                         type="button"
                         className="btn btn-ghost text-xs"
                         onClick={() => {
-                          const allMemberIds = unique((data?.members ?? []).map((member) => member.id));
-                          const account = (data?.accounts ?? []).find(
-                            (item) => item.id === transaction.bank_account_id
-                          );
-                          const accountMemberIds = unique(
-                            (account?.member_ids ?? []).filter((memberId) => allMemberIds.includes(memberId))
-                          );
-                          const rowMemberIds = unique(
-                            (transaction.member_ids ??
-                              (transaction.assigned_to ? [transaction.assigned_to] : []))
-                              .filter((memberId) => allMemberIds.includes(memberId))
-                          );
-                          const isAllSharedMembers =
-                            Boolean(account?.is_shared) &&
-                            accountMemberIds.length > 1 &&
-                            rowMemberIds.length === accountMemberIds.length &&
-                            accountMemberIds.every((memberId) => rowMemberIds.includes(memberId));
-                          const initialMemberIds = isAllSharedMembers ? accountMemberIds : rowMemberIds;
-
                           setEditingTransaction(transaction);
                           setEditingAmount(String(transaction.amount));
                           setEditingDescription(transaction.description ?? "");
                           setEditingDate(transaction.date ?? new Date().toISOString().slice(0, 10));
                           setEditingAccountId(transaction.bank_account_id ?? "");
-                          setEditingApplyAllMembers(isAllSharedMembers);
-                          setEditingMemberIds(initialMemberIds);
-                          setEditingAssignedTo(
-                            initialMemberIds[0] ??
-                              transaction.assigned_to ??
-                              (data?.members ?? [])[0]?.id ??
-                              accountMemberIds[0] ??
-                              ""
-                          );
+                          setEditingPaidFromSavings(transaction.paid_from_savings === true);
                         }}
                       >
-                        Edit
+                        Editar
                       </button>
                       <button
                         type="button"
@@ -564,7 +515,7 @@ export default function TransactionsPage() {
                           setDeletingTransactionId(transaction.id);
                         }}
                       >
-                        Delete
+                        Eliminar
                       </button>
                     </div>
                   </div>
@@ -575,15 +526,25 @@ export default function TransactionsPage() {
         </section>
       </main>
 
+      {importOpen && (
+        <CsvImportDialog
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          familyId={selectedFamily.id}
+          accounts={data?.accounts ?? []}
+          categories={data?.categories ?? []}
+          defaultAccountId={filterAccountId || selectedAccount?.id || ""}
+          onImported={() => void mutate()}
+        />
+      )}
+
       <AppDialog
         open={Boolean(editingTransaction)}
         onClose={() => {
           setEditingTransaction(null);
-          setEditingMemberIds([]);
-          setEditingApplyAllMembers(false);
         }}
-        title="Edit transaction"
-        subtitle={editingTransaction?.category?.name ?? editingTransaction?.type ?? "Transaction"}
+        title="Editar transação"
+        subtitle={editingTransaction?.category?.name ?? editingTransaction?.type ?? "Transação"}
       >
         <form
           className="space-y-3"
@@ -591,18 +552,7 @@ export default function TransactionsPage() {
             event.preventDefault();
             if (!editingTransaction) return;
             if (!editingAccountId) {
-              setActionError("Select an account.");
-              return;
-            }
-            const memberIdsForSave = (() => {
-              if (!editingTransaction || isEditingTransfer) return [];
-              if (canApplyAllMembersOnEdit && editingApplyAllMembers) return sharedEditingMemberIds;
-              if (editingMemberIds.length) return editingMemberIds;
-              return editingAssignedTo ? [editingAssignedTo] : [];
-            })();
-            const assignedMemberForSave = memberIdsForSave[0] ?? editingAssignedTo;
-            if (!isEditingTransfer && !memberIdsForSave.length && !assignedMemberForSave) {
-              setActionError("Select at least one member.");
+              setActionError("Selecione uma conta.");
               return;
             }
             void (async () => {
@@ -612,132 +562,23 @@ export default function TransactionsPage() {
                 editingDescription,
                 editingDate,
                 editingAccountId,
-                assignedMemberForSave,
-                memberIdsForSave
+                canMarkPaidFromSavings(editingTransaction) ? editingPaidFromSavings : undefined
               );
               setEditingTransaction(null);
             })();
           }}
         >
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Account</span>
-            <PrettySelect
+            <span className="text-xs font-medium text-slate-600">Conta</span>
+            <PrettySelect aria-label="Conta"
               value={editingAccountId}
-              onChange={(nextAccountId) => {
-                setEditingAccountId(nextAccountId);
-                const account = (data?.accounts ?? []).find((item) => item.id === nextAccountId);
-                const memberIds = unique((data?.members ?? []).map((member) => member.id));
-                const accountMemberIds = unique(
-                  (account?.member_ids ?? []).filter((memberId) => memberIds.includes(memberId))
-                );
-                const isSharedWithMany = Boolean(account?.is_shared) && accountMemberIds.length > 1;
-                if (isSharedWithMany && editingApplyAllMembers) {
-                  setEditingMemberIds(accountMemberIds);
-                  setEditingAssignedTo(accountMemberIds[0] ?? "");
-                  return;
-                }
-                if (!isSharedWithMany) {
-                  setEditingApplyAllMembers(false);
-                }
-                const allowedMemberIds = isSharedWithMany ? accountMemberIds : memberIds;
-                const kept = editingMemberIds.filter((memberId) => allowedMemberIds.includes(memberId));
-                const fallback = kept[0] ?? (allowedMemberIds.includes(editingAssignedTo) ? editingAssignedTo : "");
-                setEditingMemberIds(kept);
-                setEditingAssignedTo(fallback || allowedMemberIds[0] || "");
-              }}
+              onChange={setEditingAccountId}
               options={editAccountOptions}
-              placeholder="Select account"
+              placeholder="Selecione a conta"
             />
           </label>
-          {!isEditingTransfer && (
-            <div className="space-y-2">
-              <span className="text-xs font-medium text-slate-600">Member</span>
-              {canApplyAllMembersOnEdit && (
-                <div className="rounded-xl border border-slate-200 p-1">
-                  <div className="grid grid-cols-2 gap-1 text-sm">
-                    <button
-                      type="button"
-                      className={`rounded-lg px-3 py-2 transition ${
-                        editingApplyAllMembers
-                          ? "bg-emerald-500 text-emerald-950 font-semibold shadow-sm"
-                          : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                      onClick={() => {
-                        setEditingApplyAllMembers(true);
-                        setEditingMemberIds(sharedEditingMemberIds);
-                        setEditingAssignedTo(sharedEditingMemberIds[0] ?? editingMembersPool[0]?.id ?? "");
-                      }}
-                    >
-                      All members
-                    </button>
-                    <button
-                      type="button"
-                      className={`rounded-lg px-3 py-2 transition ${
-                        !editingApplyAllMembers
-                          ? "bg-emerald-500 text-emerald-950 font-semibold shadow-sm"
-                          : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                      onClick={() => {
-                        setEditingApplyAllMembers(false);
-                        const fallback = editingMembersPool[0]?.id ?? "";
-                        setEditingMemberIds(fallback ? [fallback] : []);
-                        setEditingAssignedTo(fallback);
-                      }}
-                    >
-                      Choose members
-                    </button>
-                  </div>
-                </div>
-              )}
-              {canApplyAllMembersOnEdit && editingApplyAllMembers ? (
-                <p className="text-xs text-slate-500">
-                  This transaction will include {sharedEditingMemberIds.length} members in one row.
-                </p>
-              ) : canApplyAllMembersOnEdit && !editingApplyAllMembers ? (
-                <div className="space-y-2">
-                  <p className="text-xs text-slate-500">Choose one or more members from this shared account.</p>
-                  <div className="flex flex-wrap gap-2">
-                    {editingMembersPool.map((member) => {
-                      const selected = editingMemberIds.includes(member.id);
-                      return (
-                        <button
-                          key={member.id}
-                          type="button"
-                          className={`btn ${selected ? "btn-primary" : "btn-ghost"}`}
-                          onClick={() => {
-                            setEditingMemberIds((current) => {
-                              const scope = sharedEditingMemberIds.length
-                                ? sharedEditingMemberIds
-                                : editingMembersPool.map((item) => item.id);
-                              const next = toggleMultiValue(current, member.id, scope);
-                              const normalized = next.length ? next : isEditingExpense ? [member.id] : [];
-                              setEditingAssignedTo(normalized[0] ?? "");
-                              return normalized;
-                            });
-                          }}
-                        >
-                          {member.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <PrettySelect
-                  value={editingAssignedTo}
-                  onChange={(memberId) => {
-                    setEditingAssignedTo(memberId);
-                    setEditingMemberIds(memberId ? [memberId] : editingMemberIds);
-                  }}
-                  options={editMemberOptions}
-                  placeholder="Select member"
-                />
-              )}
-            </div>
-          )}
-          {isEditingTransfer && <p className="text-xs text-slate-500">Transfers are not assigned to members.</p>}
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Amount</span>
+            <span className="text-xs font-medium text-slate-600">Montante</span>
             <input
               className="input"
               type="number"
@@ -748,7 +589,7 @@ export default function TransactionsPage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Date</span>
+            <span className="text-xs font-medium text-slate-600">Data</span>
             <input
               className="input"
               type="date"
@@ -758,20 +599,37 @@ export default function TransactionsPage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Description</span>
+            <span className="text-xs font-medium text-slate-600">Descrição</span>
             <input
               className="input"
               value={editingDescription}
               onChange={(event) => setEditingDescription(event.target.value)}
-              placeholder="Description"
+              placeholder="Descrição"
             />
           </label>
+          {editingTransaction && canMarkPaidFromSavings(editingTransaction) && (
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[var(--border)] p-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-5 w-5 flex-none"
+                checked={editingPaidFromSavings}
+                onChange={(event) => setEditingPaidFromSavings(event.target.checked)}
+                aria-describedby="edit-paid-from-savings-hint"
+              />
+              <span className="space-y-0.5">
+                <span className="block text-sm font-medium">Pago com poupanças (não conta nos valores fixos)</span>
+                <span id="edit-paid-from-savings-hint" className="block text-xs text-[var(--foreground-muted)]">
+                  Aparece no painel em «Pago com poupanças», fora da percentagem das categorias do mês.
+                </span>
+              </span>
+            </label>
+          )}
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingTransaction(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Save changes
+              Guardar alterações
             </button>
           </div>
         </form>
@@ -779,9 +637,9 @@ export default function TransactionsPage() {
 
       <ConfirmDialog
         open={Boolean(deletingTransactionId)}
-        title="Delete transaction"
-        description="Delete this transaction? This cannot be undone."
-        confirmLabel="Delete transaction"
+        title="Eliminar transação"
+        description="Eliminar esta transação? Esta ação não pode ser anulada."
+        confirmLabel="Eliminar transação"
         destructive
         onClose={() => setDeletingTransactionId(null)}
         onConfirm={() => {

@@ -41,7 +41,7 @@ export function EntityPopover({ title, subtitle, onClose, children }: Props) {
             <h2 className="text-2xl">{title}</h2>
           </div>
           <button className="btn btn-ghost px-3 py-1.5 text-sm" type="button" onClick={onClose}>
-            Close
+            Fechar
           </button>
         </header>
         <div className="entity-body max-h-[86vh] space-y-4 overflow-y-auto p-4 pb-6 sm:max-h-[82vh] sm:p-5">{children}</div>

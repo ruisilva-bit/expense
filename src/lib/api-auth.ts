@@ -1,10 +1,12 @@
 import type { User } from "@supabase/supabase-js";
-import { getAuthUserKindById, type FamilyMemberKind } from "@/lib/member-kind";
+import { resolveStoredMemberKind } from "@/lib/member-kind-resolve";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { supabaseServer } from "@/lib/supabase-server";
+import { toPublicError } from "@/lib/http/errors";
+import { todayInTimeZone } from "@/lib/recurrence";
 
 type FamilyMembershipRow = { id: string; role: "owner" | "member" | null; kind?: "human" | "system" | null };
-type AccountRow = { id: string; family_id: string; name: string; balance: number | string | null };
+type AccountRow = { id: string; family_id: string; name: string };
 type CategoryRow = { id: string; family_id: string; name: string; type: string | null; affects_loan: boolean | null };
 type AccountMemberRoleRow = { account_id: string; user_id: string | null; role: "owner" | "member" | null };
 type LoanRow = {
@@ -16,22 +18,17 @@ type LoanRow = {
 };
 type VerifiedAccountAccessContext = {
   membership?: FamilyMembershipRow | null;
-  authUserKind?: FamilyMemberKind | null;
   familyAccountIds?: string[] | null;
 };
 
-const isMissingAccountsTable = (message: string) => {
-  const lower = message.toLowerCase();
-  return lower.includes("could not find the table 'public.accounts'") || lower.includes("relation \"public.accounts\" does not exist");
-};
-
-const isMissingAccountMembersTable = (message: string) => {
-  const lower = message.toLowerCase();
-  return (
-    lower.includes("could not find the table 'public.account_members'") ||
-    lower.includes("relation \"public.account_members\" does not exist")
-  );
-};
+// Kind comes from family_members.kind (no Auth lookup). Null is treated as "human" and logged.
+function membershipKindOf(membership: FamilyMembershipRow, familyId: string, userId: string) {
+  const { kind, missing } = resolveStoredMemberKind(membership.kind);
+  if (missing) {
+    console.warn(`family_members.kind is null; treating as "human" (family ${familyId}, user ${userId}).`);
+  }
+  return kind;
+}
 
 export async function getRequestUser(request: Request): Promise<{
   user: User | null;
@@ -42,9 +39,9 @@ export async function getRequestUser(request: Request): Promise<{
 
   if (header?.toLowerCase().startsWith("bearer ")) {
     const token = header.slice(7).trim();
-    if (!token) return { user: null, error: "Missing bearer token." };
+    if (!token) return { user: null, error: "Falta o token de autenticação." };
     const { data, error } = await admin.auth.getUser(token);
-    if (error || !data.user) return { user: null, error: error?.message ?? "Invalid token." };
+    if (error || !data.user) return { user: null, error: toPublicError(error, "Token inválido.") };
     return { user: data.user, error: null };
   }
 
@@ -54,10 +51,10 @@ export async function getRequestUser(request: Request): Promise<{
       data: { user },
       error,
     } = await supabase.auth.getUser();
-    if (error || !user) return { user: null, error: "Not signed in." };
+    if (error || !user) return { user: null, error: "Sessão não iniciada." };
     return { user, error: null };
   } catch {
-    return { user: null, error: "Not signed in." };
+    return { user: null, error: "Sessão não iniciada." };
   }
 }
 
@@ -70,7 +67,7 @@ export async function getFamilyMembership(familyId: string, userId: string) {
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (res.error) return { data: null, error: res.error.message };
+  if (res.error) return { data: null, error: toPublicError(res.error) };
   return {
     data: (res.data as FamilyMembershipRow | null) ?? null,
     error: null,
@@ -80,7 +77,7 @@ export async function getFamilyMembership(familyId: string, userId: string) {
 export async function ensureFamilyMember(familyId: string, userId: string) {
   const membership = await getFamilyMembership(familyId, userId);
   if (membership.error) return { ok: false as const, status: 400, error: membership.error };
-  if (!membership.data) return { ok: false as const, status: 403, error: "Forbidden" };
+  if (!membership.data) return { ok: false as const, status: 403, error: "Acesso negado." };
   return { ok: true as const, membership: membership.data };
 }
 
@@ -88,15 +85,15 @@ export async function ensureFamilyOwner(familyId: string, userId: string) {
   const membership = await ensureFamilyMember(familyId, userId);
   if (!membership.ok) return membership;
   if (membership.membership.role !== "owner") {
-    return { ok: false as const, status: 403, error: "Only owners can perform this action." };
+    return { ok: false as const, status: 403, error: "Só os proprietários podem executar esta ação." };
   }
   return membership;
 }
 
 export async function getAccount(accountId: string) {
   const admin = supabaseAdmin();
-  const res = await admin.from("bank_accounts").select("id,family_id,name,balance").eq("id", accountId).maybeSingle();
-  if (res.error) return { data: null, error: res.error.message };
+  const res = await admin.from("bank_accounts").select("id,family_id,name").eq("id", accountId).maybeSingle();
+  if (res.error) return { data: null, error: toPublicError(res.error) };
   return { data: (res.data as AccountRow | null) ?? null, error: null };
 }
 
@@ -107,7 +104,7 @@ export async function getCategory(categoryId: string) {
     .select("id,family_id,name,type,affects_loan")
     .eq("id", categoryId)
     .maybeSingle();
-  if (res.error) return { data: null, error: res.error.message };
+  if (res.error) return { data: null, error: toPublicError(res.error) };
   return { data: (res.data as CategoryRow | null) ?? null, error: null };
 }
 
@@ -118,16 +115,19 @@ export async function getLoan(loanId: string) {
     .select("id,family_id,name,remaining_amount,total_amount")
     .eq("id", loanId)
     .maybeSingle();
-  if (res.error) return { data: null, error: res.error.message };
+  if (res.error) return { data: null, error: toPublicError(res.error) };
   return { data: (res.data as LoanRow | null) ?? null, error: null };
 }
 
+/**
+ * Visibility/ownership rows of `account_members` (account_id = bank_accounts.id since SQL 23).
+ * An account without rows is visible to every family member.
+ */
 export async function getAccountMembershipMap(accountIds: string[]) {
   const uniqueAccountIds = Array.from(new Set(accountIds.filter(Boolean)));
   if (!uniqueAccountIds.length) {
     return {
       map: new Map<string, Array<{ user_id: string; role: "owner" | "member" }>>(),
-      missingTable: false,
       error: null,
     };
   }
@@ -139,17 +139,9 @@ export async function getAccountMembershipMap(accountIds: string[]) {
     .in("account_id", uniqueAccountIds);
 
   if (res.error) {
-    if (isMissingAccountMembersTable(res.error.message)) {
-      return {
-        map: new Map<string, Array<{ user_id: string; role: "owner" | "member" }>>(),
-        missingTable: true,
-        error: null,
-      };
-    }
     return {
       map: new Map<string, Array<{ user_id: string; role: "owner" | "member" }>>(),
-      missingTable: false,
-      error: res.error.message,
+      error: toPublicError(res.error),
     };
   }
 
@@ -163,17 +155,15 @@ export async function getAccountMembershipMap(accountIds: string[]) {
 
   return {
     map,
-    missingTable: false,
     error: null,
   };
 }
 
 export async function getAccountVisibilityMap(accountIds: string[]) {
   const memberships = await getAccountMembershipMap(accountIds);
-  if (memberships.error || memberships.missingTable) {
+  if (memberships.error) {
     return {
       map: new Map<string, Set<string>>(),
-      missingTable: memberships.missingTable,
       error: memberships.error,
     };
   }
@@ -189,7 +179,6 @@ export async function getAccountVisibilityMap(accountIds: string[]) {
 
   return {
     map,
-    missingTable: false,
     error: null,
   };
 }
@@ -219,7 +208,7 @@ export async function getAccessibleAccountIds(
     const admin = supabaseAdmin();
     const accountsRes = await admin.from("bank_accounts").select("id").eq("family_id", familyId);
     if (accountsRes.error) {
-      return { accountIds: null, error: accountsRes.error.message };
+      return { accountIds: null, error: toPublicError(accountsRes.error) };
     }
     accountIds = (accountsRes.data ?? []).map((account) => account.id as string).filter(Boolean);
   }
@@ -227,18 +216,13 @@ export async function getAccessibleAccountIds(
   if (!accountIds.length) {
     return { accountIds: [] as string[], error: null };
   }
-  const membershipKind = verifiedMembership.kind === "system" ? "system" : "human";
-  const authUserKind = verifiedContext?.authUserKind ?? await getAuthUserKindById(userId);
-  if (membershipKind === "system" || authUserKind === "system") {
+  if (membershipKindOf(verifiedMembership, familyId, userId) === "system") {
     return { accountIds, error: null };
   }
 
   const visibility = await getAccountVisibilityMap(accountIds);
   if (visibility.error) {
     return { accountIds: null, error: visibility.error };
-  }
-  if (visibility.missingTable) {
-    return { accountIds, error: null };
   }
 
   const allowed = accountIds.filter((accountId) => {
@@ -250,32 +234,56 @@ export async function getAccessibleAccountIds(
   return { accountIds: allowed, error: null };
 }
 
-export async function ensureAccountAccess(familyId: string, userId: string, accountId: string) {
-  const access = await getAccessibleAccountIds(familyId, userId);
-  if (access.error || !access.accountIds) {
-    return { ok: false as const, status: 400, error: access.error ?? "Failed to load account access." };
-  }
-  if (!access.accountIds.includes(accountId)) {
-    return { ok: false as const, status: 403, error: "You do not have access to this account." };
+/**
+ * Write paths (new transactions, recurring, goals, loans, CSV import, transfer destinations) must not
+ * touch an archived account (SQL 27/29). Answers 404 as if the account did not exist.
+ * getAccessibleAccountIds deliberately still lists archived accounts: it is the visibility check for
+ * reading history (transaction list, export, dashboard totals), which must keep their old movements.
+ */
+export async function ensureAccountsActive(accountIds: Array<string | null | undefined>) {
+  const ids = Array.from(new Set(accountIds.filter((id): id is string => Boolean(id))));
+  if (!ids.length) return { ok: true as const };
+  const admin = supabaseAdmin();
+  const res = await admin.from("bank_accounts").select("id,archived_at").in("id", ids);
+  if (res.error) return { ok: false as const, status: 400, error: toPublicError(res.error) };
+  const rows = (res.data ?? []) as Array<{ id: string; archived_at: string | null }>;
+  if (rows.some((row) => row.archived_at)) {
+    return { ok: false as const, status: 404, error: "Conta não encontrada." };
   }
   return { ok: true as const };
 }
 
-export async function ensureAccountOwner(familyId: string, userId: string, accountId: string) {
+export async function ensureAccountAccess(familyId: string, userId: string, accountId: string) {
+  const access = await getAccessibleAccountIds(familyId, userId);
+  if (access.error || !access.accountIds) {
+    return { ok: false as const, status: 400, error: access.error ?? "Não foi possível carregar o acesso às contas." };
+  }
+  if (!access.accountIds.includes(accountId)) {
+    return { ok: false as const, status: 403, error: "Não tem acesso a esta conta." };
+  }
+  return { ok: true as const };
+}
+
+export async function ensureAccountOwner(
+  familyId: string,
+  userId: string,
+  accountId: string,
+  deniedMessage = "Só os proprietários da conta podem alterar a visibilidade da conta.",
+  options: { allowSystem?: boolean } = {}
+) {
+  const allowSystem = options.allowSystem ?? true;
   const familyMembership = await getFamilyMembership(familyId, userId);
   if (familyMembership.error) {
     return { ok: false as const, status: 400, error: familyMembership.error };
   }
   if (!familyMembership.data) {
-    return { ok: false as const, status: 403, error: "Forbidden" };
+    return { ok: false as const, status: 403, error: "Acesso negado." };
   }
-  const membershipKind = familyMembership.data.kind === "system" ? "system" : "human";
-  const authUserKind = await getAuthUserKindById(userId);
-  if (membershipKind === "system" || authUserKind === "system") {
-    if (familyMembership.data.role === "owner") {
+  if (membershipKindOf(familyMembership.data, familyId, userId) === "system") {
+    if (allowSystem && familyMembership.data.role === "owner") {
       return { ok: true as const };
     }
-    return { ok: false as const, status: 403, error: "Only account owners can change account visibility." };
+    return { ok: false as const, status: 403, error: deniedMessage };
   }
 
   const memberships = await getAccountMembershipMap([accountId]);
@@ -283,53 +291,14 @@ export async function ensureAccountOwner(familyId: string, userId: string, accou
     return { ok: false as const, status: 400, error: memberships.error };
   }
 
-  if (memberships.missingTable) {
-    return ensureFamilyOwner(familyId, userId);
-  }
-
   const rows = memberships.map.get(accountId) ?? [];
-  if (!rows.length) {
+  if (!rows.some((row) => row.role === "owner")) {
     return ensureFamilyOwner(familyId, userId);
   }
 
   const isOwner = rows.some((row) => row.user_id === userId && row.role === "owner");
   if (!isOwner) {
-    return { ok: false as const, status: 403, error: "Only account owners can change account visibility." };
-  }
-
-  return { ok: true as const };
-}
-
-export async function ensureLegacyAccountForBankAccount(bankAccountId: string) {
-  const account = await getAccount(bankAccountId);
-  if (account.error || !account.data) {
-    return { ok: false as const, error: account.error ?? "Bank account not found." };
-  }
-
-  const admin = supabaseAdmin();
-  const existing = await admin.from("accounts").select("id").eq("id", bankAccountId).maybeSingle();
-  if (existing.error) {
-    if (isMissingAccountsTable(existing.error.message)) return { ok: true as const };
-    return { ok: false as const, error: existing.error.message };
-  }
-  if (existing.data) return { ok: true as const };
-
-  let insert = await admin.from("accounts").insert({
-    id: bankAccountId,
-    name: account.data.name,
-    type: "personal",
-  });
-  if (insert.error) {
-    if (isMissingAccountsTable(insert.error.message)) return { ok: true as const };
-    insert = await admin.from("accounts").insert({
-      id: bankAccountId,
-      name: account.data.name,
-    });
-    if (insert.error) {
-      if (isMissingAccountsTable(insert.error.message)) return { ok: true as const };
-      if (insert.error.message.toLowerCase().includes("duplicate key")) return { ok: true as const };
-      return { ok: false as const, error: insert.error.message };
-    }
+    return { ok: false as const, status: 403, error: deniedMessage };
   }
 
   return { ok: true as const };
@@ -340,10 +309,7 @@ export function asNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+/** T404: today's calendar date in Europe/Lisbon (same "today" as SQL 22), not the server's local zone. */
 export function todayIsoDate() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return todayInTimeZone();
 }

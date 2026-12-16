@@ -1,28 +1,60 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  ensureAccountAccess,
   ensureAccountOwner,
   ensureFamilyMember,
-  ensureLegacyAccountForBankAccount,
   getAccount,
   getAccountMembershipMap,
   getAccessibleAccountIds,
   getRequestUser,
 } from "@/lib/api-auth";
+import { activeAccounts } from "@/lib/account-filter";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toErrorResponse, toPublicError } from "@/lib/http/errors";
+import { INVALID_JSON_MESSAGE, parseJsonBody, parseWithSchema, type ParseResult } from "@/lib/validation/parse";
+import {
+  BALANCE_NOT_MANAGED_MESSAGE,
+  createAccountSchema,
+  deleteAccountSchema,
+  hasBalanceField,
+  updateAccountSchema,
+} from "@/lib/validation/accounts";
+import type { z } from "zod";
 
 type FamilyUserRow = { id: string; user_id: string | null; role: "owner" | "member" | null; name: string | null };
-type AccountPayload = { id: string; name: string; balance: number; visible_user_ids: string[]; owner_user_ids: string[] };
-type AccountUpdateRow = { id: string; family_id: string; name: string; balance: number | string | null };
+// Balances are not exposed nor managed by the API (the DB keeps maintaining them internally).
+type AccountPayload = { id: string; name: string; visible_user_ids: string[]; owner_user_ids: string[] };
+type AccountUpdateRow = { id: string; family_id: string; name: string };
+
+/** Like parseJsonBody, but a `balance` field gets its own clear 400 (balances are not managed by the app). */
+async function parseAccountBody<T extends z.ZodType>(request: Request, schema: T): Promise<ParseResult<z.infer<T>>> {
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return { ok: false, response: Response.json({ error: INVALID_JSON_MESSAGE, fields: [] }, { status: 400 }) };
+  }
+  if (hasBalanceField(raw)) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: BALANCE_NOT_MANAGED_MESSAGE, fields: [{ path: "balance", message: BALANCE_NOT_MANAGED_MESSAGE }] },
+        { status: 400 }
+      ),
+    };
+  }
+  return parseWithSchema(schema, raw);
+}
 
 export async function GET(request: NextRequest) {
   const familyId = request.nextUrl.searchParams.get("familyId");
   if (!familyId) {
-    return NextResponse.json({ error: "familyId is required." }, { status: 400 });
+    return NextResponse.json({ error: "O identificador da família é obrigatório." }, { status: 400 });
   }
 
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
   const membership = await ensureFamilyMember(familyId, user.id);
@@ -34,25 +66,31 @@ export async function GET(request: NextRequest) {
   const [accountsRes, familyUsersRes] = await Promise.all([
     admin
       .from("bank_accounts")
-      .select("id,name,balance")
+      .select("id,name,archived_at")
       .eq("family_id", familyId)
       .order("created_at", { ascending: true }),
     admin.from("family_members").select("id,user_id,role,name").eq("family_id", familyId),
   ]);
 
   if (accountsRes.error) {
-    return NextResponse.json({ error: accountsRes.error.message }, { status: 400 });
+    return toErrorResponse(accountsRes.error, { status: 400 });
   }
   if (familyUsersRes.error) {
-    return NextResponse.json({ error: familyUsersRes.error.message }, { status: 400 });
+    return toErrorResponse(familyUsersRes.error, { status: 400 });
   }
 
-  const accountRows = (accountsRes.data ?? []) as Array<{ id: string; name: string; balance: number | string | null }>;
+  const includeArchived = request.nextUrl.searchParams.get("includeArchived") === "1";
+  const allRows = (accountsRes.data ?? []) as Array<{
+    id: string;
+    name: string;
+    archived_at: string | null;
+  }>;
+  const accountRows = includeArchived ? allRows : activeAccounts(allRows);
   const accountIds = accountRows.map((account) => account.id);
 
   const access = await getAccessibleAccountIds(familyId, user.id);
   if (access.error || !access.accountIds) {
-    return NextResponse.json({ error: access.error ?? "Failed to load account access." }, { status: 400 });
+    return NextResponse.json({ error: access.error ?? "Não foi possível carregar o acesso às contas." }, { status: 400 });
   }
   const allowedSet = new Set(access.accountIds);
 
@@ -87,7 +125,6 @@ export async function GET(request: NextRequest) {
       return {
         id: account.id,
         name: account.name,
-        balance: Number(account.balance ?? 0),
         visible_user_ids: visibleUserIds,
         owner_user_ids: dedupedOwnerIds.length ? dedupedOwnerIds : fallbackOwnerIds,
       };
@@ -99,22 +136,12 @@ export async function GET(request: NextRequest) {
 export async function POST(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    familyId?: string;
-    name?: string;
-    balance?: number;
-  };
-
-  const familyId = (payload.familyId ?? "").trim();
-  const name = (payload.name ?? "").trim();
-  const balance = Number(payload.balance ?? 0);
-
-  if (!familyId || !name) {
-    return NextResponse.json({ error: "familyId and name are required." }, { status: 400 });
-  }
+  const parsed = await parseAccountBody(request, createAccountSchema);
+  if (!parsed.ok) return parsed.response;
+  const { familyId, name } = parsed.data;
 
   const membership = await ensureFamilyMember(familyId, user.id);
   if (!membership.ok) {
@@ -124,23 +151,14 @@ export async function POST(request: Request) {
   const admin = supabaseAdmin();
   const insert = await admin
     .from("bank_accounts")
-    .insert({ family_id: familyId, name, balance })
-    .select("id,name,balance,family_id")
+    .insert({ family_id: familyId, name })
+    .select("id,name,family_id")
     .single();
 
   if (insert.error || !insert.data) {
-    return NextResponse.json({ error: insert.error?.message ?? "Failed to create account." }, { status: 400 });
+    return toErrorResponse(insert.error, { status: 400, publicMessage: "Não foi possível criar a conta." });
   }
   const createdAccount = insert.data as AccountUpdateRow;
-
-  const legacyAccount = await ensureLegacyAccountForBankAccount(createdAccount.id);
-  if (!legacyAccount.ok) {
-    await admin.from("bank_accounts").delete().eq("id", createdAccount.id);
-    return NextResponse.json(
-      { error: `Account created but visibility bootstrap failed: ${legacyAccount.error}` },
-      { status: 400 }
-    );
-  }
 
   const ownerInsert = await admin.from("account_members").insert({
     account_id: createdAccount.id,
@@ -149,9 +167,8 @@ export async function POST(request: Request) {
   });
   if (ownerInsert.error) {
     await admin.from("bank_accounts").delete().eq("id", createdAccount.id);
-    await admin.from("accounts").delete().eq("id", createdAccount.id);
     return NextResponse.json(
-      { error: `Account created but owner visibility bootstrap failed: ${ownerInsert.error.message}` },
+      { error: `Conta criada, mas falhou a configuração da visibilidade do proprietário: ${toPublicError(ownerInsert.error)}` },
       { status: 400 }
     );
   }
@@ -162,35 +179,19 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as {
-    accountId?: string;
-    name?: string;
-    balance?: number;
-    visible_user_ids?: string[];
-    owner_user_ids?: string[];
-  };
-
-  const accountId = (payload.accountId ?? "").trim();
-  const name = payload.name?.trim();
-  const balance = payload.balance;
-  const visibleUserIdsRaw = payload.visible_user_ids;
-  const ownerUserIdsRaw = payload.owner_user_ids;
-  const hasVisibilityUpdate = Array.isArray(visibleUserIdsRaw);
-  const hasOwnerUpdate = Array.isArray(ownerUserIdsRaw);
+  const parsed = await parseAccountBody(request, updateAccountSchema);
+  if (!parsed.ok) return parsed.response;
+  const { accountId, name, visible_user_ids: visibleUserIdsRaw, owner_user_ids: ownerUserIdsRaw } = parsed.data;
+  const hasVisibilityUpdate = visibleUserIdsRaw !== undefined;
+  const hasOwnerUpdate = ownerUserIdsRaw !== undefined;
   const hasAccessUpdate = hasVisibilityUpdate || hasOwnerUpdate;
-  if (!accountId) {
-    return NextResponse.json({ error: "accountId is required." }, { status: 400 });
-  }
-  if (!name && balance === undefined && !hasAccessUpdate) {
-    return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
-  }
 
   const account = await getAccount(accountId);
   if (account.error || !account.data) {
-    return NextResponse.json({ error: account.error ?? "Account not found." }, { status: 404 });
+    return NextResponse.json({ error: account.error ?? "Conta não encontrada." }, { status: 404 });
   }
 
   const membership = await ensureFamilyMember(account.data.family_id, user.id);
@@ -198,23 +199,21 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: membership.error }, { status: membership.status });
   }
 
+  if (name) {
+    const accessCheck = await ensureAccountAccess(account.data.family_id, user.id, accountId);
+    if (!accessCheck.ok) {
+      return NextResponse.json({ error: accessCheck.error }, { status: accessCheck.status });
+    }
+  }
+
   const updatePayload: Record<string, unknown> = {};
   if (name) updatePayload.name = name;
-  if (balance !== undefined) updatePayload.balance = Number(balance);
 
   const admin = supabaseAdmin();
   if (hasAccessUpdate) {
     const ownerCheck = await ensureAccountOwner(account.data.family_id, user.id, accountId);
     if (!ownerCheck.ok) {
       return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
-    }
-
-    const legacyAccount = await ensureLegacyAccountForBankAccount(accountId);
-    if (!legacyAccount.ok) {
-      return NextResponse.json(
-        { error: `Could not sync account visibility mapping: ${legacyAccount.error}` },
-        { status: 400 }
-      );
     }
 
     const [familyUsersRes, currentMembersRes] = await Promise.all([
@@ -226,10 +225,10 @@ export async function PATCH(request: Request) {
       admin.from("account_members").select("user_id,role").eq("account_id", accountId),
     ]);
     if (familyUsersRes.error) {
-      return NextResponse.json({ error: familyUsersRes.error.message }, { status: 400 });
+      return toErrorResponse(familyUsersRes.error, { status: 400 });
     }
     if (currentMembersRes.error) {
-      return NextResponse.json({ error: currentMembersRes.error.message }, { status: 400 });
+      return toErrorResponse(currentMembersRes.error, { status: 400 });
     }
 
     const currentVisibleUserIds = Array.from(
@@ -268,24 +267,24 @@ export async function PATCH(request: Request) {
 
     const validUserIds = new Set((familyUsersRes.data ?? []).map((row) => row.user_id as string));
     if (!visibleUserIds.length) {
-      return NextResponse.json({ error: "Select at least one user for visibility." }, { status: 400 });
+      return NextResponse.json({ error: "Selecione pelo menos um utilizador com acesso." }, { status: 400 });
     }
     if (visibleUserIds.some((memberId) => !validUserIds.has(memberId))) {
-      return NextResponse.json({ error: "One or more selected users are not in this family." }, { status: 400 });
+      return NextResponse.json({ error: "Um ou mais utilizadores selecionados não pertencem a esta família." }, { status: 400 });
     }
     if (ownerUserIds.some((memberId) => !validUserIds.has(memberId))) {
-      return NextResponse.json({ error: "One or more selected owners are not in this family." }, { status: 400 });
+      return NextResponse.json({ error: "Um ou mais proprietários selecionados não pertencem a esta família." }, { status: 400 });
     }
     if (!ownerUserIds.length) {
-      return NextResponse.json({ error: "Each account must have at least one owner." }, { status: 400 });
+      return NextResponse.json({ error: "Cada conta tem de ter pelo menos um proprietário." }, { status: 400 });
     }
     if (ownerUserIds.some((memberId) => !visibleUserIds.includes(memberId))) {
-      return NextResponse.json({ error: "All owners must also be visible on this account." }, { status: 400 });
+      return NextResponse.json({ error: "Todos os proprietários também têm de ter acesso a esta conta." }, { status: 400 });
     }
 
     const removeRes = await admin.from("account_members").delete().eq("account_id", accountId);
     if (removeRes.error) {
-      return NextResponse.json({ error: removeRes.error.message }, { status: 400 });
+      return toErrorResponse(removeRes.error, { status: 400 });
     }
 
     const ownerSet = new Set(ownerUserIds);
@@ -296,7 +295,7 @@ export async function PATCH(request: Request) {
     }));
     const insertRes = await admin.from("account_members").insert(insertRows);
     if (insertRes.error) {
-      return NextResponse.json({ error: insertRes.error.message }, { status: 400 });
+      return toErrorResponse(insertRes.error, { status: 400 });
     }
   }
 
@@ -306,11 +305,11 @@ export async function PATCH(request: Request) {
       .from("bank_accounts")
       .update(updatePayload)
       .eq("id", accountId)
-      .select("id,name,balance,family_id")
+      .select("id,name,family_id")
       .single();
 
     if (update.error || !update.data) {
-      return NextResponse.json({ error: update.error?.message ?? "Failed to update account." }, { status: 400 });
+      return toErrorResponse(update.error, { status: 400, publicMessage: "Não foi possível atualizar a conta." });
     }
     updatedAccount = update.data as AccountUpdateRow;
   }
@@ -324,10 +323,10 @@ export async function PATCH(request: Request) {
     admin.from("account_members").select("user_id,role").eq("account_id", accountId),
   ]);
   if (familyUsersRes.error) {
-    return NextResponse.json({ error: familyUsersRes.error.message }, { status: 400 });
+    return toErrorResponse(familyUsersRes.error, { status: 400 });
   }
   if (accountMembersRes.error) {
-    return NextResponse.json({ error: accountMembersRes.error.message }, { status: 400 });
+    return toErrorResponse(accountMembersRes.error, { status: 400 });
   }
   const fallbackVisibleIds = Array.from(new Set((familyUsersRes.data ?? []).map((row) => row.user_id as string)));
   const accountRows = (accountMembersRes.data ?? []).filter((row) => Boolean(row.user_id));
@@ -344,7 +343,6 @@ export async function PATCH(request: Request) {
       id: updatedAccount.id,
       family_id: updatedAccount.family_id,
       name: updatedAccount.name,
-      balance: Number(updatedAccount.balance ?? 0),
       visible_user_ids: visibleUserIds,
       owner_user_ids: ownerUserIds.length ? ownerUserIds : fallbackOwnerIds,
     },
@@ -354,18 +352,16 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error: userError } = await getRequestUser(request);
   if (!user) {
-    return NextResponse.json({ error: userError ?? "Not signed in." }, { status: 401 });
+    return NextResponse.json({ error: userError ?? "Sessão não iniciada." }, { status: 401 });
   }
 
-  const payload = (await request.json().catch(() => ({}))) as { accountId?: string };
-  const accountId = (payload.accountId ?? "").trim();
-  if (!accountId) {
-    return NextResponse.json({ error: "accountId is required." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(request, deleteAccountSchema);
+  if (!parsed.ok) return parsed.response;
+  const { accountId } = parsed.data;
 
   const account = await getAccount(accountId);
   if (account.error || !account.data) {
-    return NextResponse.json({ error: account.error ?? "Account not found." }, { status: 404 });
+    return NextResponse.json({ error: account.error ?? "Conta não encontrada." }, { status: 404 });
   }
 
   const membership = await ensureFamilyMember(account.data.family_id, user.id);
@@ -373,10 +369,21 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: membership.error }, { status: membership.status });
   }
 
+  const ownerCheck = await ensureAccountOwner(
+    account.data.family_id,
+    user.id,
+    accountId,
+    "Só os proprietários da conta a podem eliminar.",
+    { allowSystem: false }
+  );
+  if (!ownerCheck.ok) {
+    return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
+  }
+
   const admin = supabaseAdmin();
   const del = await admin.from("bank_accounts").delete().eq("id", accountId);
   if (del.error) {
-    return NextResponse.json({ error: del.error.message }, { status: 400 });
+    return toErrorResponse(del.error, { status: 400 });
   }
 
   return NextResponse.json({ success: true });

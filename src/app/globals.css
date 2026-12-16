@@ -792,6 +792,7 @@ ol.card.divide-y > li {
 }
 
 .select-option:hover,
+.select-option[data-focused="true"],
 .select-option[data-active="true"] {
   color: var(--foreground) !important;
   background: var(--surface-muted) !important;
@@ -1264,11 +1265,38 @@ h3 {
   }
 }
 
+/*
+ * Desktop: the fixed rail (17rem) is reserved on the shell, not inside <main>, so a page's
+ * max-w-* is the width of its content and the content is centred in the area beside the rail.
+ * (With the rail inside main's padding, a max-w-xl page was only ~15rem wide on a PC.)
+ */
 @media (min-width: 1024px) {
+  .app-shell {
+    position: relative;
+    padding-left: 17rem;
+  }
+
+  /* The rail colour also runs down the shell, so the sidebar never ends mid-page (tall pages, stitched screenshots). */
+  .app-shell::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 17rem;
+    background: #11131a;
+    pointer-events: none;
+  }
+
+  .app-rail {
+    top: 0;
+    bottom: 0;
+    height: 100dvh;
+    overflow-y: auto;
+  }
+
   .app-main {
     padding-top: 2.5rem;
     padding-right: 2.5rem;
-    padding-left: 18.5rem;
+    padding-left: 2.5rem;
   }
 }
 
@@ -1346,7 +1374,8 @@ button.card:hover {
 }
 
 .btn {
-  min-height: 2.65rem;
+  /* 44px: minimum touch target (WCAG 2.5.5 / Apple HIG). */
+  min-height: 2.75rem;
   border-radius: 10px !important;
   font-size: 0.86rem;
   font-weight: 650;
@@ -1481,7 +1510,7 @@ form.card > p:first-child {
 
 .chip-toggle,
 .ledger-filter {
-  min-height: 2.4rem;
+  min-height: 2.75rem;
   padding: 0.42rem 0.78rem;
   border-color: var(--border);
   background: var(--surface);
@@ -1751,7 +1780,7 @@ ol.card.divide-y {
 }
 
 .app-rail {
-  width: 15.5rem !important;
+  width: 17rem !important;
   color: #e8ebf2;
   border-right: 1px solid #232630;
   background: #11131a;
@@ -1784,7 +1813,7 @@ ol.card.divide-y {
 }
 
 .app-nav-link {
-  min-height: 2.7rem;
+  min-height: 2.75rem;
   padding: 0.65rem 0.78rem;
   color: #aab2c1;
   border: 0;
@@ -1920,4 +1949,104 @@ html.dark .text-emerald-700,
 html.dark .text-emerald-400,
 html.dark .text-emerald-300 {
   color: var(--moss) !important;
+}
+
+/* Responsive helpers ------------------------------------------------------ */
+
+/* A table that scrolls inside its own box on small screens, never the page. */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Long words, e-mails and ids must wrap rather than widen the page at 320px. */
+.app-main {
+  overflow-wrap: break-word;
+}
+
+/*
+ * Dashboard, by order of interest. DOM order = phone order = screen-reader order:
+ * tabs, hero (spent / available), por categoria, recorrentes, pago com poupanças, poupanças,
+ * entrou, evolução, análise. From 768px two columns, from 1280px six tracks:
+ *   hero (full) / categorias 2/3 + recorrentes 1/3 / poupanças pagas, poupanças, entrou (thirds) /
+ *   evolução (full) / análise (full).
+ * Cards of the same row stretch to the row height (no holes); long lists use "Ver mais".
+ */
+.dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.dash-grid > * {
+  min-width: 0;
+}
+
+.dash-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.dash-card > section {
+  flex: 1 1 auto;
+}
+
+/* Category rows: as many columns as fit (one in narrow cards, two or more in wide ones). */
+.dash-cat-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.875rem 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .dash-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-tabs {
+    grid-column: 1 / -1;
+    justify-self: start;
+    width: 100%;
+    max-width: 36rem;
+  }
+
+  .dash-hero,
+  .dash-cats,
+  .dash-six,
+  .dash-analysis {
+    grid-column: 1 / -1;
+  }
+
+  /* Year view has no recorrentes: poupanças pagas | poupanças, then entrou across. */
+  .dash-grid[data-period="year"] .dash-income {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1280px) {
+  .dash-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .dash-cats { grid-column: span 4; }
+  .dash-pending,
+  .dash-fromsav,
+  .dash-savings,
+  .dash-income,
+  .dash-grid[data-period="year"] .dash-income {
+    grid-column: span 2;
+  }
+
+  .dash-grid[data-period="year"] .dash-cats {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Dark mode: the selected tab / period stands out from the dark surface (it was #1B1F2A on dark). */
+.dark .dash-tabs [aria-selected="true"],
+.dark .dash-seg [aria-pressed="true"] {
+  background: #e8eaf0;
+  color: #1b1f2a;
 }
