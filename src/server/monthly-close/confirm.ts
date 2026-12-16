@@ -5,6 +5,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   mapConfirmMonthlyCloseRpcError,
   mapVoidMonthlyCloseRpcError,
+  monthlyCloseRpcErrorCode,
   type RpcCaller,
 } from "@/server/finance/rpc-errors";
 import { MonthlyCloseError, throwDbError } from "./errors";
@@ -118,7 +119,8 @@ export async function confirmClose(
   });
   if (error) {
     const mapped = mapConfirmMonthlyCloseRpcError(error);
-    throw new MonthlyCloseError(mapped.status, mapped.message, mapped.kind === "known" ? undefined : error);
+    if (mapped.kind === "known") throw new MonthlyCloseError(mapped.status, mapped.message, undefined, monthlyCloseRpcErrorCode(error));
+    throw new MonthlyCloseError(mapped.kind === "unexpected" ? 500 : mapped.status, mapped.message, error);
   }
   const closeId = (data as { close_id?: string } | null)?.close_id;
   if (!closeId) {
@@ -138,7 +140,8 @@ export async function voidClose(ctx: { userId: string; familyId: string }, close
   });
   if (error) {
     const mapped = mapVoidMonthlyCloseRpcError(error);
-    throw new MonthlyCloseError(mapped.status, mapped.message, mapped.kind === "known" ? undefined : error);
+    if (mapped.kind === "known") throw new MonthlyCloseError(mapped.status, mapped.message, undefined, monthlyCloseRpcErrorCode(error));
+    throw new MonthlyCloseError(mapped.kind === "unexpected" ? 500 : mapped.status, mapped.message, error);
   }
   return { closeId };
 }

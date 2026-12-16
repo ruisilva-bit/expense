@@ -13,6 +13,7 @@ import {
   type DashboardTxRow,
 } from "@/lib/dashboard-month";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
+import { applyGoalQuery, dashboardGoalsQuery } from "@/lib/goal-queries";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { filterHumanMembers } from "@/lib/member-kind";
 import type { CloseAccountRule } from "@/lib/monthly-close";
@@ -248,9 +249,10 @@ export async function GET(request: NextRequest) {
     return toErrorResponse(error, { status: 400 });
   }
 
+  // goals has no family_id column: they are scoped by their account (the active accessible accounts).
   const [goalsRes, recurringRes, loansRes] = (await Promise.all([
     activeIds.length
-      ? admin.from("goals").select("id,name,current_amount,bank_account_id,account_id").eq("family_id", familyId)
+      ? applyGoalQuery(admin.from("goals"), dashboardGoalsQuery(activeIds))
       : Promise.resolve({ data: [], error: null }),
     scopeIds.length
       ? admin

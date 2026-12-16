@@ -1,6 +1,7 @@
 import "server-only";
 import type { CloseAccountRule, CloseEvent, CloseGoal, CloseIncomeInput, ClosePlan, ClosePlanInput } from "@/lib/monthly-close";
 import { storedLinesToCloseLines, type StoredCloseLine } from "@/lib/close-view";
+import { applyGoalQuery, closeGoalsQuery } from "@/lib/goal-queries";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { MonthlyCloseError, throwDbError } from "./errors";
 
@@ -75,14 +76,8 @@ export async function loadCloseInput(familyId: string, month: string): Promise<L
   let goals: CloseGoal[] = [];
   if (shared) {
     const [goalRows, goalRuleRows] = await Promise.all([
-      rows(
-        db
-          .from("goals")
-          .select("id,name,current_amount,target_amount,deadline,is_annual")
-          .eq("family_id", familyId)
-          .eq("bank_account_id", shared.accountId),
-        "Não foi possível carregar as poupanças.",
-      ),
+      // goals has no family_id: the shared account (already checked to be of the family) scopes them.
+      rows(applyGoalQuery(db.from("goals"), closeGoalsQuery(shared.accountId)), "Não foi possível carregar as poupanças."),
       rows(
         db.from("monthly_close_goal_rules").select("goal_id,fixed_amount").eq("family_id", familyId),
         "Não foi possível carregar as regras das poupanças.",
@@ -195,7 +190,7 @@ async function loadPreviousIncomes(
   return out;
 }
 
-/** Lines of a confirmed close, as a read-only plan (cents). Keys are rebuilt as `computeClosePlan` makes them. */
+/** Lines of a confirmed close, as a read-only plan (cents). Keys are the ones stored with each line. */
 export async function loadClosedPlan(familyId: string, closeId: string): Promise<ClosePlan | null> {
   const db = supabaseAdmin();
   const closes = await rows(

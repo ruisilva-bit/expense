@@ -1,4 +1,6 @@
 import "server-only";
+import { applyGoalQuery, goalsByIdQuery, rulesGoalsQuery } from "@/lib/goal-queries";
+import { goalAccountId, type GoalAccountRef } from "@/lib/goal-scope";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { RulesPutInput } from "@/lib/validation/monthly-close";
 import { MonthlyCloseError, throwDbError } from "./errors";
@@ -39,11 +41,9 @@ export async function getRules(familyId: string): Promise<CloseRules> {
     rows(db.from("monthly_close_settings").select("remainder_goal_id,events_goal_id").eq("family_id", familyId), "Não foi possível carregar as definições."),
   ]);
   const shared = accounts.find((a) => a.owner_member_id == null);
+  // goals has no family_id: the shared account (of this family) scopes them.
   const goals = shared
-    ? await rows(
-        db.from("goals").select("id,name,deadline,is_annual").eq("family_id", familyId).eq("bank_account_id", String(shared.id)),
-        "Não foi possível carregar as poupanças.",
-      )
+    ? await rows(applyGoalQuery(db.from("goals"), rulesGoalsQuery(String(shared.id))), "Não foi possível carregar as poupanças.")
     : [];
   const accRule = new Map(accountRules.map((r) => [String(r.bank_account_id), euros(r.fixed_amount)]));
   const goalRule = new Map(goalRules.map((r) => [String(r.goal_id), euros(r.fixed_amount)]));
@@ -79,11 +79,21 @@ export async function putRules(familyId: string, input: RulesPutInput): Promise<
     );
     if (found.length !== new Set(accountIds).size) throw new MonthlyCloseError(400, "Conta bancária não encontrada ou arquivada.");
   }
-  const foundGoals = await rows(
-    db.from("goals").select("id").eq("family_id", familyId).in("id", goalIds),
-    "Não foi possível validar as poupanças.",
-  );
-  if (foundGoals.length !== goalIds.length) throw new MonthlyCloseError(400, "Poupança não encontrada.");
+  // goals has no family_id: each goal's account (bank_account_id, legacy account_id) must be of the family.
+  const foundGoals = await rows(applyGoalQuery(db.from("goals"), goalsByIdQuery(goalIds)), "Não foi possível validar as poupanças.");
+  const goalAccounts = [...new Set(foundGoals.map((g) => goalAccountId(g as GoalAccountRef)).filter((id): id is string => id !== null))];
+  const familyAccounts = goalAccounts.length
+    ? await rows(
+        db.from("bank_accounts").select("id").eq("family_id", familyId).in("id", goalAccounts),
+        "Não foi possível validar as poupanças.",
+      )
+    : [];
+  const familyAccountIds = new Set(familyAccounts.map((a) => String(a.id)));
+  const validGoals = foundGoals.filter((g) => {
+    const accountId = goalAccountId(g as GoalAccountRef);
+    return accountId !== null && familyAccountIds.has(accountId);
+  });
+  if (validGoals.length !== goalIds.length) throw new MonthlyCloseError(400, "Poupança não encontrada.");
 
   // Order matters (no transaction): upsert the new rows, delete only the stale ones, settings last.
   // A failure leaves the old rules or a superset of them, never an empty set.

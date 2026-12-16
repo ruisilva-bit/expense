@@ -32,16 +32,21 @@ type DbError = { code?: string | null; message?: string } | null;
 
 const NOT_INSTALLED = "O fecho mensal ainda não está instalado. Nenhum valor foi alterado.";
 
-/** Throws a MonthlyCloseError for a PostgREST error (503 when the SQL 27 tables are missing). */
-export function throwDbError(error: DbError, fallback: string): never {
+/** "Object does not exist" codes: Postgres undefined column / table, PostgREST schema cache misses. */
+const MISSING_CODES = new Set(["42703", "42P01", "PGRST202", "PGRST204", "PGRST205"]);
+/** What SQL 27-30 add. Only a missing object of ours means "not installed"; any other is a bug. */
+const OUR_OBJECTS = ["monthly_close", "owner_member_id", "archived_at", "reference_month", "is_annual", "annual_since"];
+
+/** not_installed: a SQL 27-30 object is missing (503). unexpected: anything else (500, logged). */
+export function classifyDbError(error: DbError): "not_installed" | "unexpected" {
   const message = (error?.message ?? "").toLowerCase();
-  const missing =
-    error?.code === "42P01" ||
-    error?.code === "PGRST205" ||
-    error?.code === "42703" ||
-    message.includes("monthly_close") ||
-    message.includes("owner_member_id") ||
-    message.includes("archived_at");
-  if (missing) throw new MonthlyCloseError(503, NOT_INSTALLED, error);
-  throw new MonthlyCloseError(400, fallback, error);
+  const code = error?.code ?? "";
+  if (MISSING_CODES.has(code) && OUR_OBJECTS.some((name) => message.includes(name))) return "not_installed";
+  return "unexpected";
+}
+
+/** Throws a MonthlyCloseError for a PostgREST error: 503 when SQL 27-30 is missing, else 500 with the cause. */
+export function throwDbError(error: DbError, fallback: string): never {
+  if (classifyDbError(error) === "not_installed") throw new MonthlyCloseError(503, NOT_INSTALLED, error);
+  throw new MonthlyCloseError(500, fallback, error ?? new Error(fallback));
 }

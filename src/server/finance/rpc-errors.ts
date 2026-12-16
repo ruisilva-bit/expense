@@ -287,3 +287,14 @@ export function mapVoidMonthlyCloseRpcError(error: RpcErrorLike): MappedRpcError
     fallbackMessage: "Não foi possível anular o fecho mensal.",
   });
 }
+
+/**
+ * The stable key of a known monthly close error (HF4xx + a key we document), to answer as `code`
+ * (docs/agent-api.md). Null for anything else.
+ */
+export function monthlyCloseRpcErrorCode(error: RpcErrorLike): string | null {
+  const code = typeof error?.code === "string" ? error.code : null;
+  const key = (error?.message ?? "").trim();
+  if (!code || !RPC_ERROR_STATUS[code]) return null;
+  return Object.prototype.hasOwnProperty.call(MONTHLY_CLOSE_MESSAGES, key) ? key : null;
+}
