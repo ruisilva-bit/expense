@@ -1980,6 +1980,21 @@ html.dark .text-emerald-300 {
   min-width: 0;
 }
 
+/* Column wrappers are transparent below 1280px: blocks are placed by order / grid areas. */
+.dash-col {
+  display: contents;
+}
+
+.dash-tabs { order: 0; }
+.dash-hero { order: 1; }
+.dash-avail { order: 2; }
+.dash-cats { order: 3; }
+.dash-pending { order: 4; }
+.dash-savings { order: 5; }
+.dash-income { order: 6; }
+.dash-six { order: 7; }
+.dash-analysis { order: 8; }
+
 @media (min-width: 768px) {
   .dash-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2004,6 +2019,8 @@ html.dark .text-emerald-300 {
       "analysis analysis";
   }
 
+  /* Spare height from a tall left card goes to the last right-hand row, not between cards. */
+  .dash-grid { grid-template-rows: repeat(4, auto) 1fr auto auto; }
   .dash-tabs { grid-area: tabs; justify-self: start; width: 100%; max-width: 36rem; }
   .dash-hero { grid-area: hero; align-self: stretch; }
   .dash-avail { grid-area: avail; align-self: stretch; }
@@ -2021,13 +2038,17 @@ html.dark .text-emerald-300 {
 }
 
 @media (min-width: 1280px) {
-  .dash-grid {
+  .dash-grid,
+  .dash-grid[data-has-avail="false"] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto;
+  }
+
+  .dash-grid {
     grid-template-areas:
       "tabs tabs tabs"
       "hero hero avail"
-      "cats pending savings"
-      "cats income six"
+      "cats colb colc"
       "analysis analysis analysis";
   }
 
@@ -2035,12 +2056,17 @@ html.dark .text-emerald-300 {
     grid-template-areas:
       "tabs tabs tabs"
       "hero hero hero"
-      "cats pending savings"
-      "cats income six"
+      "cats colb colc"
       "analysis analysis analysis";
   }
 
-  .dash-six > section {
-    height: 100%;
+  .dash-col {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
   }
+  .dash-col-b { grid-area: colb; }
+  .dash-col-c { grid-area: colc; }
+  .dash-col > * { grid-area: auto; }
 }

@@ -177,25 +177,29 @@ export default function DashboardPage() {
               <CategoryShare byCategory={view.summary.byCategory} />
             </div>
 
-            <div className="dash-pending">
-              <PendingRecurring
-                paidCount={view.pendingRecurring.paidCount}
-                items={view.pendingRecurring.items}
-                totalCents={view.pendingRecurring.totalCents}
-                color={scopeColor}
-              />
+            <div className="dash-col dash-col-b">
+              <div className="dash-pending">
+                <PendingRecurring
+                  paidCount={view.pendingRecurring.paidCount}
+                  items={view.pendingRecurring.items}
+                  totalCents={view.pendingRecurring.totalCents}
+                  color={scopeColor}
+                />
+              </div>
+
+              <div className="dash-income">
+                <MonthIncome incomeByMember={view.summary.incomeByMember} accounts={view.accounts} />
+              </div>
             </div>
 
-            <div className="dash-savings">
-              <SavingsOverview totalCents={view.savings.totalCents} goals={view.savings.goals} />
-            </div>
+            <div className="dash-col dash-col-c">
+              <div className="dash-savings">
+                <SavingsOverview totalCents={view.savings.totalCents} goals={view.savings.goals} />
+              </div>
 
-            <div className="dash-income">
-              <MonthIncome incomeByMember={view.summary.incomeByMember} accounts={view.accounts} />
-            </div>
-
-            <div className="dash-six">
-              <SixMonthSpend months={view.lastSixMonths} color={scopeColor} />
+              <div className="dash-six">
+                <SixMonthSpend months={view.lastSixMonths} color={scopeColor} />
+              </div>
             </div>
 
             <div className="dash-analysis">
