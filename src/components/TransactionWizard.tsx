@@ -1,12 +1,21 @@
 "use client";
 import { useEffect, useId, useMemo, useState } from "react";
-import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
+import { ClientFetchError, fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
+import {
+  clearGoalMovementOperation,
+  getOrCreateGoalMovementOperation,
+  goalMovementStorageKey,
+  type GoalMovementIdentity,
+} from "@/lib/goal-movement-idempotency";
+import { todayInTimeZone } from "@/lib/recurrence";
 import { formatEur } from "@/lib/format";
 import { resolveCategoryColor } from "@/lib/category-color";
 
 export type FamilyMember = { id: string; name: string; user_id?: string | null };
 export type BankAccount = { id: string; name: string; is_shared?: boolean; member_ids?: string[] };
 export type Loan = { id: string; name: string; remaining_amount?: number | null };
+/** A savings goal that can pay an expense of its account (balance in cents). */
+export type SavingsGoalOption = { id: string; name: string; cents: number; accountId?: string };
 export type Category = {
   id: string;
   name: string;
@@ -22,18 +31,14 @@ type Props = {
   accounts: BankAccount[];
   categories: Category[];
   loans: Loan[];
+  /** Savings goals: an expense on a goal's account can be paid with it (goal "spend"). */
+  goals?: SavingsGoalOption[];
   defaultAccountId?: string | null;
   categoryUsageCount?: Record<string, number>;
   onCreated?: () => void;
 };
 
-const todayIso = () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+const todayIso = () => todayInTimeZone();
 const resolvePreferredAccountId = (accounts: BankAccount[], preferredId?: string | null) => {
   if (!accounts.length) return "";
   if (preferredId && accounts.some((account) => account.id === preferredId)) return preferredId;
@@ -61,6 +66,7 @@ export function TransactionWizard({
   accounts,
   categories,
   loans,
+  goals = [],
   defaultAccountId,
   categoryUsageCount = {},
   onCreated,
@@ -82,6 +88,7 @@ export function TransactionWizard({
   const [loanId, setLoanId] = useState<string>("");
   const [otherDescription, setOtherDescription] = useState<string>("");
   const [descriptionNote, setDescriptionNote] = useState<string>("");
+  const [payFromGoalId, setPayFromGoalId] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const amountId = useId();
   const dateId = useId();
@@ -117,6 +124,12 @@ export function TransactionWizard({
     [accounts, selectedIncomeAccountIds]
   );
   const hasIncomeMultiAccountMode = type === "income" && selectedIncomeAccounts.length > 1;
+  // Pay an expense with a savings goal of the same account (goal "spend"; outside the fixed budget).
+  const eligibleGoals = useMemo(
+    () => (type === "expense" ? goals.filter((goal) => goal.accountId === accountId && goal.cents > 0) : []),
+    [goals, type, accountId]
+  );
+  const payingGoal = eligibleGoals.find((goal) => goal.id === payFromGoalId) ?? null;
 
   useEffect(() => {
     if (!mustChooseLoan) {
@@ -164,6 +177,78 @@ export function TransactionWizard({
     if (idx > 0) setStep(flowSteps[idx - 1]);
   };
 
+  const resetAfterCreate = () => {
+    onCreated?.();
+    setAmount("");
+    setIncomeAccountAmounts({});
+    setSelectedIncomeAccountIds(() => {
+      const preferred = resolvePreferredAccountId(accounts, defaultAccountId);
+      return preferred ? [preferred] : [];
+    });
+    setOtherDescription("");
+    setDescriptionNote("");
+    setLoanId("");
+    setPayFromGoalId("");
+    setDate(todayIso());
+    setStep("type");
+  };
+
+  /** Same idempotent flow as the goals page: PATCH /api/goals with movement_type "spend". */
+  const submitGoalSpend = async (goal: SavingsGoalOption, description: string | null) => {
+    const value = Number(amount);
+    if (Math.round(value * 100) > goal.cents) {
+      setLoading(false);
+      setError(`A poupança "${goal.name}" só tem ${formatEur(goal.cents / 100)} disponíveis.`);
+      return;
+    }
+    const movement: GoalMovementIdentity = {
+      goalId: goal.id,
+      moveType: "spend",
+      amount: value,
+      date,
+      description,
+      categoryId: categoryId && categoryId !== "other" ? categoryId : null,
+      loanId: mustChooseLoan ? loanId || null : null,
+    };
+    const storageKey = goalMovementStorageKey(familyId, goal.id);
+    try {
+      const operation = getOrCreateGoalMovementOperation({
+        storage: window.localStorage,
+        storageKey,
+        movement,
+        createOperationId: () => crypto.randomUUID(),
+      });
+      try {
+        const headers = await getClientAuthHeaders();
+        await fetchClientJson<{ goal: { id: string } }>("/api/goals", {
+          method: "PATCH",
+          headers: { "content-type": "application/json", "idempotency-key": operation.operationId, ...headers },
+          body: JSON.stringify({
+            goalId: goal.id,
+            movement_type: "spend",
+            movement_amount: movement.amount,
+            movement_date: movement.date,
+            movement_description: movement.description,
+            movement_category_id: movement.categoryId,
+            movement_loan_id: movement.loanId,
+          }),
+        });
+        clearGoalMovementOperation({ storage: window.localStorage, storageKey, operationId: operation.operationId });
+      } catch (requestError) {
+        // A definitive refusal frees the key; a network failure keeps it for a safe retry.
+        if (requestError instanceof ClientFetchError && [400, 403, 404, 409].includes(requestError.status)) {
+          clearGoalMovementOperation({ storage: window.localStorage, storageKey, operationId: operation.operationId });
+        }
+        throw requestError;
+      }
+      resetAfterCreate();
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Não foi possível pagar com a poupança.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const submit = async () => {
     setLoading(true);
     setError(null);
@@ -195,6 +280,11 @@ export function TransactionWizard({
     }
     const descriptionParts = [customOtherDescription, descriptionNote.trim()].filter(Boolean);
     const description = descriptionParts.length ? descriptionParts.join(" - ") : undefined;
+
+    if (payingGoal) {
+      await submitGoalSpend(payingGoal, description ?? null);
+      return;
+    }
 
     try {
       const headers = await getClientAuthHeaders();
@@ -248,18 +338,7 @@ export function TransactionWizard({
         });
       }
 
-      onCreated?.();
-      setAmount("");
-      setIncomeAccountAmounts({});
-      setSelectedIncomeAccountIds(() => {
-        const preferred = resolvePreferredAccountId(accounts, defaultAccountId);
-        return preferred ? [preferred] : [];
-      });
-      setOtherDescription("");
-      setDescriptionNote("");
-      setLoanId("");
-      setDate(todayIso());
-      setStep("type");
+      resetAfterCreate();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Não foi possível guardar a transação.");
     } finally {
@@ -362,6 +441,40 @@ export function TransactionWizard({
                 <p className="text-xs text-red-600">A origem e o destino têm de ser contas diferentes.</p>
               )}
             </div>
+          )}
+          {eligibleGoals.length > 0 && (
+            <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3">
+              <legend className="px-1 text-sm text-slate-600">Pagar com uma poupança</legend>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5"
+                  checked={Boolean(payingGoal)}
+                  onChange={(event) => setPayFromGoalId(event.target.checked ? eligibleGoals[0].id : "")}
+                />
+                Esta despesa é paga com o dinheiro de uma poupança
+              </label>
+              {payingGoal && (
+                <>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Poupança que paga a despesa">
+                    {eligibleGoals.map((goal) => (
+                      <button
+                        key={goal.id}
+                        type="button"
+                        aria-pressed={payingGoal.id === goal.id}
+                        onClick={() => setPayFromGoalId(goal.id)}
+                        className={`btn ${payingGoal.id === goal.id ? "btn-primary" : "btn-ghost"}`}
+                      >
+                        {goal.name} · {formatEur(goal.cents / 100)}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Fica registada como despesa, mas não conta para os fixos do mês.
+                  </p>
+                </>
+              )}
+            </fieldset>
           )}
         </div>
       )}
@@ -510,6 +623,7 @@ export function TransactionWizard({
           <p className="text-sm text-slate-500">Revisão e nota opcional</p>
           <div className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 space-y-1">
             <p>Tipo: {type === "income" ? "Receita" : type === "expense" ? "Despesa" : "Transferência"}</p>
+            {payingGoal && <p>Paga com a poupança: {payingGoal.name}</p>}
             <p>Data: {date || "-"}</p>
             <p>
               Montante:{" "}

@@ -220,6 +220,7 @@ export default function DashboardPage() {
                   accounts={view.wizardAccounts}
                   categories={view.categories}
                   loans={view.loans}
+                  goals={view.savings.goals}
                   defaultAccountId={
                     activeScope && activeScope !== "all" ? activeScope : (selectedAccount?.id ?? view.defaultScope)
                   }

@@ -302,7 +302,12 @@ export async function GET(request: NextRequest) {
       const accountId = str(g.bank_account_id) ?? str(g.account_id);
       return accountId !== null && activeSet.has(accountId);
     })
-    .map((g) => ({ id: String(g.id), name: str(g.name) ?? "Poupança", cents: toCents(g.current_amount) ?? 0 }))
+    .map((g) => ({
+      id: String(g.id),
+      name: str(g.name) ?? "Poupança",
+      cents: toCents(g.current_amount) ?? 0,
+      accountId: (str(g.bank_account_id) ?? str(g.account_id)) as string,
+    }))
     .filter((g) => g.cents > 0)
     .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, "pt-PT"))
     .map((g, i) => ({ ...g, color: GOAL_COLORS[i % GOAL_COLORS.length] }));

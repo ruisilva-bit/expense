@@ -13,7 +13,7 @@ export type DashboardAccountView = {
   balanceCents: number;
 };
 export type PendingItem = { id: string; name: string; date: string; cents: number; accountId: string };
-export type SavingsGoal = { id: string; name: string; cents: number; color: string };
+export type SavingsGoal = { id: string; name: string; cents: number; color: string; accountId?: string };
 export type AnalysisPoint = { period: string; spend: Record<string, number>; income: Record<string, number> };
 export type DashboardMonthPayload = {
   familyId: string;
