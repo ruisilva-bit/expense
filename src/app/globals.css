@@ -1265,11 +1265,20 @@ h3 {
   }
 }
 
+/*
+ * Desktop: the fixed rail (15.5rem) is reserved on the shell, not inside <main>, so a page's
+ * max-w-* is the width of its content and the content is centred in the area beside the rail.
+ * (With the rail inside main's padding, a max-w-xl page was only ~15rem wide on a PC.)
+ */
 @media (min-width: 1024px) {
+  .app-shell {
+    padding-left: 15.5rem;
+  }
+
   .app-main {
     padding-top: 2.5rem;
     padding-right: 2.5rem;
-    padding-left: 18.5rem;
+    padding-left: 2.5rem;
   }
 }
 
@@ -1347,7 +1356,8 @@ button.card:hover {
 }
 
 .btn {
-  min-height: 2.65rem;
+  /* 44px: minimum touch target (WCAG 2.5.5 / Apple HIG). */
+  min-height: 2.75rem;
   border-radius: 10px !important;
   font-size: 0.86rem;
   font-weight: 650;
@@ -1921,4 +1931,98 @@ html.dark .text-emerald-700,
 html.dark .text-emerald-400,
 html.dark .text-emerald-300 {
   color: var(--moss) !important;
+}
+
+/* Responsive helpers ------------------------------------------------------ */
+
+/* A table that scrolls inside its own box on small screens, never the page. */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Long words, e-mails and ids must wrap rather than widen the page at 320px. */
+.app-main {
+  overflow-wrap: break-word;
+}
+
+/*
+ * Dashboard: DOM order is the phone order (and the screen-reader order); from 768px the
+ * same blocks are placed with grid areas in 2 columns, from 1280px in 3.
+ */
+.dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.dash-grid > * {
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .dash-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "tabs tabs"
+      "hero avail"
+      "cats pending"
+      "cats savings"
+      "cats income"
+      "six six"
+      "analysis analysis";
+  }
+
+  .dash-grid[data-has-avail="false"] {
+    grid-template-areas:
+      "tabs tabs"
+      "hero hero"
+      "cats pending"
+      "cats savings"
+      "cats income"
+      "six six"
+      "analysis analysis";
+  }
+
+  .dash-tabs { grid-area: tabs; justify-self: start; width: 100%; max-width: 36rem; }
+  .dash-hero { grid-area: hero; align-self: stretch; }
+  .dash-avail { grid-area: avail; align-self: stretch; }
+  .dash-cats { grid-area: cats; }
+  .dash-pending { grid-area: pending; }
+  .dash-savings { grid-area: savings; }
+  .dash-income { grid-area: income; }
+  .dash-six { grid-area: six; }
+  .dash-analysis { grid-area: analysis; }
+
+  .dash-hero > section,
+  .dash-avail > section {
+    height: 100%;
+  }
+}
+
+@media (min-width: 1280px) {
+  .dash-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "tabs tabs tabs"
+      "hero avail six"
+      "cats pending savings"
+      "cats pending income"
+      "analysis analysis analysis";
+  }
+
+  .dash-grid[data-has-avail="false"] {
+    grid-template-areas:
+      "tabs tabs tabs"
+      "hero hero six"
+      "cats pending savings"
+      "cats pending income"
+      "analysis analysis analysis";
+  }
+
+  .dash-six > section {
+    height: 100%;
+  }
 }

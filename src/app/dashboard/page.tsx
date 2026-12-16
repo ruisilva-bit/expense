@@ -69,7 +69,7 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen app-shell">
       <AppNav />
-      <main className="app-main page-dashboard mx-auto flex max-w-xl flex-col gap-4 pb-24">
+      <main className="app-main page-dashboard mx-auto flex max-w-xl flex-col gap-4 pb-24 md:max-w-5xl xl:max-w-7xl">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="m-0 text-xs font-semibold uppercase tracking-[.06em] text-[var(--foreground-muted)]">
@@ -135,8 +135,8 @@ export default function DashboardPage() {
         )}
 
         {selectedFamily && view && view.accounts.length > 0 && (
-          <>
-            <div role="tablist" aria-label="Conta" className="flex gap-1.5 rounded-full bg-[var(--surface-muted)] p-1">
+          <div className="dash-grid" data-has-avail={activeScope === "all" ? "true" : "false"}>
+            <div role="tablist" aria-label="Conta" className="dash-tabs flex gap-1.5 rounded-full bg-[var(--surface-muted)] p-1">
               {tabs.map((tab) => {
                 const selected = tab.id === activeScope;
                 return (
@@ -156,37 +156,55 @@ export default function DashboardPage() {
               })}
             </div>
 
-            <SpendHero
-              spentCents={view.summary.spentCents}
-              fixedCents={view.summary.fixedCents}
-              availableCents={view.summary.availableCents}
-              hasRule={hasRule}
-              color={scopeColor}
-            />
+            <div className="dash-hero">
+              <SpendHero
+                spentCents={view.summary.spentCents}
+                fixedCents={view.summary.fixedCents}
+                availableCents={view.summary.availableCents}
+                hasRule={hasRule}
+                color={scopeColor}
+              />
+            </div>
 
-            {activeScope === "all" && <AccountAvailability perAccount={view.summary.perAccount} accounts={view.accounts} />}
+            {activeScope === "all" && (
+              <div className="dash-avail">
+                <AccountAvailability perAccount={view.summary.perAccount} accounts={view.accounts} />
+              </div>
+            )}
 
-            <CategoryShare byCategory={view.summary.byCategory} />
+            <div className="dash-cats">
+              <CategoryShare byCategory={view.summary.byCategory} />
+            </div>
 
-            <PendingRecurring
-              paidCount={view.pendingRecurring.paidCount}
-              items={view.pendingRecurring.items}
-              totalCents={view.pendingRecurring.totalCents}
-              color={scopeColor}
-            />
+            <div className="dash-pending">
+              <PendingRecurring
+                paidCount={view.pendingRecurring.paidCount}
+                items={view.pendingRecurring.items}
+                totalCents={view.pendingRecurring.totalCents}
+                color={scopeColor}
+              />
+            </div>
 
-            <SavingsOverview totalCents={view.savings.totalCents} goals={view.savings.goals} />
+            <div className="dash-savings">
+              <SavingsOverview totalCents={view.savings.totalCents} goals={view.savings.goals} />
+            </div>
 
-            <MonthIncome incomeByMember={view.summary.incomeByMember} accounts={view.accounts} />
+            <div className="dash-income">
+              <MonthIncome incomeByMember={view.summary.incomeByMember} accounts={view.accounts} />
+            </div>
 
-            <SixMonthSpend months={view.lastSixMonths} color={scopeColor} />
+            <div className="dash-six">
+              <SixMonthSpend months={view.lastSixMonths} color={scopeColor} />
+            </div>
 
-            <AnalysisPanel
-              familyId={selectedFamily.id}
-              monthPoints={view.analysis.points}
-              accounts={view.accounts}
-              members={view.members}
-            />
+            <div className="dash-analysis">
+              <AnalysisPanel
+                familyId={selectedFamily.id}
+                monthPoints={view.analysis.points}
+                accounts={view.accounts}
+                members={view.members}
+              />
+            </div>
 
             {isWizardOpen && (
               <AppDialog
@@ -212,7 +230,7 @@ export default function DashboardPage() {
                 />
               </AppDialog>
             )}
-          </>
+          </div>
         )}
       </main>
     </div>
