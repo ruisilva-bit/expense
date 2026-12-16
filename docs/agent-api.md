@@ -106,6 +106,7 @@ Passo comum: ter `familyId`, o id da conta Conjunta, e procurar a categoria pelo
 | «Recebi 1500 de salário na conta do Rui» | `POST /api/transactions` `type: "income"`, `bank_account_id` = conta Rui, `category_id` = «Salário» |
 | «Passa 100 para a poupança X» | `GET /api/goals` para o `goalId`; `PATCH /api/goals` `movement_type: "allocate"` (ver §10) com `Idempotency-Key` novo. O dinheiro sai sempre da conta da própria poupança (`bank_account_id` da poupança), não de uma conta à escolha |
 | «Quanto gastámos este mês?» | `GET /api/dashboard?familyId=…` → `summary.spentCents`, `summary.availableCents`, `summary.byCategory` |
+| «Quanto gastámos este ano?» / «Quanto ganhou o Rui este ano?» | `GET /api/dashboard?familyId=…&period=year[&year=2026]` → `summary.spentCents` (contra `fixedCents` = fixos × 12), `summary.incomeByMember[]`, `months[]` |
 | «Últimas 10 despesas» | `GET /api/transactions?familyId=…&pageSize=10` |
 | «Apaga o último movimento» | listar com `pageSize=1`, confirmar com o utilizador, `DELETE /api/transactions` com `transactionId` |
 | «Muda o Continente de ontem para 23,40» | listar com `dateFrom`/`dateTo`, `PATCH /api/transactions` `{ transactionId, amount: 23.4 }` |
@@ -278,7 +279,7 @@ curl -s -o movimentos.csv "https://<o-teu-dominio>/api/transactions/export?famil
 
 ## 8. Painel — `/api/dashboard`
 
-`GET /api/dashboard?familyId=<id>[&month=AAAA-MM-01][&scope=<accountId>|all]` (membro). Conta só contas ativas a que o utilizador tem acesso. `scope` por omissão é a conta Conjunta; `all` agrega. `?analysis=year` devolve só `{ analysis }` por ano civil.
+`GET /api/dashboard?familyId=<id>[&month=AAAA-MM-01][&scope=<accountId>|all]` (membro). Conta só contas ativas a que o utilizador tem acesso. `scope` por omissão é a conta Conjunta; `all` agrega. `?analysis=year` devolve só `{ analysis }` por ano civil. A resposta traz `period: "month"`. Nenhum campo traz saldos de contas.
 
 Campos principais (valores em **cêntimos**):
 
@@ -301,6 +302,32 @@ curl -s "https://<o-teu-dominio>/api/dashboard?familyId=<familyId>&month=2026-12
     "byCategory": [ { "categoryId": "<id>", "name": "Supermercado", "color": "#0f8b7e", "cents": 43940, "share": 52 } ],
     "savingsByCategory": [ { "categoryId": "<id>", "name": "Terreno 🏡", "color": null, "cents": 60000, "share": 71 },
                            { "categoryId": "<id>", "name": "Seguro automóvel", "color": null, "cents": 24500, "share": 29 } ] } }
+```
+
+### 8.1 Vista anual (`period=year`)
+
+`GET /api/dashboard?familyId=<id>&period=year[&year=AAAA][&scope=<accountId>|all]` → o mesmo painel para o ano civil (por omissão, o ano corrente em Europe/Lisbon; `year` inválido → `400` `Ano inválido (use AAAA).`). Sem `period`, o painel continua a ser o do mês (compatível com o que já existia).
+
+- `period: "year"`, `year: "2026"`, `month: "2026-01-01"` (janeiro do ano).
+- `summary`: as mesmas regras do mês aplicadas aos 12 meses. `spentCents` = gasto contra os fixos com data no ano (o pago com poupanças fica de fora); `fixedCents` = fixos mensais × 12; `availableCents` = `fixedCents − spentCents`; `byCategory[]` e `savingsByCategory[]` do ano (`share` inteiro 0–100, soma 100); `savingsPaidCents` do ano; `incomeByMember[]` = rendimentos com mês de referência no ano (sem `reference_month`, conta o mês da data; a partir do dia 20, o mês seguinte); `perAccount[]` (só com `scope=all`) com `fixedCents` × 12.
+- `months[]`: os 12 meses do ano, `{ month, spentCents, fixedCents }` (gasto contra os fixos de cada mês e o fixo mensal). Substitui `lastSixMonths`, que não vem na vista anual.
+- `pendingRecurring: null` (as recorrentes por pagar só fazem sentido no mês corrente).
+- `analysis`: `{ granularity: "month", points }` com os 12 meses do ano.
+- `savings`, `accounts` e as listas de apoio: iguais às do mês (as poupanças são sempre o valor atual).
+
+```bash
+curl -s "https://<o-teu-dominio>/api/dashboard?familyId=<familyId>&period=year&year=2026&scope=all" -H "Authorization: Bearer <token>"
+```
+
+```json
+{ "period": "year", "year": "2026", "month": "2026-01-01", "scope": "all",
+  "summary": { "spentCents": 688663, "fixedCents": 1140000, "availableCents": 451337, "savingsPaidCents": 651000,
+    "byCategory": [ { "categoryId": "<id>", "name": "Supermercado", "color": "#e08418", "cents": 248976, "share": 36 } ],
+    "savingsByCategory": [ { "categoryId": "<id>", "name": "Terreno 🏡", "color": null, "cents": 360000, "share": 55 } ],
+    "incomeByMember": [ { "memberId": "<rui>", "name": "Rui", "salaryCents": 1927452, "allowanceCents": 171120, "otherCents": 0 } ],
+    "perAccount": [ { "accountId": "<conj>", "name": "Conjunta", "fixedCents": 780000, "spentCents": 592250, "availableCents": 187750 } ] },
+  "pendingRecurring": null,
+  "months": [ { "month": "2026-01-01", "spentCents": 45900, "fixedCents": 95000 }, "…" ] }
 ```
 
 ## 9. Orçamentos — `/api/budgets`
