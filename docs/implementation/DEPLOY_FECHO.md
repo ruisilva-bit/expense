@@ -1,4 +1,4 @@
-# Deploy do fecho mensal (SQL 27 a 32 + código)
+# Deploy do fecho mensal (SQL 27 a 33 + código)
 
 Estado: SQL 27, 28 e 29 aplicados e verificados no staging (`expenses-staging`); os SQL 30 (correções da revisão final) e 31 (despesas pagas com poupanças) ainda têm de ser aplicados e verificados no staging antes da produção (secções 2, 3 e 4). Este guia é para a produção. Nunca se aplica SQL sem backup e nunca se faz o deploy do código antes do SQL.
 
@@ -40,8 +40,11 @@ Se a produção já tem 26 aplicado, saltar para o passo 2.
 5. `supabase/sql/30_monthly_close_fixes.sql` (`goals.annual_since` e recorrentes de contas arquivadas)
 6. `supabase/sql/31_paid_from_savings.sql` (`transactions.paid_from_savings` e marcação das despesas anteriores de "Terreno 🏡" e "Manutenção Carro" como pagas com poupanças). Obrigatório **antes** do código: `/api/dashboard` e `/api/transactions` leem a coluna.
 7. `supabase/sql/32_paid_from_savings_ferias.sql` (marca as despesas anteriores de "Férias 🏖️✈️" como pagas com poupanças; exige o 31; no staging: 20 despesas).
-8. Verificar (secção 3).
-9. Smoke test da app contra o staging (secção 4), só depois deploy do código em produção.
+8. `supabase/sql/33_account_rule_versions.sql` (valores fixos das contas por mês: tabela `monthly_close_account_rule_versions`, com uma versão `1970-01-01` por conta com o valor fixo atual). Obrigatório **antes** do código: `/api/dashboard`, `/api/monthly-close` e `/api/monthly-close/rules` leem a tabela nova. Verificar: `select count(*) from monthly_close_account_rule_versions` = `select count(*) from monthly_close_account_rules` (no staging: 3, Conjunta 650, Rui 150, Jéssica 150).
+9. Verificar (secção 3).
+10. Smoke test da app contra o staging (secção 4), só depois deploy do código em produção.
+
+Ordem completa: … 31 → 32 → 33 → código.
 
 Cada ficheiro corre numa transação (SQL Editor ou `apply_migration`). Se algum der erro, parar e não avançar; ver Rollback.
 
@@ -125,6 +128,7 @@ Ordem: **anular os fechos, depois código, depois SQL**. O código antigo não s
    select public.void_monthly_close_v1('<user_id>', '<family_id>', '<close_id>');
    ```
 2. Reverter o código (`git revert` dos commits T701 a T709, `fix(final)` e `feat(poupanças)`/`feat(contas)` do pago com poupanças, e deploy).
+2b. `supabase/sql/rollback/33_account_rule_versions.sql` (remove `monthly_close_account_rule_versions`; o histórico dos valores fixos por mês perde-se). **Primeiro rollback SQL**, logo depois do código. O código antigo volta a ler `monthly_close_account_rules`, onde a app nova foi escrevendo o valor em vigor no mês corrente.
 3. `supabase/sql/rollback/32_paid_from_savings_ferias.sql` (desmarca só as linhas de Férias registadas pelo 32). Antes do rollback 31.
 3b. `supabase/sql/rollback/31_paid_from_savings.sql` (remove `transactions.paid_from_savings` e `paid_from_savings_backfill`; as marcas perdem-se, incluindo as feitas na app). Primeiro, depois do código.
 4. `supabase/sql/rollback/30_monthly_close_fixes.sql` (repõe o `materialize_recurring_v1` do 23b e remove `annual_since`).

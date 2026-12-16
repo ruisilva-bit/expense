@@ -11,6 +11,7 @@ import { useAppState } from "@/context/AppState";
 import { resolveCategoryColor } from "@/lib/category-color";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
 import { formatEur } from "@/lib/format";
+import { canEditCategory, categoriesForTransaction, categoryNeedsLoan } from "@/lib/transaction-edit";
 
 type TxnType = "income" | "expense" | "transfer";
 type FlowFilter = "all" | "in" | "out";
@@ -164,6 +165,10 @@ export default function TransactionsPage() {
   const [editingDate, setEditingDate] = useState(new Date().toISOString().slice(0, 10));
   const [editingAccountId, setEditingAccountId] = useState("");
   const [editingPaidFromSavings, setEditingPaidFromSavings] = useState(false);
+  const [editingCategoryId, setEditingCategoryId] = useState("");
+  const [editingLoanId, setEditingLoanId] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
   const [deletingTransactionId, setDeletingTransactionId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -261,20 +266,44 @@ export default function TransactionsPage() {
     () => (data?.accounts ?? []).map((account) => ({ value: account.id, label: account.name })),
     [data?.accounts]
   );
+  const editCategoryOptions = useMemo(() => {
+    if (!editingTransaction) return [];
+    return [
+      { value: "", label: "Sem categoria" },
+      ...categoriesForTransaction(data?.categories ?? [], editingTransaction).map((category) => ({
+        value: category.id,
+        label: category.name,
+        color: resolveCategoryColor(category.color, category.name),
+      })),
+    ];
+  }, [data?.categories, editingTransaction]);
+  const editingCategory = useMemo(
+    () => (data?.categories ?? []).find((category) => category.id === editingCategoryId) ?? null,
+    [data?.categories, editingCategoryId]
+  );
+  const editNeedsLoan = Boolean(
+    editingTransaction && canEditCategory(editingTransaction) && categoryNeedsLoan(editingCategory, editingTransaction.type)
+  );
+  const editLoanOptions = useMemo(
+    () => (data?.loans ?? []).map((loan) => ({ value: loan.id, label: loan.name })),
+    [data?.loans]
+  );
   const visibleTransactions = useMemo(() => {
     const transactions = data?.transactions ?? [];
     if (flowFilter === "all") return transactions;
     return transactions.filter((transaction) => inferActivityFlow(transaction) === flowFilter);
   }, [data?.transactions, flowFilter]);
 
+  /** Returns an error message (shown inside the dialog) or null on success. */
   const editTransaction = async (
     transactionId: string,
     nextAmount: number,
     nextDescription: string,
     nextDate: string,
     nextAccountId: string,
-    nextPaidFromSavings: boolean | undefined
-  ) => {
+    nextPaidFromSavings: boolean | undefined,
+    categoryPatch: { category_id?: string | null; loan_id?: string | null }
+  ): Promise<string | null> => {
     try {
       const headers = await getClientAuthHeaders();
       await fetchClientJson<{ transaction: Transaction }>("/api/transactions", {
@@ -291,11 +320,13 @@ export default function TransactionsPage() {
           // No member fields: the server keeps the members already on the transaction.
           bank_account_id: nextAccountId,
           ...(nextPaidFromSavings === undefined ? {} : { paid_from_savings: nextPaidFromSavings }),
+          ...categoryPatch,
         }),
       });
       await mutate();
+      return null;
     } catch (updateError) {
-      setActionError(updateError instanceof Error ? updateError.message : "Não foi possível atualizar a transação.");
+      return updateError instanceof Error ? updateError.message : "Não foi possível atualizar a transação.";
     }
   };
 
@@ -504,6 +535,9 @@ export default function TransactionsPage() {
                           setEditingDate(transaction.date ?? new Date().toISOString().slice(0, 10));
                           setEditingAccountId(transaction.bank_account_id ?? "");
                           setEditingPaidFromSavings(transaction.paid_from_savings === true);
+                          setEditingCategoryId(transaction.category_id ?? "");
+                          setEditingLoanId(transaction.loan?.id ?? "");
+                          setEditError(null);
                         }}
                       >
                         Editar
@@ -550,24 +584,73 @@ export default function TransactionsPage() {
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!editingTransaction) return;
+            if (!editingTransaction || editSaving) return;
             if (!editingAccountId) {
-              setActionError("Selecione uma conta.");
+              setEditError("Selecione uma conta.");
               return;
             }
+            const categoryPatch: { category_id?: string | null; loan_id?: string | null } = {};
+            if (canEditCategory(editingTransaction)) {
+              if (editingCategoryId !== (editingTransaction.category_id ?? "")) {
+                categoryPatch.category_id = editingCategoryId || null;
+              }
+              if (editNeedsLoan) {
+                if (!editingLoanId) {
+                  setEditError("Esta categoria afeta o saldo de um empréstimo. Selecione o empréstimo a aplicar.");
+                  return;
+                }
+                if (editingLoanId !== (editingTransaction.loan?.id ?? "")) categoryPatch.loan_id = editingLoanId;
+              }
+            }
+            setEditError(null);
+            setEditSaving(true);
             void (async () => {
-              await editTransaction(
+              const failure = await editTransaction(
                 editingTransaction.id,
                 Number(editingAmount),
                 editingDescription,
                 editingDate,
                 editingAccountId,
-                canMarkPaidFromSavings(editingTransaction) ? editingPaidFromSavings : undefined
+                canMarkPaidFromSavings(editingTransaction) ? editingPaidFromSavings : undefined,
+                categoryPatch
               );
+              setEditSaving(false);
+              if (failure) {
+                setEditError(failure);
+                return;
+              }
               setEditingTransaction(null);
             })();
           }}
         >
+          {editingTransaction && canEditCategory(editingTransaction) && (
+            <div className="space-y-1">
+              <span className="text-xs font-medium text-slate-600">Categoria</span>
+              <PrettySelect aria-label="Categoria"
+                value={editingCategoryId}
+                onChange={setEditingCategoryId}
+                options={editCategoryOptions}
+                placeholder="Sem categoria"
+              />
+            </div>
+          )}
+          {editNeedsLoan && (
+            <div className="space-y-1">
+              <span className="text-xs font-medium text-slate-600">Empréstimo</span>
+              <PrettySelect aria-label="Empréstimo"
+                value={editingLoanId}
+                onChange={setEditingLoanId}
+                options={editLoanOptions}
+                placeholder={editLoanOptions.length ? "Selecione o empréstimo" : "Sem empréstimos"}
+                disabled={!editLoanOptions.length}
+              />
+            </div>
+          )}
+          {editingTransaction?.goal_move_type && (
+            <p className="rounded-xl border border-[var(--border)] p-3 text-xs text-[var(--foreground-muted)]">
+              A categoria dos movimentos de poupança não pode ser alterada aqui.
+            </p>
+          )}
           <label className="space-y-1">
             <span className="text-xs font-medium text-slate-600">Conta</span>
             <PrettySelect aria-label="Conta"
@@ -624,12 +707,17 @@ export default function TransactionsPage() {
               </span>
             </label>
           )}
+          {editError && (
+            <p role="alert" className="status-banner status-banner-error">
+              {editError}
+            </p>
+          )}
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingTransaction(null)}>
               Cancelar
             </button>
-            <button type="submit" className="btn btn-primary">
-              Guardar alterações
+            <button type="submit" className="btn btn-primary" disabled={editSaving}>
+              {editSaving ? "A guardar..." : "Guardar alterações"}
             </button>
           </div>
         </form>

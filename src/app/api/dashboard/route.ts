@@ -13,12 +13,13 @@ import {
   type DashboardAccountKey,
   type DashboardTxRow,
 } from "@/lib/dashboard-month";
-import { isYear, monthlySpendSeries, summarizeYear, yearLoadRange, yearMonths } from "@/lib/dashboard-period";
+import { isYear, monthlySpendSeries, summarizeYear, yearLoadRange, yearMonths, type FixedAt } from "@/lib/dashboard-period";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { applyGoalQuery, dashboardGoalsQuery } from "@/lib/goal-queries";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { filterHumanMembers } from "@/lib/member-kind";
 import type { CloseAccountRule } from "@/lib/monthly-close";
+import { fixedForMonth, type RuleVersion } from "@/lib/rule-versions";
 import { daysInMonth, effectiveAnchorDay, nextOccurrenceDate, todayInTimeZone } from "@/lib/recurrence";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { supabaseServer } from "@/lib/supabase-server";
@@ -32,8 +33,14 @@ import { effectiveTransactionMeta, TX_META_SELECT } from "@/lib/tx-meta";
  *   → { period: "month", month, scope, defaultScope, accounts, summary, pendingRecurring, savings,
  *       lastSixMonths, analysis (last 12 months), + what the "create transaction" wizard needs }.
  * GET /api/dashboard?familyId=…&period=year[&year=YYYY][&scope=…]
- *   → the same for the calendar year: summary of the year (fixed x 12), months (the 12 months of
- *     the year), analysis (the 12 months), pendingRecurring: null; no lastSixMonths.
+ *   → the same for the calendar year: summary of the year (fixed = sum of the 12 monthly fixed
+ *     amounts), months (the 12 months of the year), analysis (the 12 months), pendingRecurring: null;
+ *     no lastSixMonths.
+ *
+ * Fixed amounts are versioned by month (SQL 33): each month uses the version in force that month
+ * (lastSixMonths[].fixedCents / months[].fixedCents can differ month to month). accounts[].fixedCents
+ * and hasRule are the ones in force in the month shown (year view: the current month of the current
+ * year, December of a past year).
  * GET /api/dashboard?familyId=…&analysis=year → { analysis } per calendar year (all history).
  *
  * Only the user's accessible, NON-archived accounts count (goals, recurring, rows). Account balances
@@ -199,7 +206,7 @@ export async function GET(request: NextRequest) {
   const [membersRes, accountsRes, rulesRes, categoriesRes] = (await Promise.all([
     admin.from("family_members").select("id,name,user_id").eq("family_id", familyId),
     accountsQuery,
-    admin.from("monthly_close_account_rules").select("bank_account_id,fixed_amount").eq("family_id", familyId),
+    admin.from("monthly_close_account_rule_versions").select("bank_account_id,effective_from,fixed_amount").eq("family_id", familyId),
     admin.from("categories").select("id,name,type,affects_loan,color").eq("family_id", familyId),
   ])) as QueryResult[];
   for (const res of [membersRes, accountsRes, rulesRes, categoriesRes]) {
@@ -219,15 +226,25 @@ export async function GET(request: NextRequest) {
   }));
   const categoryById = new Map(categories.map((c) => [c.id, { name: c.name, color: c.color }]));
 
-  const fixedByAccount = new Map(((rulesRes.data ?? []) as Row[]).map((r) => [String(r.bank_account_id), toCents(r.fixed_amount) ?? 0]));
+  const versions: RuleVersion[] = ((rulesRes.data ?? []) as Row[]).map((r) => ({
+    accountId: String(r.bank_account_id),
+    effectiveFrom: String(r.effective_from).slice(0, 10),
+    amountCents: toCents(r.fixed_amount) ?? 0,
+  }));
+  const fixedAt: FixedAt = (accountId, m) => fixedForMonth(versions, accountId, m) ?? 0;
+  // The month whose fixed amounts describe the accounts (hero, ring, per-account availability).
+  const referenceMonth = period === "year" ? (year === today.slice(0, 4) ? monthOf(today) : `${year}-12-01`) : month;
   const accounts = orderAccounts(
-    ((accountsRes.data ?? []) as Row[]).map((a) => ({
-      accountId: String(a.id),
-      ownerMemberId: str(a.owner_member_id),
-      name: str(a.name) ?? "Conta",
-      fixedCents: fixedByAccount.get(String(a.id)) ?? 0,
-      hasRule: fixedByAccount.has(String(a.id)),
-    }))
+    ((accountsRes.data ?? []) as Row[]).map((a) => {
+      const cents = fixedForMonth(versions, String(a.id), referenceMonth);
+      return {
+        accountId: String(a.id),
+        ownerMemberId: str(a.owner_member_id),
+        name: str(a.name) ?? "Conta",
+        fixedCents: cents ?? 0,
+        hasRule: cents !== null,
+      };
+    })
   );
   const activeIds = accounts.map((a) => a.accountId);
   const monthEnd = `${month.slice(0, 7)}-${String(daysInMonth(Number(month.slice(0, 4)), Number(month.slice(5, 7)))).padStart(2, "0")}`;
@@ -287,7 +304,7 @@ export async function GET(request: NextRequest) {
     if (res.error) return toErrorResponse(res.error, { status: 400 });
   }
 
-  const summary = period === "year" ? summarizeYear(rows, accounts, year, scope) : summarizeMonth(rows, accounts, month, scope);
+  const summary = period === "year" ? summarizeYear(rows, accounts, year, scope, fixedAt) : summarizeMonth(rows, accounts, month, scope);
 
   // Recurring: paid = occurrences already materialised this month; pending = the rules' next
   // occurrences that still fall inside the month.
@@ -330,8 +347,8 @@ export async function GET(request: NextRequest) {
   const periods = period === "year" ? yearMonths(year) : Array.from({ length: 12 }, (_, i) => addMonths(firstMonth, i));
   const evolution =
     period === "year"
-      ? { months: monthlySpendSeries(rows, accounts, periods, scope) }
-      : { lastSixMonths: monthlySpendSeries(rows, accounts, periods.slice(-6), scope) };
+      ? { months: monthlySpendSeries(rows, accounts, periods, scope, fixedAt) }
+      : { lastSixMonths: monthlySpendSeries(rows, accounts, periods.slice(-6), scope, fixedAt) };
 
   // What the "create transaction" wizard needs (active accounts only).
   const accountMembership = await getAccountMembershipMap(activeIds);

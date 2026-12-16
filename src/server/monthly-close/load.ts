@@ -2,8 +2,10 @@ import "server-only";
 import type { CloseAccountRule, CloseEvent, CloseGoal, CloseIncomeInput, ClosePlan, ClosePlanInput } from "@/lib/monthly-close";
 import { storedLinesToCloseLines, type StoredCloseLine } from "@/lib/close-view";
 import { applyGoalQuery, closeGoalsQuery } from "@/lib/goal-queries";
+import { fixedForMonth } from "@/lib/rule-versions";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { MonthlyCloseError, throwDbError } from "./errors";
+import { loadRuleVersions } from "./rules";
 
 export type LoadedCloseInput = Omit<ClosePlanInput, "incomes" | "overrides"> & {
   previousIncomes: CloseIncomeInput[];
@@ -22,19 +24,16 @@ async function rows(query: PromiseLike<{ data: unknown; error: { code?: string |
   return (res.data ?? []) as Row[];
 }
 
-/** Accounts (non-archived, with a rule) + goals of the shared account + events + settings + previous incomes. */
+/** Accounts (non-archived, with a fixed amount in force in `month`, SQL 33) + goals of the shared account + events + settings + previous incomes. */
 export async function loadCloseInput(familyId: string, month: string): Promise<LoadedCloseInput> {
   const db = supabaseAdmin();
 
-  const [accountRows, ruleRows, settingsRows, eventRows, closeRows] = await Promise.all([
+  const [accountRows, versions, settingsRows, eventRows, closeRows] = await Promise.all([
     rows(
       db.from("bank_accounts").select("id,name,owner_member_id").eq("family_id", familyId).is("archived_at", null),
       "Não foi possível carregar as contas.",
     ),
-    rows(
-      db.from("monthly_close_account_rules").select("bank_account_id,fixed_amount").eq("family_id", familyId),
-      "Não foi possível carregar as regras do fecho.",
-    ),
+    loadRuleVersions(familyId),
     rows(
       db.from("monthly_close_settings").select("remainder_goal_id,events_goal_id").eq("family_id", familyId),
       "Não foi possível carregar as definições do fecho.",
@@ -54,7 +53,12 @@ export async function loadCloseInput(familyId: string, month: string): Promise<L
     ),
   ]);
 
-  const fixedByAccount = new Map(ruleRows.map((r) => [String(r.bank_account_id), toCents(r.fixed_amount)]));
+  // The fixed amount of each account in force in `month` (a later change does not touch past months).
+  const fixedByAccount = new Map<string, number>();
+  for (const a of accountRows) {
+    const cents = fixedForMonth(versions, String(a.id), month);
+    if (cents !== null) fixedByAccount.set(String(a.id), cents);
+  }
   const accounts: CloseAccountRule[] = accountRows
     .filter((a) => fixedByAccount.has(String(a.id)))
     .map((a) => ({

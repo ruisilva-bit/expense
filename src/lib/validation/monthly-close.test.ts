@@ -6,6 +6,10 @@ import {
   eurosToCents,
   eventCreateSchema,
   rulesPutSchema,
+  rulesQuerySchema,
+  accountFixedChangeSchema,
+  accountFixedDeleteSchema,
+  ACCOUNT_FIXED_MOVED,
 } from "./monthly-close";
 
 const F = "11111111-1111-4111-8111-111111111111";
@@ -57,23 +61,36 @@ test("overrides follow the same amount rule", () => {
   assert.ok(closeBodySchema.safeParse(body({ overrides: { events: 0 } })).success);
 });
 
-test("rules: fixed amounts in euros, ids required", () => {
-  const ok = { familyId: F, accounts: [{ accountId: M, fixedAmount: 650 }], goals: [{ goalId: G, fixedAmount: 120 }], remainderGoalId: G, eventsGoalId: null };
+test("rules: fixed goals in euros, ids required; account fixed amounts are refused (moved to /rules/fixed)", () => {
+  const ok = { familyId: F, goals: [{ goalId: G, fixedAmount: 120 }], remainderGoalId: G, eventsGoalId: null };
   assert.ok(rulesPutSchema.safeParse(ok).success);
-  assert.equal(rulesPutSchema.safeParse({ ...ok, accounts: [{ accountId: M, fixedAmount: -1 }] }).success, false);
+  assert.ok(rulesPutSchema.safeParse({ ...ok, accounts: [] }).success, "an empty accounts list is harmless");
+  const moved = rulesPutSchema.safeParse({ ...ok, accounts: [{ accountId: M, fixedAmount: 650 }] });
+  assert.equal(moved.success, false);
+  assert.equal(moved.error?.issues[0]?.message, ACCOUNT_FIXED_MOVED);
+  assert.equal(rulesPutSchema.safeParse({ ...ok, goals: [{ goalId: G, fixedAmount: -1 }] }).success, false);
   assert.equal(rulesPutSchema.safeParse({ ...ok, remainderGoalId: "x" }).success, false);
 });
 
-test("rules: duplicate accountId or goalId is refused", () => {
-  const base = { familyId: F, accounts: [{ accountId: M, fixedAmount: 1 }], goals: [{ goalId: G, fixedAmount: 1 }], remainderGoalId: G, eventsGoalId: null };
-  assert.equal(
-    rulesPutSchema.safeParse({ ...base, accounts: [...base.accounts, { accountId: M, fixedAmount: 2 }] }).success,
-    false,
-  );
-  assert.equal(
-    rulesPutSchema.safeParse({ ...base, goals: [...base.goals, { goalId: G, fixedAmount: 2 }] }).success,
-    false,
-  );
+test("rules: duplicate goalId is refused", () => {
+  const base = { familyId: F, goals: [{ goalId: G, fixedAmount: 1 }], remainderGoalId: G, eventsGoalId: null };
+  assert.equal(rulesPutSchema.safeParse({ ...base, goals: [...base.goals, { goalId: G, fixedAmount: 2 }] }).success, false);
+});
+
+test("rules query: month optional, YYYY-MM-01", () => {
+  assert.ok(rulesQuerySchema.safeParse({ familyId: F }).success);
+  assert.ok(rulesQuerySchema.safeParse({ familyId: F, month: "2026-12-01" }).success);
+  assert.equal(rulesQuerySchema.safeParse({ familyId: F, month: "2026-12" }).success, false);
+});
+
+test("account fixed change: euros to cents, month day 1, onlyThisMonth defaults to false", () => {
+  const parsed = accountFixedChangeSchema.safeParse({ familyId: F, accountId: M, amount: 800, fromMonth: "2026-12-01" });
+  assert.ok(parsed.success);
+  assert.deepEqual(parsed.data, { familyId: F, accountId: M, amountCents: 80000, fromMonth: "2026-12-01", onlyThisMonth: false });
+  assert.equal(accountFixedChangeSchema.safeParse({ familyId: F, accountId: M, amount: -1, fromMonth: "2026-12-01" }).success, false);
+  assert.equal(accountFixedChangeSchema.safeParse({ familyId: F, accountId: M, amount: 1, fromMonth: "2026-12-02" }).success, false);
+  assert.ok(accountFixedDeleteSchema.safeParse({ familyId: F, accountId: M, effectiveFrom: "1970-01-01" }).success);
+  assert.equal(accountFixedDeleteSchema.safeParse({ familyId: F, accountId: M, effectiveFrom: "2026-12-15" }).success, false);
 });
 
 test("events: month 1-12, amount > 0", () => {

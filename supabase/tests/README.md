@@ -29,7 +29,7 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    do Supabase em `public` — tudo concedido a `anon`/`authenticated`/`service_role`, para que os
    `REVOKE` dos ficheiros sejam realmente testados).
 2. Aplica os SQL legados `01`–`14` instrução a instrução e **reporta** os erros sem parar (ver abaixo).
-3. Aplica `15`–`21`, `21b`, `21c`, `22`, `23`, `23a`, `23b`, `24`, `25`, `26`, `27`, `28`, `29`, `30`, `31` e `32`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
+3. Aplica `15`–`21`, `21b`, `21c`, `22`, `23`, `23a`, `23b`, `24`, `25`, `26`, `27`, `28`, `29`, `30`, `31`, `32` e `33`, cada um numa transação (como o SQL Editor), **duas vezes** (idempotência).
    Antes do primeiro `21b` guarda o `md5` de `pg_get_functiondef` + ACL das 5 funções que o `21b` redefine;
    antes do primeiro `23b`, o mesmo para as 5 que o `23b` redefine; antes do primeiro `30`, o mesmo para
    `materialize_recurring_v1`.
@@ -105,6 +105,10 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    - `54_paid_from_savings_ferias_test.sql` — SQL 32: marca só as despesas de 'Férias 🏖️✈️' (nome exato; não toca em
      movimentos de meta, receitas, quase-nomes nem já marcadas); uma segunda execução não altera nada e uma família
      sem a categoria só recebe o marcador.
+   - `55_account_rule_versions_test.sql` — SQL 33: uma versão `1970-01-01` por conta com regra (o valor fixo atual),
+     RLS sem políticas e sem privilégios para anon/authenticated, nova execução não repõe versões apagadas, o valor em
+     vigor é o da versão com maior `effective_from` ≤ mês (650 até nov, 800 em dez, 700 a partir de jan), dia 1 e
+     montante ≥ 0 obrigatórios, versões apagadas com a conta.
    Desde o 23b, os testes 10/43 esperam colunas legadas a NULL; o 43 reaplica o 23b depois de reaplicar o 22; o 44
    testa o caminho NOT NULL do rollback 23 numa transação desfeita (apaga temporariamente as linhas com NULL).
 5. T306: `balance-concurrency.sh` — 20 sessões `psql` em paralelo chamam
@@ -117,10 +121,10 @@ Termina com `RESULT: OK` (código 0) ou `RESULT: FAILED` (código 1).
    por outra sessão, a chamada devolve 0 de imediato (`SKIP LOCKED`).
    T703: `monthly-close-concurrency.sh` — 2 sessões chamam `confirm_monthly_close_v1` para o mesmo mês ao mesmo
    tempo: exatamente 1 fecho, a outra recebe HF409 `close_already_exists`, saldos aplicados uma só vez.
-6. Corre o rollback `32` duas vezes (marcas de Férias removidas) e o rollback `31` duas vezes (coluna e tabela de back-fill removidas), o rollback `30` duas vezes (`materialize_recurring_v1` volta a ser exatamente a do 23b; `annual_since` e o
+6. Corre o rollback `33` duas vezes (tabela das versões removida, `monthly_close_account_rules` mantida), o rollback `32` duas vezes (marcas de Férias removidas) e o rollback `31` duas vezes (coluna e tabela de back-fill removidas), o rollback `30` duas vezes (`materialize_recurring_v1` volta a ser exatamente a do 23b; `annual_since` e o
    trigger removidos), o rollback `29` duas vezes, o rollback `28` duas vezes (funções e colunas `key`/`previous_deadline` removidas), o rollback `27` duas vezes, o rollback `26` duas vezes (função removida), o rollback `25` duas vezes (função e tabela removidas), o rollback `24` e o rollback `23b` duas vezes (as 5 definições voltam a ser exatamente as de 21b/21c/20/22), o rollback `23` duas vezes (FK de volta a `accounts`, `NOT NULL` reposto só onde não há NULLs) e o rollback `22` duas vezes (função e índice removidos, `anchor_day` fica) e o rollback `21c`/`21b` duas vezes e confirma que as 5 definições voltam a ser exatamente as de 14/17–20;
    depois os rollbacks `21` → `15` duas vezes e verifica-os (`90_rollback_check.sql`).
-7. Volta a aplicar `15`–`32` depois dos rollbacks.
+7. Volta a aplicar `15`–`33` depois dos rollbacks.
 
 ## Problemas conhecidos nos SQL legados (01–14)
 
