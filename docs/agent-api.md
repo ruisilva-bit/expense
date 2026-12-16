@@ -8,11 +8,11 @@ Convenções gerais:
 - **Montantes em euros** (número JSON, máximo 2 casas decimais, por exemplo `21` ou `23.4`), exceto onde o campo termina em `Cents` (cêntimos inteiros, só em respostas do fecho mensal, do painel e do histórico de rendimentos).
 - **Datas** `AAAA-MM-DD`. O **mês** do fecho e do painel é sempre o primeiro dia (`AAAA-MM-01`); em `/api/budgets` é `AAAA-MM`. «Hoje» é o dia em Europe/Lisbon.
 - Os ids são UUID. Os pedidos com corpo usam `Content-Type: application/json`.
-- Respostas de erro: `{ "error": "mensagem em PT-PT" }`; erros de validação: `{ "error": "Dados inválidos.", "fields": [{ "path": "amount", "message": "..." }] }`; erros inesperados trazem também `requestId` (a causa fica só no registo do servidor).
+- Respostas de erro: `{ "error": "mensagem em PT-PT" }`; erros de validação: `{ "error": "Dados inválidos.", "fields": [{ "path": "amount", "message": "..." }] }`; erros inesperados trazem `error` genérico («Ocorreu um erro. Tente novamente.») mais `requestId` (a causa fica só no registo do servidor). Esta resposta genérica pode vir com `400`, `404`, `409`, `500` ou `503`, conforme a rota: o agente deve decidir pelo estado HTTP e, quando existir, pelo `code`, nunca pelo texto de `error`.
 
 ## Resumo dos endpoints
 
-Autorização: «membro» = qualquer membro da família (o Agent é membro); «dono» = só proprietários da família (o Agent normalmente **não** o é).
+Autorização: «membro» = qualquer membro da família (o Agent é membro); «dono» = só proprietários da família (`family_members.role = 'owner'`). O Agent é criado com o papel `member`, por isso **não** consegue as operações marcadas «dono» (ver «O que o Agent não pode fazer» abaixo).
 
 | Método | Caminho | Quem | Para quê |
 | --- | --- | --- | --- |
@@ -20,8 +20,8 @@ Autorização: «membro» = qualquer membro da família (o Agent é membro); «d
 | GET | `/api/family-members?familyId=` | membro | Membros da família (ids para `assigned_to`) |
 | GET | `/api/bank-accounts?familyId=[&includeArchived=1]` | membro | Contas e saldos |
 | POST | `/api/bank-accounts` | membro | Criar conta |
-| PATCH | `/api/bank-accounts` | membro / dono da conta | Mudar nome, saldo ou acessos |
-| DELETE | `/api/bank-accounts` | dono da conta | Eliminar conta |
+| PATCH | `/api/bank-accounts` | membro (nome) / dono da conta (acessos) | Mudar nome ou acessos; o **saldo** nunca pelo Agent |
+| DELETE | `/api/bank-accounts` | dono da conta, nunca o Agent | Eliminar conta |
 | GET | `/api/categories?familyId=` | membro | Listar categorias |
 | POST / PATCH / DELETE | `/api/categories` | membro | Criar, alterar, eliminar categoria |
 | GET | `/api/transactions?familyId=…` | membro | Listar movimentos (filtros e paginação) |
@@ -49,6 +49,20 @@ Autorização: «membro» = qualquer membro da família (o Agent é membro); «d
 
 Criar, alterar e eliminar famílias e membros (`POST/PATCH/DELETE /api/families` e `/api/family-members`) é reservado a donos e não é para o agente.
 
+### O que o Agent não pode fazer
+
+O Agent (`kind = system`, papel `member`) recebe `403` em:
+
+- **Alterar o saldo de uma conta** (`PATCH /api/bank-accounts` com `balance`) e **eliminar contas** (`DELETE /api/bank-accounts`): são impossíveis para o Agent, mesmo que lhe seja dado o papel de proprietário, porque a rota exclui sempre os utilizadores de sistema destas duas ações (`ensureAccountOwner` com `allowSystem: false`). Têm de ser feitas por uma pessoa na aplicação.
+- **Alterar os acessos de uma conta** (`visible_user_ids`, `owner_user_ids`): o Agent só o consegue se tiver o papel de proprietário da família; com o papel `member` recebe `403`.
+- **Orçamentos**: `PUT` e `DELETE /api/budgets` (só dono).
+- **Fecho mensal**: `PUT /api/monthly-close/rules` e `POST/PATCH/DELETE /api/monthly-close/events` (só dono).
+- **Famílias e membros**: criar, alterar ou eliminar (só dono).
+
+Tudo o resto deste documento (movimentos, categorias, poupanças, empréstimos, recorrentes, fecho e anulação do fecho, exportação, importação, criar contas e mudar o nome) está ao alcance de qualquer membro, Agent incluído.
+
+**Dar ao Agent o papel de proprietário** (para ele gerir eventos, regras e orçamentos): um proprietário humano abre «Famílias», na secção «Utilizadores API» clica em **Editar** no Agent, escolhe **Proprietário** em «Role» e grava (corresponde a `PATCH /api/family-members` com `{ memberId, role: "owner" }`). Em alternativa, no SQL Editor do Supabase: `update family_members set role = 'owner' where id = '<memberId do Agent>';`. Atenção: um Agent proprietário passa a poder também gerir famílias e membros, e continua sem poder mudar saldos nem eliminar contas. Sem esta alteração, o Agent deve pedir ao utilizador para fazer essas operações na aplicação.
+
 ## 1. Autenticação e token do utilizador Agent
 
 Todos os pedidos usam `Authorization: Bearer <token>`. O servidor valida o token com o Supabase Auth (`auth.getUser(token)`); sem cabeçalho `Authorization`, cai para o cookie de sessão do browser (que o agente não tem). O token é o **access token do Supabase Auth** do utilizador Agent.
@@ -62,7 +76,7 @@ curl -s -X POST "https://<projeto>.supabase.co/auth/v1/token?grant_type=password
   -d '{ "email": "<email do Agent>", "password": "<palavra-passe do Agent>" }'
 ```
 
-   A resposta traz `access_token` (usar como `<token>`), `refresh_token` e `expires_in` (por omissão 3600 s). Quando expira, renovar com `?grant_type=refresh_token` e `{ "refresh_token": "<...>" }`, ou repetir o pedido de palavra-passe. Um token expirado ou inválido devolve `401`.
+   A resposta traz `access_token` (usar como `<token>`), `refresh_token` e `expires_in` (por omissão 3600 s). Quando expira, renovar com `?grant_type=refresh_token` e `{ "refresh_token": "<...>" }`, ou repetir o pedido de palavra-passe. Um token expirado ou inválido devolve `401`. A mensagem pode trazer uma referência (por exemplo «Token inválido. (ref: …)»): o agente deve reconhecer o `401` pelo estado HTTP, não pelo texto.
 3. **Descobrir os ids.** `GET /api/families` → `familyId`; depois `GET /api/bank-accounts`, `GET /api/categories` e `GET /api/family-members` para ids de contas, categorias e membros. Guardar estes ids; só mudam quando se cria ou apaga algo.
 
 Nunca guardar a palavra-passe nem o token em repositórios ou mensagens.
@@ -77,8 +91,8 @@ curl -s "https://<o-teu-dominio>/api/families" -H "Authorization: Bearer <token>
 - **Conjunta** (sem dono): despesas e receitas comuns da casa.
 - **Rui** e **Jéssica** (contas pessoais, com `owner_member_id`): rendimentos de cada pessoa e despesas pessoais.
 - Uma conta **arquivada** deixa de aceitar movimentos novos, poupanças, empréstimos ou recorrentes: qualquer escrita devolve `404` `Conta não encontrada.` Os movimentos antigos continuam visíveis nas listagens, exportação e histórico. `GET /api/bank-accounts` só lista as ativas, a menos que se passe `includeArchived=1`.
-- A visibilidade por conta (`visible_user_ids`) pode esconder uma conta a um utilizador: `403` `Não tem acesso a esta conta.`
-- Despesas e receitas **sem membro** recebem um membro por omissão: o dono da conta numa conta pessoal; na Conjunta, o membro de quem pede (se for o Agent, o primeiro proprietário humano da família). O mesmo vale para a edição de uma despesa antiga sem membro, para a importação CSV e para as recorrentes.
+- A visibilidade por conta (`visible_user_ids`) pode esconder uma conta a utilizadores humanos (`403` `Não tem acesso a esta conta.`), mas **não se aplica ao Agent**: um utilizador de sistema vê todas as contas da família.
+- Despesas e receitas **sem membro** recebem, ao serem **criadas**, um membro por omissão: o dono da conta numa conta pessoal; na Conjunta, o membro de quem pede (se for o Agent, o primeiro proprietário humano da família, ou, na falta, o primeiro membro humano). O mesmo vale para a importação CSV e para a criação de recorrentes. Na **edição** (`PATCH /api/transactions`) o membro por omissão só se aplica a **despesas** antigas sem membro; receitas não. Na edição de uma recorrente (`PATCH /api/recurring-transactions`) não há membro por omissão: uma recorrente sem membro devolve `400` `A despesa recorrente exige pelo menos um membro atribuído.`, por isso enviar `assigned_to` ou `member_ids`.
 
 ## 3. Receitas rápidas (frases do Telegram)
 
@@ -89,7 +103,7 @@ Passo comum: ter `familyId`, o id da conta Conjunta, e procurar a categoria pelo
 | «Continente 21€ 12/12» | `POST /api/transactions` com `bank_account_id` = Conjunta, `type: "expense"`, `amount: 21`, `category_id` = categoria «Supermercado» (ou a mais próxima), `description: "Continente"`, `date: "<ano corrente>-12-12"` |
 | «Gastei 8,50 em café ontem» | igual, `amount: 8.5`, `date` = ontem (Europe/Lisbon) |
 | «Recebi 1500 de salário na conta do Rui» | `POST /api/transactions` `type: "income"`, `bank_account_id` = conta Rui, `category_id` = «Salário» |
-| «Passa 100 da Conjunta para a poupança» | `PATCH /api/goals` `movement_type: "allocate"` (ver §10) com `Idempotency-Key` novo |
+| «Passa 100 para a poupança X» | `GET /api/goals` para o `goalId`; `PATCH /api/goals` `movement_type: "allocate"` (ver §10) com `Idempotency-Key` novo. O dinheiro sai sempre da conta da própria poupança (`bank_account_id` da poupança), não de uma conta à escolha |
 | «Quanto gastámos este mês?» | `GET /api/dashboard?familyId=…` → `summary.spentCents`, `summary.availableCents`, `summary.byCategory` |
 | «Últimas 10 despesas» | `GET /api/transactions?familyId=…&pageSize=10` |
 | «Apaga o último movimento» | listar com `pageSize=1`, confirmar com o utilizador, `DELETE /api/transactions` com `transactionId` |
@@ -109,7 +123,8 @@ Regras práticas: não inventar categorias (listar primeiro); repetir um pedido 
 | 400 | `O identificador da família é obrigatório.` | Falta `familyId` na query |
 | 400 | `A despesa exige pelo menos um membro atribuído.` | Despesa sem membro que não pôde ser resolvido |
 | 400 | `plan_has_deficit` | Fecho: rendimentos insuficientes para as regras |
-| 401 | `Falta o token de autenticação.` / `Token inválido.` / `Sessão não iniciada.` | Token em falta, expirado ou inválido: obter um novo |
+| 400 | `É necessária uma chave Idempotency-Key UUID v4 para movimentos financeiros.` | `PATCH /api/goals` com movimento sem `Idempotency-Key` (ou `operation_id`) UUID v4 válido |
+| 401 | `Falta o token de autenticação.` / `Token inválido. (ref: …)` / `Sessão não iniciada.` | Token em falta, expirado ou inválido: obter um novo. Reconhecer pelo estado `401`, não pelo texto (pode trazer `(ref: …)`) |
 | 403 | `Acesso negado.` | O utilizador não é membro desta família |
 | 403 | `Só os proprietários podem executar esta ação.` | Ação reservada a donos |
 | 403 | `Não tem acesso a esta conta.` | Conta escondida ao utilizador |
@@ -120,7 +135,7 @@ Regras práticas: não inventar categorias (listar primeiro); repetir um pedido 
 | 409 | `A poupança não tem saldo suficiente para esse movimento.` | `release`/`spend` acima do saldo da poupança |
 | 409 | `Já existe um registo igual.` / `Operação não permitida: o registo está associado a outros dados...` | Violação de unicidade ou de dependência |
 | 503 | `... ainda não está instalado...` | Falta aplicar uma migração SQL; nada foi alterado |
-| 500 | `Ocorreu um erro. Tente novamente.` + `requestId` | Erro inesperado; indicar o `requestId` a quem mantém a app |
+| 400/404/409/500/503 | `Ocorreu um erro. Tente novamente.` + `requestId` | Erro inesperado (o estado depende da rota); decidir por estado e `code`, e indicar o `requestId` a quem mantém a app |
 
 ## 5. Contas — `/api/bank-accounts`
 
@@ -138,9 +153,9 @@ curl -s "https://<o-teu-dominio>/api/bank-accounts?familyId=<familyId>" -H "Auth
 
 **POST** `{ familyId, name (1–120), balance? (euros, pode ser negativo, por omissão 0) }` → `201 { "account": { id, name, balance, family_id } }`.
 
-**PATCH** `{ accountId, name?, balance?, visible_user_ids?, owner_user_ids? }` (pelo menos um campo; alterar saldo e acessos só pelos donos da conta) → `{ "account": {...} }`.
+**PATCH** `{ accountId, name?, balance?, visible_user_ids?, owner_user_ids? }` (pelo menos um campo) → `{ "account": {...} }`. O **Agent não pode alterar o saldo** (`balance` → sempre `403`) e só pode alterar os acessos se for proprietário da família; mudar o nome está ao seu alcance. Ver «O que o Agent não pode fazer».
 
-**DELETE** `{ accountId }` (dono da conta) → `{ "success": true }`. O agente não deve alterar saldos nem eliminar contas sem pedido explícito.
+**DELETE** `{ accountId }` → `{ "success": true }`. Impossível para o Agent (`403` sempre); só um proprietário humano da conta.
 
 ## 6. Categorias — `/api/categories`
 
@@ -230,7 +245,7 @@ curl -s -X POST "https://<o-teu-dominio>/api/transactions" -H "Authorization: Be
 
 ### Alterar
 
-`PATCH /api/transactions` com `{ transactionId, ...campos }`; pelo menos um de `bank_account_id`, `to_bank_account_id`, `assigned_to`, `member_ids`, `amount`, `type`, `category_id`, `loan_id`, `description`, `date`. A família é a do movimento. Não é possível converter uma transferência noutro tipo (`400`) nem editar despesas de poupanças (`spend`) por aqui. Resposta: igual à criação (`{ transaction }` ou com `transactions`). Despesa antiga sem membro: o servidor atribui o membro por omissão.
+`PATCH /api/transactions` com `{ transactionId, ...campos }`; pelo menos um de `bank_account_id`, `to_bank_account_id`, `assigned_to`, `member_ids`, `amount`, `type`, `category_id`, `loan_id`, `description`, `date`. A família é a do movimento. Não é possível converter uma transferência noutro tipo (`400`) nem editar despesas de poupanças (`spend`) por aqui. Resposta: igual à criação (`{ transaction }` ou com `transactions`). Despesa antiga sem membro: o servidor atribui o membro por omissão (só despesas; receitas não, e movimentos de poupanças não precisam de membro).
 
 ```bash
 curl -s -X PATCH "https://<o-teu-dominio>/api/transactions" -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
@@ -343,14 +358,14 @@ curl -s -X POST "https://<o-teu-dominio>/api/loan-payments" -H "Authorization: B
 
 **POST (criar)** `{ familyId, bank_account_id, amount (>0), category_id?, assigned_to? / member_ids?, frequency?, next_execution_date? (hoje), end_date?, description? }`.
 
-- `frequency`: `every:<n>:<day|week|month|year>` (plurais aceites, `n` 1–9999), ou `daily`, `weekly`, `monthly`, `quarterly`, `yearly`. Omitido = `every:1:month`.
+- `frequency` (sem distinguir maiúsculas, espaços nas pontas ignorados): `every:<n>:<unidade>` ou `every <n> <unidade>` (com espaços), com `<unidade>` = `day`, `days`, `week`, `weeks`, `month`, `months`, `year` ou `years`, e `<n>` com 1 a 4 algarismos (até 9999); `0` é aceite mas tratado como `1`. Também `daily` (= `every:1:day`), `weekly`, `monthly`, `quarterly` (= `every:3:month`) e `yearly`. Omitido, `null` ou `""` = `every:1:month`. Qualquer outro valor devolve `400` `Frequência inválida.`. É guardada na forma canónica `every:<n>:<unidade singular>`.
 - `end_date` é validado (não anterior ao início) mas ainda não é guardado.
 - Despesas sem membro recebem o membro por omissão. As ocorrências já vencidas (início hoje ou no passado) são geradas logo.
 - Resposta `201 { "recurring": {...}, "backfilled_occurrences": 1 }`.
 
 **POST (recalcular)** `{ "action": "recalculate", "familyId": "<id>" }` → `{ "success": true, "inserted_occurrences": 2, "errors": [] }`: gera as ocorrências em atraso (também corre sozinho todos os dias).
 
-**PATCH** `{ recurringId, ...mesmos campos opcionais (amount, frequency, next_execution_date, category_id, bank_account_id, assigned_to, member_ids, description) }` → `{ "recurring": {...} }`.
+**PATCH** `{ recurringId, ...mesmos campos opcionais (amount, frequency, next_execution_date, category_id, bank_account_id, assigned_to, member_ids, description) }` → `{ "recurring": {...} }`. Não aplica membro por omissão: se a recorrente não tiver membro e o pedido não indicar nenhum, `400`.
 
 **DELETE** `{ recurringId }` → `{ "success": true }` (os movimentos já criados ficam).
 
@@ -434,7 +449,7 @@ curl -s -X POST "https://<o-teu-dominio>/api/monthly-close/<closeId>/void" \
   -d '{ "familyId": "<familyId>" }'
 ```
 
-Se algum movimento criado pelo fecho tiver sido editado ou eliminado entretanto, a resposta é `409` e nada é revertido.
+Resposta: `{ "success": true }`. Se algum movimento criado pelo fecho tiver sido editado ou eliminado entretanto, a resposta é `409` e nada é revertido.
 
 ### Ler e alterar eventos e regras
 
@@ -446,7 +461,23 @@ curl -s "https://<o-teu-dominio>/api/monthly-close/rules?familyId=<familyId>" \
   -H "Authorization: Bearer <token>"
 ```
 
-Os eventos são `{ id, name, month, day, amount }`. Criar, alterar e eliminar eventos (`POST`, `PATCH`, `DELETE` em `/api/monthly-close/events`) e alterar as regras (`PUT /api/monthly-close/rules`) é reservado aos proprietários da família.
+Os eventos são `{ id, name, month, day, amount }`. Criar, alterar e eliminar eventos (`POST`, `PATCH`, `DELETE` em `/api/monthly-close/events`) e alterar as regras (`PUT /api/monthly-close/rules`) é reservado aos proprietários da família: o Agent, com o papel `member`, recebe `403` `Só os proprietários podem executar esta ação.` (ver «O que o Agent não pode fazer» para lhe dar o papel de proprietário).
+
+**`PUT /api/monthly-close/rules`** (só dono) substitui as regras. Corpo (valores em euros, ≥ 0, até 2 casas decimais e 1 000 000):
+
+```json
+{
+  "familyId": "<familyId>",
+  "accounts": [ { "accountId": "<accountId>", "fixedAmount": 300 } ],
+  "goals": [ { "goalId": "<goalId>", "fixedAmount": 100 } ],
+  "remainderGoalId": "<goalId>",
+  "eventsGoalId": "<goalId>"
+}
+```
+
+- `accounts` (máx. 50) e `goals` (máx. 200): listas, possivelmente vazias, sem contas nem poupanças repetidas (`400` `Conta repetida nas regras.` / `Poupança repetida nas regras.`).
+- `remainderGoalId` (UUID, obrigatório): poupança que recebe o que sobrar. `eventsGoalId` (UUID ou `null`, obrigatório no corpo): poupança que recebe a reserva dos eventos anuais.
+- Resposta: `{ "success": true }`.
 
 ### Histórico de rendimentos por pessoa
 
