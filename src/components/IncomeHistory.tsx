@@ -112,11 +112,14 @@ function PersonHistory({ person }: { person: IncomeHistoryPerson }) {
               </li>
             ))}
           </ol>
-          <SplitTable caption={`Rendimentos de ${person.name} por mês`} firstHeader="Mês" className="sr-only"
-            rows={person.months.map((m) => ({ key: m.month, label: monthName(m.month), split: m }))} />
+          {/* sr-only on a wrapper: on the <table> itself the global `table { width: 100% }` wins. */}
+          <div className="sr-only">
+            <SplitTable caption={`Rendimentos de ${person.name} por mês`} firstHeader="Mês"
+              rows={person.months.map((m) => ({ key: m.month, label: monthName(m.month), split: m }))} />
+          </div>
         </>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <SplitTable caption={`Rendimentos de ${person.name} por ano`} firstHeader="Ano" className="text-sm"
             rows={person.years.map((y) => ({ key: y.year, label: y.year, split: y }))} />
         </div>

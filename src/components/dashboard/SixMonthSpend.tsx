@@ -44,17 +44,21 @@ export function SixMonthSpend({
           );
         })}
       </div>
-      <table className="sr-only">
-        <caption>Gasto por mês</caption>
-        <tbody>
-          {months.map((m) => (
-            <tr key={m.month}>
-              <th scope="row">{m.month.slice(0, 7)}</th>
-              <td>{eurCents(m.spentCents)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* The wrapper carries sr-only: the global `table { width: 100% }` (unlayered) beats the
+          sr-only utility on the table itself and widened the page. */}
+      <div className="sr-only">
+        <table>
+          <caption>Gasto por mês</caption>
+          <tbody>
+            {months.map((m) => (
+              <tr key={m.month}>
+                <th scope="row">{m.month.slice(0, 7)}</th>
+                <td>{eurCents(m.spentCents)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className={`m-0 text-[11px] text-[var(--foreground-muted)] ${numClass}`}>
         {fixed > 0 ? `Linha tracejada: ${eurCents(fixed)} de valores fixos.` : "Sem valor fixo definido."}
       </p>
