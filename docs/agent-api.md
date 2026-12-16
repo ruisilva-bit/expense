@@ -18,7 +18,7 @@ Autorização: «membro» = qualquer membro da família (o Agent é membro); «d
 | --- | --- | --- | --- |
 | GET | `/api/families` | autenticado | Famílias do utilizador e o seu papel |
 | GET | `/api/family-members?familyId=` | membro | Membros da família (ids para `assigned_to`) |
-| GET | `/api/bank-accounts?familyId=[&includeArchived=1]` | membro | Contas e saldos |
+| GET | `/api/bank-accounts?familyId=[&includeArchived=1]` | membro | Contas (o `balance` continua na resposta, mas a app já não mostra saldos) |
 | POST | `/api/bank-accounts` | membro | Criar conta |
 | PATCH | `/api/bank-accounts` | membro (nome) / dono da conta (acessos) | Mudar nome ou acessos; o **saldo** nunca pelo Agent |
 | DELETE | `/api/bank-accounts` | dono da conta, nunca o Agent | Eliminar conta |
@@ -91,6 +91,7 @@ curl -s "https://<o-teu-dominio>/api/families" -H "Authorization: Bearer <token>
 - **Conjunta** (sem dono): despesas e receitas comuns da casa.
 - **Rui** e **Jéssica** (contas pessoais, com `owner_member_id`): rendimentos de cada pessoa e despesas pessoais.
 - Uma conta **arquivada** deixa de aceitar movimentos novos, poupanças, empréstimos ou recorrentes: qualquer escrita devolve `404` `Conta não encontrada.` Os movimentos antigos continuam visíveis nas listagens, exportação e histórico. `GET /api/bank-accounts` só lista as ativas, a menos que se passe `includeArchived=1`.
+- **Saldos**: a aplicação deixou de mostrar os saldos das contas (não fazem sentido neste momento). A API continua a devolvê-los (`balance` em `/api/bank-accounts`, `balanceCents` em `/api/dashboard`, `balance_after` em `/api/transactions`) e a atualizá-los em cada movimento, mas o agente **não deve** apresentá-los ao utilizador como dinheiro real.
 - A visibilidade por conta (`visible_user_ids`) pode esconder uma conta a utilizadores humanos (`403` `Não tem acesso a esta conta.`), mas **não se aplica ao Agent**: um utilizador de sistema vê todas as contas da família.
 - Despesas e receitas **sem membro** recebem, ao serem **criadas**, um membro por omissão: o dono da conta numa conta pessoal; na Conjunta, o membro de quem pede (se for o Agent, o primeiro proprietário humano da família, ou, na falta, o primeiro membro humano). O mesmo vale para a importação CSV e para a criação de recorrentes. Na **edição** (`PATCH /api/transactions`) o membro por omissão só se aplica a **despesas** antigas sem membro; receitas não. Na edição de uma recorrente (`PATCH /api/recurring-transactions`) não há membro por omissão: uma recorrente sem membro devolve `400` `A despesa recorrente exige pelo menos um membro atribuído.`, por isso enviar `assigned_to` ou `member_ids`.
 
@@ -111,6 +112,8 @@ Passo comum: ter `familyId`, o id da conta Conjunta, e procurar a categoria pelo
 | «Fecho de janeiro» | `GET /api/monthly-close?familyId=…&month=2026-01-01` (ver se já está fechado) → `POST /api/monthly-close?preview=1` com os rendimentos → mostrar o plano → só com confirmação `POST /api/monthly-close` com o mesmo corpo |
 | «Quanto ganhou o Rui este ano?» | `GET /api/monthly-close/income-history?familyId=…` → `people[].years[]` |
 | «Paguei o seguro do Audi 245€ da poupança» | `GET /api/goals` → poupança pelo nome; `PATCH /api/goals` `movement_type: "spend"` com `Idempotency-Key` novo (receita completa em §10.1). Não conta para os fixos do mês |
+| «Paguei 600 do terreno com a poupança» (sem poupança própria) | `POST /api/transactions` `type: "expense"`, categoria «Terreno 🏡», `paid_from_savings: true`. Fica fora dos fixos e aparece em «Pago com poupanças» no painel; não mexe em nenhuma poupança |
+| «Essa despesa foi paga com poupanças» / «afinal não foi» | `PATCH /api/transactions` `{ transactionId, paid_from_savings: true }` ou `false` (só a marca muda; saldos intactos) |
 | «Paguei 350 do empréstimo do carro» | `GET /api/loans` para o `loanId`; `POST /api/loan-payments` `{ loanId, amount: 350, bank_account_id: <conta> }` |
 
 Regras práticas: não inventar categorias (listar primeiro); repetir um pedido de criação **cria um duplicado** (só os movimentos de poupanças são idempotentes), por isso, depois de um erro de rede, listar antes de repetir; pedir confirmação antes de `DELETE` e de confirmar um fecho.
@@ -202,7 +205,7 @@ curl -s "https://<o-teu-dominio>/api/transactions?familyId=<familyId>&dateFrom=2
     "category_id": "<categoryId>", "category": { "id": "<categoryId>", "name": "Supermercado", "type": "expense", "affects_loan": false, "color": "#0f8b7e" },
     "bank_account": { "id": "<accountId>", "name": "Conjunta" },
     "member": { "id": "<memberId>", "name": "Rui" }, "member_ids": ["<memberId>"], "member_label": "Rui",
-    "transfer_side": null, "goal_move_type": null, "goal_id": null, "loan": null, "balance_after": 1213.56 } ],
+    "transfer_side": null, "goal_move_type": null, "goal_id": null, "paid_from_savings": false, "loan": null, "balance_after": 1213.56 } ],
   "page": 1, "pageSize": 20,
   "members": [ { "id": "<memberId>", "name": "Rui" } ],
   "accounts": [ { "id": "<accountId>", "name": "Conjunta", "is_shared": true, "member_ids": ["<memberId>"] } ],
@@ -210,7 +213,7 @@ curl -s "https://<o-teu-dominio>/api/transactions?familyId=<familyId>&dateFrom=2
   "loans": [ { "id": "<loanId>", "name": "Carro" } ] }
 ```
 
-`type` é `income`, `expense` ou `transfer` (as transferências aparecem como duas linhas, `transfer_side` = `source`/`dest`; movimentos de poupanças têm `goal_move_type`). `amount` é sempre positivo, em euros. Com filtro por membro a paginação é feita depois de filtrar um máximo de linhas recentes.
+`type` é `income`, `expense` ou `transfer` (as transferências aparecem como duas linhas, `transfer_side` = `source`/`dest`; movimentos de poupanças têm `goal_move_type`; despesas pagas com poupanças sem poupança associada têm `paid_from_savings: true`). `amount` é sempre positivo, em euros. Com filtro por membro a paginação é feita depois de filtrar um máximo de linhas recentes.
 
 ### Criar
 
@@ -228,6 +231,7 @@ curl -s "https://<o-teu-dominio>/api/transactions?familyId=<familyId>&dateFrom=2
 | `assigned_to` / `member_ids` | UUID / lista | opcionais; ver «sem membro» em §2 |
 | `description` | texto ≤ 500 | etiquetas de sistema são removidas |
 | `date` | `AAAA-MM-DD` | por omissão hoje (Lisboa) |
+| `paid_from_savings` | boolean | opcional, por omissão `false`. `true` = despesa paga com poupanças, **sem** poupança associada (ex.: terreno, manutenção do carro): não conta para os fixos do mês e aparece no cartão «Pago com poupanças» do painel. Só em `type: "expense"`; `true` noutro tipo → `400` `Só as despesas podem ser marcadas como pagas com poupanças.` Para pagar **a partir de uma poupança** (desconta o `current_amount`) usar `spend` (§10.1) |
 
 ```bash
 curl -s -X POST "https://<o-teu-dominio>/api/transactions" \
@@ -236,7 +240,7 @@ curl -s -X POST "https://<o-teu-dominio>/api/transactions" \
         "category_id": "<categoryId>", "description": "Continente", "date": "2026-12-12" }'
 ```
 
-Resposta `201`: `{ "transaction": { id, family_id, bank_account_id, assigned_to, amount, type, category_id, description, date, created_at } }`. Transferência: `{ transaction, transactions: [duas linhas], transfer_id }`. O saldo das contas é atualizado na mesma operação atómica.
+Resposta `201`: `{ "transaction": { id, family_id, bank_account_id, assigned_to, amount, type, category_id, description, date, created_at, paid_from_savings } }`. Transferência: `{ transaction, transactions: [duas linhas], transfer_id }`. O saldo das contas é atualizado na mesma operação atómica. A marca `paid_from_savings` é gravada logo a seguir, no mesmo pedido; se essa segunda escrita falhar, a resposta continua `201` (a despesa existe, **não repetir**), com `paid_from_savings: false` e `warning` a explicar: tentar de novo só a marca com `PATCH`.
 
 ```bash
 # Transferência de 100 € da Conjunta para a conta da Jéssica
@@ -246,7 +250,7 @@ curl -s -X POST "https://<o-teu-dominio>/api/transactions" -H "Authorization: Be
 
 ### Alterar
 
-`PATCH /api/transactions` com `{ transactionId, ...campos }`; pelo menos um de `bank_account_id`, `to_bank_account_id`, `assigned_to`, `member_ids`, `amount`, `type`, `category_id`, `loan_id`, `description`, `date`. A família é a do movimento. Não é possível converter uma transferência noutro tipo (`400`) nem editar despesas de poupanças (`spend`) por aqui. Resposta: igual à criação (`{ transaction }` ou com `transactions`). Despesa antiga sem membro: o servidor atribui o membro por omissão (só despesas; receitas não, e movimentos de poupanças não precisam de membro).
+`PATCH /api/transactions` com `{ transactionId, ...campos }`; pelo menos um de `bank_account_id`, `to_bank_account_id`, `assigned_to`, `member_ids`, `amount`, `type`, `category_id`, `loan_id`, `description`, `date`, `paid_from_savings`. `paid_from_savings` (boolean) marca/desmarca uma despesa normal como paga com poupanças; enviado sozinho, só muda a marca (saldos intactos). `true` numa receita, transferência ou movimento de poupança → `400`; `false` é sempre aceite. Uma despesa marcada que passa a receita perde a marca. A família é a do movimento. Não é possível converter uma transferência noutro tipo (`400`) nem editar despesas de poupanças (`spend`) por aqui. Resposta: igual à criação (`{ transaction }` ou com `transactions`). Despesa antiga sem membro: o servidor atribui o membro por omissão (só despesas; receitas não, e movimentos de poupanças não precisam de membro).
 
 ```bash
 curl -s -X PATCH "https://<o-teu-dominio>/api/transactions" -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
@@ -278,11 +282,13 @@ curl -s -o movimentos.csv "https://<o-teu-dominio>/api/transactions/export?famil
 
 Campos principais (valores em **cêntimos**):
 
-- `summary.spentCents`, `summary.fixedCents`, `summary.availableCents`: o gasto **contra os fixos** do mês. As despesas pagas com poupanças (`spend`, §10.1) **não** contam aqui, nem em `perAccount`, `lastSixMonths` ou `analysis.points[].spend`;
+- **Pago com poupanças** = despesas `spend` de uma poupança (§10.1) **ou** despesas com `paid_from_savings: true` (§7). Não contam para os fixos do mês.
+- `summary.spentCents`, `summary.fixedCents`, `summary.availableCents`: o gasto **contra os fixos** do mês. O pago com poupanças **não** conta aqui, nem em `byCategory`, `perAccount`, `lastSixMonths` ou `analysis.points[].spend`;
+- `summary.byCategory[]`: `{ categoryId, name, color, cents, share }`, só o gasto dos fixos; `share` = percentagem inteira 0–100 sobre `spentCents` (a soma dá 100). Cartão «Por categoria»;
 - `summary.savingsPaidCents`: total pago com poupanças no mês, no `scope` pedido (0 se nada);
-- `summary.byCategory[]`: `{ categoryId, name, color, cents, fromSavingsCents, share }`. Inclui **todas** as despesas do mês, também as pagas com poupanças; `fromSavingsCents` é a parte de `cents` paga com poupanças; `share` = percentagem inteira 0–100 sobre `spentCents + savingsPaidCents` (a soma dá 100);
+- `summary.savingsByCategory[]`: `{ categoryId, name, color, cents, share }` do pago com poupanças; `share` sobre `savingsPaidCents` (a soma dá 100; vazio se nada). Cartão «Pago com poupanças» (só aparece com valor > 0). A mesma categoria pode aparecer nas duas listas (ex.: parte da manutenção do carro paga dos fixos e parte da poupança);
 - `summary.incomeByMember[]`, `summary.perAccount[]`;
-- `accounts[]` (com `balanceCents`), `pendingRecurring { paidCount, totalCents, items[] }`, `savings { totalCents, goals[] }`, `lastSixMonths`, `analysis`;
+- `accounts[]` (com `balanceCents`; a app não o mostra), `pendingRecurring { paidCount, totalCents, items[] }`, `savings { totalCents, goals[] }`, `lastSixMonths`, `analysis`;
 - listas de apoio: `members`, `categories`, `loans`, `wizardAccounts`, `category_usage`.
 
 ```bash
@@ -291,8 +297,10 @@ curl -s "https://<o-teu-dominio>/api/dashboard?familyId=<familyId>&month=2026-12
 
 ```json
 { "month": "2026-12-01", "scope": "<contaConjunta>",
-  "summary": { "spentCents": 84500, "fixedCents": 65000, "availableCents": -19500, "savingsPaidCents": 24500,
-    "byCategory": [ { "categoryId": "<id>", "name": "Supermercado", "color": "#0f8b7e", "cents": 43940, "fromSavingsCents": 0, "share": 40 } ] } }
+  "summary": { "spentCents": 84500, "fixedCents": 65000, "availableCents": -19500, "savingsPaidCents": 84500,
+    "byCategory": [ { "categoryId": "<id>", "name": "Supermercado", "color": "#0f8b7e", "cents": 43940, "share": 52 } ],
+    "savingsByCategory": [ { "categoryId": "<id>", "name": "Terreno 🏡", "color": null, "cents": 60000, "share": 71 },
+                           { "categoryId": "<id>", "name": "Seguro automóvel", "color": null, "cents": 24500, "share": 29 } ] } }
 ```
 
 ## 9. Orçamentos — `/api/budgets`
@@ -391,7 +399,7 @@ Repetir o mesmo pedido com a mesma chave (ex.: depois de um erro de rede) devolv
 | 409 | `A poupança não tem saldo suficiente para esse movimento.` | `movement_amount` > `current_amount`. Dizer ao utilizador o saldo disponível; não repetir com outro valor sem confirmação |
 | 409 | `Esta chave de operação já foi usada com dados diferentes.` | Chave reutilizada com outro corpo: gerar uma nova |
 
-**Como aparece no painel** (`GET /api/dashboard`): a despesa **não conta** para `spentCents`/`availableCents` (o anel e o «Disponível» dos 650 € ficam iguais), nem para `perAccount`, «gasto vs fixos» dos 6 meses ou «Gastos por conta» da análise. Aparece em «Por categoria» (`byCategory[].fromSavingsCents`, com a indicação «pago com poupanças») e na linha «Pago com poupanças este mês» (`summary.savingsPaidCents`). Na lista de movimentos aparece como despesa normal da conta.
+**Como aparece no painel** (`GET /api/dashboard`): a despesa **não conta** para `spentCents`/`availableCents` (o anel e o «Disponível» dos 650 € ficam iguais), nem para `perAccount`, «gasto vs fixos» dos 6 meses ou «Gastos por conta» da análise. Aparece no cartão «Pago com poupanças» (`summary.savingsPaidCents` e `summary.savingsByCategory`), nunca em «Por categoria». Na lista de movimentos aparece como despesa normal da conta.
 
 **Poupanças anuais** (`is_annual: true`): uma despesa `spend` com data igual ou posterior a `annual_since`, feita nos 12 meses até ao prazo, conta como o pagamento desse ano. O `PATCH` não altera o `deadline`; é o fecho mensal seguinte que o avança um ano e recalcula a reserva mensal: o ciclo recomeça para o próximo ano.
 

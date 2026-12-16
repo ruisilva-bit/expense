@@ -1,6 +1,6 @@
-# Deploy do fecho mensal (SQL 27 a 30 + código)
+# Deploy do fecho mensal (SQL 27 a 31 + código)
 
-Estado: SQL 27, 28 e 29 aplicados e verificados no staging (`expenses-staging`); o SQL 30 (correções da revisão final) ainda tem de ser aplicado e verificado no staging antes da produção (secções 2, 3 e 4). Este guia é para a produção. Nunca se aplica SQL sem backup e nunca se faz o deploy do código antes do SQL.
+Estado: SQL 27, 28 e 29 aplicados e verificados no staging (`expenses-staging`); os SQL 30 (correções da revisão final) e 31 (despesas pagas com poupanças) ainda têm de ser aplicados e verificados no staging antes da produção (secções 2, 3 e 4). Este guia é para a produção. Nunca se aplica SQL sem backup e nunca se faz o deploy do código antes do SQL.
 
 ## 0. Antes de começar
 
@@ -38,8 +38,9 @@ Se a produção já tem 26 aplicado, saltar para o passo 2.
 3. `supabase/sql/28_monthly_close_rpc.sql`
 4. `supabase/sql/29_accounts_owner_migration.sql` (um único bloco `DO`; falha inteiro e sem alterações se algum nome não existir exatamente uma vez)
 5. `supabase/sql/30_monthly_close_fixes.sql` (`goals.annual_since` e recorrentes de contas arquivadas)
-6. Verificar (secção 3).
-7. Smoke test da app contra o staging (secção 4), só depois deploy do código em produção.
+6. `supabase/sql/31_paid_from_savings.sql` (`transactions.paid_from_savings` e marcação das despesas anteriores de "Terreno 🏡" e "Manutenção Carro" como pagas com poupanças). Obrigatório **antes** do código: `/api/dashboard` e `/api/transactions` leem a coluna.
+7. Verificar (secção 3).
+8. Smoke test da app contra o staging (secção 4), só depois deploy do código em produção.
 
 Cada ficheiro corre numa transação (SQL Editor ou `apply_migration`). Se algum der erro, parar e não avançar; ver Rollback.
 
@@ -60,6 +61,16 @@ Cada ficheiro corre numa transação (SQL Editor ou `apply_migration`). Se algum
 - [ ] (30) `annual_since` preenchido nas 5 poupanças anuais (com a data do dia em que o 30 foi aplicado) e nulo nas outras.
 - [ ] (30) `materialize_recurring_v1` ignora contas arquivadas: `select pg_get_functiondef('public.materialize_recurring_v1(date, uuid)'::regprocedure) like '%archived_at is not null%';` devolve `true`.
 - [ ] (30) Regras recorrentes em contas arquivadas (query abaixo). No staging: 1 no Santander e 1 no Moey. Deixam de gerar movimentos; decidir se se apagam ou se passam para outra conta (ao mudar de conta ou desarquivar, as ocorrências em atraso são criadas na execução seguinte: acertar primeiro a "próxima data" da regra).
+
+- [ ] (31) Coluna `transactions.paid_from_savings` existe (boolean, default false). Despesas marcadas por categoria (query abaixo). No staging: "Terreno 🏡" 58 (as 2 que já eram `spend` de uma poupança ficam como estavam, sem marca) e "Manutenção Carro" 8. Nenhuma linha marcada tem `goal_move_type` nem `goal_id`; os saldos e `sum(amount)` não mudam. Correr o 31 de novo não altera nada (`paid_from_savings_backfill` regista o que foi marcado e uma linha `done` por família).
+
+```sql
+select c.name as categoria, count(*) as marcadas,
+       count(*) filter (where t.goal_move_type is not null or t.goal_id is not null) as com_poupanca
+  from transactions t join categories c on c.id = t.category_id
+ where t.paid_from_savings
+ group by c.name;
+```
 
 ```sql
 select b.name as conta, rt.id, rt.description, rt.amount, rt.next_execution_date
@@ -88,25 +99,25 @@ Antes da produção, correr a app desta branch contra o staging (deploy de pré-
 - [ ] `GET /api/monthly-close/rules?familyId=<familyId>` — contas com regra e as poupanças da Conjunta.
 - [ ] `GET /api/dashboard?familyId=<familyId>` — painel do mês (Conjunta por omissão) e `&scope=all`.
 - [ ] Nos ecrãs: Contas, Regras, Fecho do mês (sem confirmar) e Painel abrem sem erro.
+- [ ] Painel: "Por categoria" só com o gasto dos fixos; cartão "Pago com poupanças" com o terreno e a manutenção do carro nos meses em que existem.
+- [ ] Editar uma despesa, marcar/desmarcar "Pago com poupanças (não conta nos valores fixos)" e confirmar no Painel.
 
 Depois: merge e deploy da branch `claude/optimistic-dirac-8nqxv8` em produção e repetir o smoke test lá.
 
 ## 5. Depois do deploy
 
-1. **Saldos reais.** O saldo que a app mostra numa conta é o saldo **livre**: as alocações às poupanças saem de `bank_accounts.balance`, e as poupanças vivem dentro da Conjunta (o dinheiro está nas poupanças do Revolut). No ecrã Contas, usar "ajustar saldo":
-   - **Conjunta** = saldo real da conta conjunta + poupanças no Revolut − total alocado às poupanças na app. Ou seja, o total real menos `sum(goals.current_amount)` das poupanças da Conjunta (query abaixo). Assim, livre + alocado = dinheiro real.
-   - **Rui** e **Jéssica** = os saldos reais das contas pessoais.
-
-   O 29 criou Rui e Jéssica com saldo 0 e não alterou a Conjunta.
+1. **Saldos (opcional, não é preciso).** A app deixou de mostrar os saldos das contas (os dados e os campos da API mantêm-se, e o `PATCH /api/bank-accounts` com `balance` continua a funcionar só para proprietários). Já não é preciso acertá-los. Se um dia voltarem a ser mostrados, o saldo de uma conta é o saldo **livre** (as alocações às poupanças saem de `bank_accounts.balance`):
+   - **Conjunta** = saldo real da conta conjunta + poupanças no Revolut − total alocado às poupanças na app (query abaixo).
+   - **Rui** e **Jéssica** = os saldos reais das contas pessoais (o 29 criou-as com saldo 0).
 
    ```sql
    select sum(g.current_amount) as total_alocado
      from goals g join bank_accounts b on b.id = g.bank_account_id
     where b.name = 'Conjunta';
    ```
-2. **Contas arquivadas.** Moey, Moey Jé e Santander ficam escondidas dos seletores, totais e API do agente. Se tiverem saldo residual, ajustar a zero ou ignorar.
+2. **Contas arquivadas.** Moey, Moey Jé e Santander ficam escondidas dos seletores, totais e API do agente.
 3. **Eventos.** Em Regras, carregar a lista de eventos do ano (nome, mês, dia opcional, valor). A poupança "Presentes/Eventos do mês" já está definida como destino.
-4. **Agente.** Atualizar o agente a partir de `docs/agent-api.md` (rotas do fecho mensal).
+4. **Agente.** Atualizar o agente a partir de `docs/agent-api.md` (rotas do fecho mensal; `paid_from_savings` nas transações; `savingsByCategory` no painel).
 5. Fazer o primeiro fecho (ex.: dezembro de 2026) e conferir o resumo antes de confirmar. Se algo estiver errado, anular e confirmar de novo.
 
 ## 6. Rollback
@@ -120,10 +131,11 @@ Ordem: **anular os fechos, depois código, depois SQL**. O código antigo não s
    -- para cada fecho (user_id de um membro da família):
    select public.void_monthly_close_v1('<user_id>', '<family_id>', '<close_id>');
    ```
-2. Reverter o código (`git revert` dos commits T701 a T709 e `fix(final)`, e deploy).
-3. `supabase/sql/rollback/30_monthly_close_fixes.sql` (repõe o `materialize_recurring_v1` do 23b e remove `annual_since`).
-4. `supabase/sql/rollback/29_accounts_owner_migration.sql`. **Recusa** correr se as contas Rui/Jéssica já estiverem em uso (empréstimos, poupanças, movimentos). Nesse caso, resolver primeiro essa utilização. Repõe nome da Conjunta, contas arquivadas, salários e metas a partir das tabelas de backup.
-5. `supabase/sql/rollback/28_monthly_close_rpc.sql`
-6. `supabase/sql/rollback/27_monthly_close_schema.sql`
+2. Reverter o código (`git revert` dos commits T701 a T709, `fix(final)` e `feat(poupanças)`/`feat(contas)` do pago com poupanças, e deploy).
+3. `supabase/sql/rollback/31_paid_from_savings.sql` (remove `transactions.paid_from_savings` e `paid_from_savings_backfill`; as marcas perdem-se, incluindo as feitas na app). Primeiro, depois do código.
+4. `supabase/sql/rollback/30_monthly_close_fixes.sql` (repõe o `materialize_recurring_v1` do 23b e remove `annual_since`).
+5. `supabase/sql/rollback/29_accounts_owner_migration.sql`. **Recusa** correr se as contas Rui/Jéssica já estiverem em uso (empréstimos, poupanças, movimentos). Nesse caso, resolver primeiro essa utilização. Repõe nome da Conjunta, contas arquivadas, salários e metas a partir das tabelas de backup.
+6. `supabase/sql/rollback/28_monthly_close_rpc.sql`
+7. `supabase/sql/rollback/27_monthly_close_schema.sql`
 
 Se for preciso voltar ao estado anterior por completo, restaurar o backup do passo 0.
