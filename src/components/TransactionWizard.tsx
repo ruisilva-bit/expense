@@ -89,6 +89,9 @@ export function TransactionWizard({
   const [otherDescription, setOtherDescription] = useState<string>("");
   const [descriptionNote, setDescriptionNote] = useState<string>("");
   const [payFromGoalId, setPayFromGoalId] = useState<string>("");
+  // SQL 31: an ordinary expense paid with savings (no goal): outside the monthly fixed amounts.
+  const [paidFromSavings, setPaidFromSavings] = useState(false);
+  const paidFromSavingsId = useId();
   const [loading, setLoading] = useState(false);
   const amountId = useId();
   const dateId = useId();
@@ -189,6 +192,7 @@ export function TransactionWizard({
     setDescriptionNote("");
     setLoanId("");
     setPayFromGoalId("");
+    setPaidFromSavings(false);
     setDate(todayIso());
     setStep("type");
   };
@@ -297,6 +301,7 @@ export function TransactionWizard({
         loan_id: type === "expense" && mustChooseLoan ? loanId : null,
         description,
         date,
+        ...(type === "expense" && paidFromSavings ? { paid_from_savings: true } : {}),
       };
 
       if (type === "income" && selectedIncomeAccounts.length > 1) {
@@ -624,6 +629,7 @@ export function TransactionWizard({
           <div className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 space-y-1">
             <p>Tipo: {type === "income" ? "Receita" : type === "expense" ? "Despesa" : "Transferência"}</p>
             {payingGoal && <p>Paga com a poupança: {payingGoal.name}</p>}
+            {!payingGoal && type === "expense" && paidFromSavings && <p>Pago com poupanças (fora dos valores fixos)</p>}
             <p>Data: {date || "-"}</p>
             <p>
               Montante:{" "}
@@ -649,6 +655,23 @@ export function TransactionWizard({
               onChange={(event) => setDescriptionNote(event.target.value)}
             />
           </div>
+          {type === "expense" && !payingGoal && (
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-5 w-5 flex-none"
+                checked={paidFromSavings}
+                onChange={(event) => setPaidFromSavings(event.target.checked)}
+                aria-describedby={paidFromSavingsId}
+              />
+              <span>
+                <span className="block font-medium">Pago com poupanças (não conta nos valores fixos)</span>
+                <span id={paidFromSavingsId} className="block text-xs text-slate-500">
+                  Sem mexer em nenhuma poupança: fica no painel em «Pago com poupanças».
+                </span>
+              </span>
+            </label>
+          )}
         </div>
       )}
 

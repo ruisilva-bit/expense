@@ -123,3 +123,17 @@ test("delete: transactionId must be a uuid", () => {
   assert.equal(deleteTransactionSchema.safeParse({ transactionId: "x" }).success, false);
   assert.equal(deleteTransactionSchema.safeParse({}).success, false);
 });
+
+test("paid_from_savings (SQL 31): optional boolean, only true on expenses", () => {
+  const ok = createTransactionSchema.safeParse({ ...base, paid_from_savings: true });
+  assert.ok(ok.success);
+  assert.equal(ok.data.paid_from_savings, true);
+  assert.equal(createTransactionSchema.safeParse({ ...base }).data?.paid_from_savings, undefined);
+  assert.equal(createTransactionSchema.safeParse({ ...base, paid_from_savings: "sim" }).success, false);
+  assert.equal(createTransactionSchema.safeParse({ ...base, type: "income", paid_from_savings: true }).success, false);
+  assert.ok(createTransactionSchema.safeParse({ ...base, type: "income", paid_from_savings: false }).success);
+  // update: the flag alone is a valid patch; true with a non-expense type is refused
+  assert.ok(updateTransactionSchema.safeParse({ transactionId: U1, paid_from_savings: false }).success);
+  assert.equal(updateTransactionSchema.safeParse({ transactionId: U1, type: "transfer", paid_from_savings: true }).success, false);
+  assert.ok(updateTransactionSchema.safeParse({ transactionId: U1, type: "expense", paid_from_savings: true }).success);
+});

@@ -119,11 +119,14 @@ export type CreatedTransactionRow = {
   description: string | null;
   date: string | null;
   created_at: string | null;
+  /** SQL 31: set by the route after the RPC (the RPCs do not know the column). */
+  paid_from_savings?: boolean;
 };
 
-export type CreatedTransaction =
+export type CreatedTransaction = (
   | { transaction: CreatedTransactionRow }
-  | { transaction: CreatedTransactionRow; transactions: CreatedTransactionRow[]; transfer_id: string };
+  | { transaction: CreatedTransactionRow; transactions: CreatedTransactionRow[]; transfer_id: string }
+) & { /** SQL 31: set when the row was saved but its paid_from_savings mark could not be. */ warning?: string };
 
 const isRow = (value: unknown): value is CreatedTransactionRow =>
   Boolean(value) && typeof value === "object" && typeof (value as { id?: unknown }).id === "string";

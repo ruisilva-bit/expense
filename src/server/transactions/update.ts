@@ -2,11 +2,13 @@ import "server-only";
 import { changedAccountIds } from "@/lib/account-filter";
 import { ensureAccountsActive, ensureFamilyMember, getAccessibleAccountIds, getAccount, todayIsoDate } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { planSavingsFlag } from "@/lib/paid-from-savings";
 import { TX_META_SELECT } from "@/lib/tx-meta";
 import type { UpdateTransactionInput } from "@/lib/validation/transactions";
 import type { RpcCaller } from "@/server/finance/rpc-errors";
 import { resolveTransfer } from "./delete";
 import { loadDefaultMember } from "./default-member-load";
+import { setPaidFromSavings } from "./savings-flag";
 import {
   buildGoalMovePatch,
   buildNormalPatch,
@@ -40,7 +42,23 @@ export class UpdateTransactionError extends Error {
 const rpc: RpcCaller = (fn, args) => (supabaseAdmin() as unknown as { rpc: RpcCaller }).rpc(fn, args);
 
 // T403: + the SQL 21 metadata columns (read before the tags).
-const ROW_COLUMNS = `id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at,${TX_META_SELECT}`;
+// SQL 31: + paid_from_savings (kept by the RPC; set in a follow-up update when it changes).
+const ROW_COLUMNS = `id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at,paid_from_savings,${TX_META_SELECT}`;
+const RESULT_COLUMNS = "id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at,paid_from_savings";
+
+/** Fields that go to update_transaction_v1 (everything but the SQL 31 flag). */
+const RPC_FIELDS = [
+  "bank_account_id",
+  "to_bank_account_id",
+  "assigned_to",
+  "member_ids",
+  "amount",
+  "type",
+  "category_id",
+  "loan_id",
+  "description",
+  "date",
+] as const;
 
 type AccountProblem = "not_found" | "wrong_family" | "forbidden";
 
@@ -78,7 +96,7 @@ export async function updateTransaction(
   if (existingRes.error || !existingRes.data) {
     throw new UpdateTransactionError(404, "Transação não encontrada.", existingRes.error ?? undefined);
   }
-  const existing = existingRes.data as ExistingTransactionRow;
+  const existing = existingRes.data as ExistingTransactionRow & { paid_from_savings?: boolean | null };
   const familyId = existing.family_id;
 
   const membership = await ensureFamilyMember(familyId, userId);
@@ -91,6 +109,16 @@ export async function updateTransaction(
   const accessible = access.accountIds;
   if (!accessible.includes(existing.bank_account_id)) {
     throw new UpdateTransactionError(403, "Não tem acesso a esta conta.");
+  }
+
+  // SQL 31: only normal expenses can be marked; a type change to income drops the mark.
+  const flag = planSavingsFlag(existing, rawInput);
+  if (!flag.ok) throw new UpdateTransactionError(flag.status, flag.error);
+
+  // Only the flag changes: no RPC (balances untouched), just the metadata update.
+  if (!RPC_FIELDS.some((key) => rawInput[key] !== undefined)) {
+    if (flag.write) await saveFlag(transactionId, familyId, flag.next);
+    return { transaction: await loadResultRow(transactionId, familyId) };
   }
 
   const today = todayIsoDate();
@@ -172,7 +200,40 @@ export async function updateTransaction(
 
   const outcome = await callUpdateTransactionRpc(rpc, { userId, familyId, transactionId, patch });
   if (!outcome.ok) throw new UpdateTransactionError(outcome.status, outcome.error, outcome.cause);
-  return outcome.result;
+  if (!flag.write) {
+    return { ...outcome.result, transaction: { ...outcome.result.transaction, paid_from_savings: flag.next } };
+  }
+  // The row is already updated (balances moved): a failing flag is a warning, never an error.
+  const saved = await setPaidFromSavings(transactionId, familyId, flag.next);
+  if (!saved.ok) {
+    console.error("paid_from_savings after update_transaction_v1 failed", saved.cause);
+    return {
+      ...outcome.result,
+      transaction: { ...outcome.result.transaction, paid_from_savings: !flag.next },
+      warning: "A transação foi atualizada, mas não foi possível alterar a marca «pago com poupanças». Tente de novo.",
+    };
+  }
+  return { ...outcome.result, transaction: { ...outcome.result.transaction, paid_from_savings: flag.next } };
+}
+
+async function saveFlag(transactionId: string, familyId: string, value: boolean) {
+  const saved = await setPaidFromSavings(transactionId, familyId, value);
+  if (!saved.ok) {
+    throw new UpdateTransactionError(500, "Não foi possível alterar a marca «pago com poupanças».", saved.cause);
+  }
+}
+
+async function loadResultRow(transactionId: string, familyId: string) {
+  const res = await supabaseAdmin()
+    .from("transactions")
+    .select(RESULT_COLUMNS)
+    .eq("id", transactionId)
+    .eq("family_id", familyId)
+    .maybeSingle();
+  if (res.error || !res.data) {
+    throw new UpdateTransactionError(404, "Transação não encontrada.", res.error ?? undefined);
+  }
+  return res.data as unknown as UpdatedTransaction["transaction"];
 }
 
 async function assertAccountUsable(accountId: string, familyId: string, accessible: readonly string[]) {

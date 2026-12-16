@@ -48,6 +48,7 @@ type TransactionRow = TransactionMetaSource & {
   description: string | null;
   date: string | null;
   created_at: string | null;
+  paid_from_savings?: boolean | null;
 };
 type CategoryLookupRow = {
   id: string;
@@ -202,7 +203,7 @@ export async function GET(request: NextRequest) {
   const admin = supabaseAdmin();
   let query = admin
     .from("transactions")
-    .select(`id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at,${TX_META_SELECT}`)
+    .select(`id,family_id,bank_account_id,assigned_to,amount,type,category_id,description,date,created_at,paid_from_savings,${TX_META_SELECT}`)
     .eq("family_id", familyId)
     .in("bank_account_id", accessibleAccountIds)
     .order("date", { ascending: false })
@@ -363,6 +364,7 @@ export async function GET(request: NextRequest) {
       transfer_side: goalMove && goalMove.moveType !== "spend" ? null : transferSide,
       goal_move_type: goalMove?.moveType ?? null,
       goal_id: meta.goalId,
+      paid_from_savings: txn.paid_from_savings === true,
       category: goalCategoryName || category
         ? {
             id: category?.id ?? null,

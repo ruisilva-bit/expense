@@ -35,7 +35,12 @@ type Transaction = {
   loan?: { id: string; name: string } | null;
   balance_after?: number | null;
   goal_move_type?: "allocate" | "release" | "spend" | null;
+  /** SQL 31: an ordinary expense paid with savings (outside the monthly fixed amounts). */
+  paid_from_savings?: boolean;
 };
+
+/** Only a normal expense (not a transfer nor a goal movement) can be marked as paid with savings. */
+const canMarkPaidFromSavings = (transaction: Transaction) => transaction.type === "expense" && !transaction.goal_move_type;
 
 type TransactionsPayload = {
   transactions: Transaction[];
@@ -90,7 +95,6 @@ const exportTransactionsToXls = (transactions: Transaction[]) => {
     "Membro",
     "Conta",
     "Montante",
-    "Saldo após",
     "Descrição",
     "Empréstimo",
   ];
@@ -101,7 +105,6 @@ const exportTransactionsToXls = (transactions: Transaction[]) => {
     transaction.member?.name ?? "Sem atribuição",
     transaction.bank_account?.name ?? "",
     transaction.amount.toFixed(2),
-    transaction.balance_after == null ? "" : Number(transaction.balance_after).toFixed(2),
     transaction.description ?? "",
     transaction.loan?.name ?? "",
   ]);
@@ -161,6 +164,7 @@ export default function TransactionsPage() {
   const [editingDescription, setEditingDescription] = useState("");
   const [editingDate, setEditingDate] = useState(new Date().toISOString().slice(0, 10));
   const [editingAccountId, setEditingAccountId] = useState("");
+  const [editingPaidFromSavings, setEditingPaidFromSavings] = useState(false);
   const [deletingTransactionId, setDeletingTransactionId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -269,7 +273,8 @@ export default function TransactionsPage() {
     nextAmount: number,
     nextDescription: string,
     nextDate: string,
-    nextAccountId: string
+    nextAccountId: string,
+    nextPaidFromSavings: boolean | undefined
   ) => {
     try {
       const headers = await getClientAuthHeaders();
@@ -286,6 +291,7 @@ export default function TransactionsPage() {
           date: nextDate,
           // No member fields: the server keeps the members already on the transaction.
           bank_account_id: nextAccountId,
+          ...(nextPaidFromSavings === undefined ? {} : { paid_from_savings: nextPaidFromSavings }),
         }),
       });
       await mutate();
@@ -469,6 +475,11 @@ export default function TransactionsPage() {
                     {transaction.loan?.name && (
                       <p className="text-xs text-amber-700">Afeta empréstimo: {transaction.loan.name}</p>
                     )}
+                    {(transaction.paid_from_savings || transaction.goal_move_type === "spend") && (
+                      <p className="text-xs font-medium text-[var(--foreground-soft)]">
+                        Pago com poupanças (não conta nos valores fixos)
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-2 sm:text-right">
                     <p
@@ -483,9 +494,6 @@ export default function TransactionsPage() {
                       {activityFlow === "in" ? "+" : activityFlow === "out" ? "-" : "↔ "}
                       {formatEur(transaction.amount)}
                     </p>
-                    <p className="text-xs text-slate-500">
-                      Saldo ap&oacute;s: {transaction.balance_after == null ? "-" : formatEur(transaction.balance_after)}
-                    </p>
                     <div className="flex gap-2">
                       <button
                         type="button"
@@ -496,6 +504,7 @@ export default function TransactionsPage() {
                           setEditingDescription(transaction.description ?? "");
                           setEditingDate(transaction.date ?? new Date().toISOString().slice(0, 10));
                           setEditingAccountId(transaction.bank_account_id ?? "");
+                          setEditingPaidFromSavings(transaction.paid_from_savings === true);
                         }}
                       >
                         Editar
@@ -553,7 +562,8 @@ export default function TransactionsPage() {
                 Number(editingAmount),
                 editingDescription,
                 editingDate,
-                editingAccountId
+                editingAccountId,
+                canMarkPaidFromSavings(editingTransaction) ? editingPaidFromSavings : undefined
               );
               setEditingTransaction(null);
             })();
@@ -598,6 +608,23 @@ export default function TransactionsPage() {
               placeholder="Descrição"
             />
           </label>
+          {editingTransaction && canMarkPaidFromSavings(editingTransaction) && (
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[var(--border)] p-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-5 w-5 flex-none"
+                checked={editingPaidFromSavings}
+                onChange={(event) => setEditingPaidFromSavings(event.target.checked)}
+                aria-describedby="edit-paid-from-savings-hint"
+              />
+              <span className="space-y-0.5">
+                <span className="block text-sm font-medium">Pago com poupanças (não conta nos valores fixos)</span>
+                <span id="edit-paid-from-savings-hint" className="block text-xs text-[var(--foreground-muted)]">
+                  Aparece no painel em «Pago com poupanças», fora da percentagem das categorias do mês.
+                </span>
+              </span>
+            </label>
+          )}
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingTransaction(null)}>
               Cancelar

@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { CreateTransactionInput } from "@/lib/validation/transactions";
 import type { RpcCaller } from "@/server/finance/rpc-errors";
 import { needsDefaultMember } from "./default-member";
+import { setPaidFromSavings } from "./savings-flag";
 import { loadDefaultMember } from "./default-member-load";
 import {
   buildCreateTransactionPayload,
@@ -80,7 +81,29 @@ export async function createTransaction(
 
   const outcome = await callCreateTransactionRpc(rpc, { userId, familyId, payload: built.payload });
   if (!outcome.ok) throw new CreateTransactionError(outcome.status, outcome.error, outcome.cause);
-  return outcome.result;
+  return withSavingsFlag(outcome.result, input, familyId);
+}
+
+/**
+ * SQL 31: create_transaction_v1 does not know paid_from_savings, so a marked expense gets it in a
+ * follow-up update (same request, scoped by id and family; metadata only). The transaction already
+ * exists at that point: a failure here is reported as `warning` (never as an error, so the client
+ * does not retry and duplicate it).
+ */
+async function withSavingsFlag(result: CreatedTransaction, input: CreateTransactionInput, familyId: string): Promise<CreatedTransaction> {
+  if (input.type !== "expense" || input.paid_from_savings !== true) {
+    return { ...result, transaction: { ...result.transaction, paid_from_savings: false } };
+  }
+  const saved = await setPaidFromSavings(result.transaction.id, familyId, true);
+  if (!saved.ok) {
+    console.error("paid_from_savings after create_transaction_v1 failed", saved.cause);
+    return {
+      ...result,
+      transaction: { ...result.transaction, paid_from_savings: false },
+      warning: "A transação foi criada, mas não foi possível marcá-la como paga com poupanças. Edite-a para tentar de novo.",
+    };
+  }
+  return { ...result, transaction: { ...result.transaction, paid_from_savings: true } };
 }
 
 export type BatchCreateOutcome = { ok: true; result: CreatedTransaction } | { ok: false; status: number; error: string; cause?: unknown };
@@ -120,7 +143,7 @@ export async function createTransactionsBatch(
     if (!built.ok) return { ok: false, status: built.status, error: built.error };
     try {
       const outcome = await callCreateTransactionRpc(rpc, { userId, familyId, payload: built.payload });
-      return outcome.ok ? { ok: true, result: outcome.result } : outcome;
+      return outcome.ok ? { ok: true, result: await withSavingsFlag(outcome.result, input, familyId) } : outcome;
     } catch (error) {
       return { ok: false, status: 500, error: "Não foi possível criar a transação.", cause: error };
     }

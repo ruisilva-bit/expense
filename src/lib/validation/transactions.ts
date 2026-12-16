@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { stripReservedTags } from "@/lib/reserved-tags";
+import { PAID_FROM_SAVINGS_ONLY_EXPENSES } from "@/lib/paid-from-savings";
 import { isoDateSchema, moneySchema, uuidSchema } from "./common";
 
 const MAX_DESCRIPTION = 500;
@@ -40,6 +41,9 @@ const memberIdsField = z
   .transform((ids) => Array.from(new Set(ids)))
   .optional();
 
+/** SQL 31: optional; only normal expenses can be `true` (checked here for the type, in the server for goal movements). */
+const paidFromSavingsField = z.boolean({ error: "Indique verdadeiro ou falso em paid_from_savings." }).optional();
+
 /** Types the server has always accepted; legacy `transfer_in/out` normalise to `transfer`. */
 const typeField = z
   .enum(["income", "expense", "transfer", "transfer_in", "transfer_out"], { error: "Tipo de transação inválido." })
@@ -59,8 +63,12 @@ export const createTransactionSchema = z
     loan_id: optionalId,
     description: descriptionField,
     date: dateField.optional(),
+    paid_from_savings: paidFromSavingsField,
   })
   .superRefine((value, ctx) => {
+    if (value.paid_from_savings === true && value.type !== "expense") {
+      ctx.addIssue({ code: "custom", path: ["paid_from_savings"], message: PAID_FROM_SAVINGS_ONLY_EXPENSES });
+    }
     if (value.type !== "transfer") return;
     if (!value.to_bank_account_id) {
       ctx.addIssue({
@@ -88,6 +96,7 @@ const UPDATABLE_FIELDS = [
   "loan_id",
   "description",
   "date",
+  "paid_from_savings",
 ] as const;
 
 export const updateTransactionSchema = z
@@ -103,8 +112,12 @@ export const updateTransactionSchema = z
     loan_id: optionalId,
     description: descriptionField,
     date: dateField.optional(),
+    paid_from_savings: paidFromSavingsField,
   })
   .superRefine((value, ctx) => {
+    if (value.paid_from_savings === true && value.type !== undefined && value.type !== "expense") {
+      ctx.addIssue({ code: "custom", path: ["paid_from_savings"], message: PAID_FROM_SAVINGS_ONLY_EXPENSES });
+    }
     if (!UPDATABLE_FIELDS.some((key) => value[key] !== undefined)) {
       ctx.addIssue({ code: "custom", message: "Indique pelo menos um campo a alterar." });
     }
