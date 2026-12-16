@@ -26,6 +26,8 @@ type GoalRow = {
   deadline?: string | null;
   bank_account_id?: string | null;
   account_id?: string | null;
+  is_annual?: boolean | null;
+  annual_since?: string | null;
 };
 
 const normalizeGoal = (goal: GoalRow) => ({
@@ -35,6 +37,8 @@ const normalizeGoal = (goal: GoalRow) => ({
   current_amount: asNumber(goal.current_amount),
   deadline: goal.deadline ?? null,
   bank_account_id: goal.bank_account_id ?? goal.account_id ?? null,
+  is_annual: goal.is_annual === true,
+  annual_since: goal.annual_since ? String(goal.annual_since).slice(0, 10) : null,
 });
 
 async function listGoalsForAccounts(accountIds: string[]) {

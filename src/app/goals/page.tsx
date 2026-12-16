@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
+import { PrettySelect } from "@/components/PrettySelect";
 import { useAppState } from "@/context/AppState";
 import { ClientFetchError, fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
 import { formatEur } from "@/lib/format";
@@ -14,6 +15,7 @@ import {
   readPendingGoalMovementOperation,
   type GoalMovementIdentity,
 } from "@/lib/goal-movement-idempotency";
+import { todayInTimeZone } from "@/lib/recurrence";
 
 type Goal = {
   id: string;
@@ -22,7 +24,12 @@ type Goal = {
   current_amount: number;
   deadline: string | null;
   bank_account_id: string | null;
+  is_annual?: boolean;
+  annual_since?: string | null;
 };
+
+type Category = { id: string; name: string; type: string; affects_loan: boolean; color?: string | null };
+type Loan = { id: string; name: string; account_id: string | null };
 
 type Account = {
   id: string;
@@ -31,7 +38,7 @@ type Account = {
 };
 
 type GoalPayload = { goals: Goal[] };
-type GoalMoveType = "allocate" | "release";
+type GoalMoveType = "allocate" | "release" | "spend";
 
 type GoalDraft = {
   name: string;
@@ -46,7 +53,16 @@ type MovementDraft = {
   amount: string;
   date: string;
   description: string;
+  categoryId: string;
+  loanId: string;
 };
+
+const MOVEMENT_TITLES: Record<GoalMoveType, string> = {
+  allocate: "Adicionar dinheiro à poupança",
+  release: "Retirar dinheiro da poupança",
+  spend: "Pagar com a poupança",
+};
+const MOVEMENT_SUBMIT: Record<GoalMoveType, string> = { allocate: "Adicionar", release: "Retirar", spend: "Pagar" };
 
 const EMPTY_GOAL_DRAFT: GoalDraft = {
   name: "",
@@ -72,8 +88,10 @@ const buildGoalDraft = (goal: Goal): GoalDraft => ({
 const buildMovementDraft = (type: GoalMoveType): MovementDraft => ({
   type,
   amount: "",
-  date: new Date().toISOString().slice(0, 10),
+  date: todayInTimeZone(),
   description: "",
+  categoryId: "",
+  loanId: "",
 });
 
 const parseMoney = (value: string) => {
@@ -131,6 +149,37 @@ export default function GoalsPage() {
       });
     },
     { revalidateOnFocus: false, shouldRetryOnError: false }
+  );
+
+  const needsSpendOptions = Boolean(selectedFamily && movementGoal && movementDraft.type === "spend");
+  const { data: spendOptions, error: spendOptionsError } = useSWR(
+    needsSpendOptions ? `goal-spend-options:${selectedFamily!.id}` : null,
+    async () => {
+      const headers = await getClientAuthHeaders();
+      const familyQuery = `familyId=${encodeURIComponent(selectedFamily!.id)}`;
+      const [categoryPayload, loanPayload] = await Promise.all([
+        fetchClientJson<{ categories: Category[] }>(`/api/categories?${familyQuery}`, { method: "GET", headers }),
+        fetchClientJson<{ loans: Loan[] }>(`/api/loans?${familyQuery}`, { method: "GET", headers }),
+      ]);
+      return { categories: categoryPayload.categories ?? [], loans: loanPayload.loans ?? [] };
+    },
+    { revalidateOnFocus: false, shouldRetryOnError: false }
+  );
+  const expenseCategoryOptions = useMemo(
+    () =>
+      (spendOptions?.categories ?? [])
+        .filter((category) => category.type === "expense")
+        .map((category) => ({ value: category.id, label: category.name, color: category.color ?? null })),
+    [spendOptions?.categories]
+  );
+  const spendCategory = spendOptions?.categories.find((category) => category.id === movementDraft.categoryId) ?? null;
+  const movementAccountId = movementGoal?.bank_account_id ?? null;
+  const spendLoanOptions = useMemo(
+    () =>
+      (spendOptions?.loans ?? [])
+        .filter((loan) => !movementAccountId || !loan.account_id || loan.account_id === movementAccountId)
+        .map((loan) => ({ value: loan.id, label: loan.name })),
+    [spendOptions?.loans, movementAccountId]
   );
 
   const goals = useMemo(() => data?.goals ?? [], [data?.goals]);
@@ -298,6 +347,12 @@ export default function GoalsPage() {
           movement_amount: input.movement.amount,
           movement_description: input.movement.description?.trim() || null,
           movement_date: input.movement.date,
+          ...(input.movement.moveType === "spend"
+            ? {
+                movement_category_id: input.movement.categoryId || null,
+                movement_loan_id: input.movement.loanId || null,
+              }
+            : {}),
         }),
       });
 
@@ -371,8 +426,20 @@ export default function GoalsPage() {
       setErrorMessage("Indique um valor válido.");
       return;
     }
-    if (movementDraft.type === "release" && amount > Number(movementGoal.current_amount ?? 0)) {
-      setErrorMessage("A poupança não tem saldo suficiente para esse levantamento.");
+    if (movementDraft.type !== "allocate" && Math.round(amount * 100) > Math.round(Number(movementGoal.current_amount ?? 0) * 100)) {
+      setErrorMessage(
+        movementDraft.type === "spend"
+          ? "A poupança não tem saldo suficiente para este pagamento."
+          : "A poupança não tem saldo suficiente para esse levantamento."
+      );
+      return;
+    }
+    if (movementDraft.type === "spend" && !movementDraft.categoryId) {
+      setErrorMessage("Escolha a categoria da despesa.");
+      return;
+    }
+    if (movementDraft.type === "spend" && spendCategory?.affects_loan && !movementDraft.loanId) {
+      setErrorMessage("Esta categoria afeta um empréstimo: escolha o empréstimo.");
       return;
     }
 
@@ -382,6 +449,12 @@ export default function GoalsPage() {
       amount,
       date: movementDraft.date,
       description: movementDraft.description.trim() || null,
+      ...(movementDraft.type === "spend"
+        ? {
+            categoryId: movementDraft.categoryId || null,
+            loanId: spendCategory?.affects_loan ? movementDraft.loanId || null : null,
+          }
+        : {}),
     };
     const storageKey = goalMovementStorageKey(selectedFamily.id, movementGoal.id);
 
@@ -660,6 +733,23 @@ export default function GoalsPage() {
             </button>
             <button
               type="button"
+              className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-left transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-60 sm:col-span-2"
+              disabled={Number(activeGoal?.current_amount ?? 0) <= 0}
+              onClick={() => {
+                if (!activeGoal) return;
+                openMovement(activeGoal, "spend");
+                setActiveGoal(null);
+              }}
+            >
+              <p className="text-sm font-semibold text-sky-900">Pagar com a poupança</p>
+              <p className="mt-1 text-xs text-sky-900">
+                {Number(activeGoal?.current_amount ?? 0) > 0
+                  ? "Regista a despesa (ex.: seguro anual) sem contar para os fixos do mês."
+                  : "A poupança ainda não tem saldo."}
+              </p>
+            </button>
+            <button
+              type="button"
               className="rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:bg-slate-50"
               onClick={() => {
                 if (!activeGoal) return;
@@ -779,7 +869,7 @@ export default function GoalsPage() {
           setMovementGoal(null);
           setErrorMessage(null);
         }}
-        title={movementDraft.type === "allocate" ? "Adicionar dinheiro à poupança" : "Retirar dinheiro da poupança"}
+        title={MOVEMENT_TITLES[movementDraft.type]}
         subtitle={movementGoal?.name ?? "Poupança"}
       >
         <form
@@ -791,11 +881,15 @@ export default function GoalsPage() {
         >
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl bg-slate-50 p-3">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Atual</p>
+              <p className="text-xs uppercase tracking-wide text-slate-500">
+                {movementDraft.type === "spend" ? "Saldo disponível" : "Atual"}
+              </p>
               <p className="mt-1 text-lg font-semibold text-slate-900">{formatEur(Number(movementGoal?.current_amount ?? 0))}</p>
             </div>
             <div className="rounded-2xl bg-slate-50 p-3">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Movimento</p>
+              <p className="text-xs uppercase tracking-wide text-slate-500">
+                {movementDraft.type === "spend" ? "Pagamento" : "Movimento"}
+              </p>
               <p className={`mt-1 text-lg font-semibold ${movementDraft.type === "allocate" ? "text-emerald-700" : "text-rose-700"}`}>
                 {movementDraft.type === "allocate" ? "+" : "-"}
                 {formatEur(parseMoney(movementDraft.amount))}
@@ -822,6 +916,8 @@ export default function GoalsPage() {
                 type="number"
                 min="0.01"
                 step="0.01"
+                max={movementDraft.type === "allocate" ? undefined : Number(movementGoal?.current_amount ?? 0) || undefined}
+                inputMode="decimal"
                 value={movementDraft.amount}
                 onChange={(event) => setMovementDraft((current) => ({ ...current, amount: event.target.value }))}
                 required
@@ -838,11 +934,68 @@ export default function GoalsPage() {
               />
             </label>
           </div>
+          {movementDraft.type === "spend" && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <span id="goal-spend-category-label" className="text-xs font-medium text-slate-600">
+                  Categoria da despesa
+                </span>
+                <PrettySelect
+                  aria-label="Categoria da despesa"
+                  value={movementDraft.categoryId}
+                  onChange={(value) => setMovementDraft((current) => ({ ...current, categoryId: value, loanId: "" }))}
+                  options={expenseCategoryOptions}
+                  placeholder={spendOptions ? "Escolha a categoria" : "A carregar categorias..."}
+                  disabled={!spendOptions}
+                />
+                {spendOptionsError && (
+                  <p className="text-xs text-red-700">Não foi possível carregar as categorias. Feche e tente de novo.</p>
+                )}
+              </div>
+              {spendCategory?.affects_loan && (
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Empréstimo</span>
+                  <PrettySelect
+                    aria-label="Empréstimo"
+                    value={movementDraft.loanId}
+                    onChange={(value) => setMovementDraft((current) => ({ ...current, loanId: value }))}
+                    options={spendLoanOptions}
+                    placeholder="Escolha o empréstimo"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+          {movementDraft.type === "spend" && (
+            <p className="rounded-2xl bg-sky-50 p-3 text-xs text-sky-900">
+              A despesa fica registada na conta da poupança, mas não conta para os fixos do mês: aparece no painel em
+              &quot;Por categoria&quot; e em &quot;Pago com poupanças&quot;.
+              {movementGoal?.is_annual && (
+                <>
+                  {" "}
+                  <strong>Depois de pago, o ciclo recomeça para o próximo ano.</strong>
+                </>
+              )}
+            </p>
+          )}
+          {movementGoal && errorMessage && (
+            <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {errorMessage}
+            </p>
+          )}
           <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Nota (opcional)</span>
+            <span className="text-xs font-medium text-slate-600">
+              {movementDraft.type === "spend" ? "Descrição (opcional)" : "Nota (opcional)"}
+            </span>
             <input
               className="input"
-              placeholder={movementDraft.type === "allocate" ? "Ex.: Reforço da poupança" : "Ex.: Levantamento da poupança"}
+              placeholder={
+                movementDraft.type === "allocate"
+                  ? "Ex.: Reforço da poupança"
+                  : movementDraft.type === "spend"
+                    ? "Ex.: Seguro anual do carro"
+                    : "Ex.: Levantamento da poupança"
+              }
               value={movementDraft.description}
               onChange={(event) => setMovementDraft((current) => ({ ...current, description: event.target.value }))}
             />
@@ -859,9 +1012,7 @@ export default function GoalsPage() {
             <button type="submit" className="btn btn-primary" disabled={isMovementSaving} aria-busy={isMovementSaving}>
               {isMovementSaving
                 ? "A guardar com segurança..."
-                : movementDraft.type === "allocate"
-                  ? "Adicionar"
-                  : "Retirar"}
+                : MOVEMENT_SUBMIT[movementDraft.type]}
             </button>
           </div>
         </form>

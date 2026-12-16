@@ -138,3 +138,25 @@ test("completion clears only the matching operation", () => {
   clearGoalMovementOperation({ storage, storageKey, operationId: FIRST_OPERATION_ID });
   assert.equal(readPendingGoalMovementOperation({ storage, storageKey, now: NOW + 1 }), null);
 });
+
+test("a pending spend keeps its category and loan so a resumed request sends the same data", () => {
+  const storage = new MemoryStorage();
+  const storageKey = goalMovementStorageKey("family", movement.goalId);
+  const spend: GoalMovementIdentity = { ...movement, moveType: "spend", categoryId: "cat-seguro", loanId: null };
+  getOrCreateGoalMovementOperation({ storage, storageKey, movement: spend, createOperationId: () => FIRST_OPERATION_ID, now: NOW });
+  const pending = readPendingGoalMovementOperation({ storage, storageKey, now: NOW + 1 });
+  assert.equal(pending?.movement.categoryId, "cat-seguro");
+  assert.equal(pending?.movement.loanId, null);
+  // A different category is different data.
+  assert.throws(
+    () =>
+      getOrCreateGoalMovementOperation({
+        storage,
+        storageKey,
+        movement: { ...spend, categoryId: "cat-outra" },
+        createOperationId: () => SECOND_OPERATION_ID,
+        now: NOW + 2,
+      }),
+    PendingGoalMovementConflictError,
+  );
+});

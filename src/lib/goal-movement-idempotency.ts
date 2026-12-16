@@ -11,6 +11,9 @@ export type GoalMovementIdentity = {
   amount: number;
   date: string;
   description?: string | null;
+  /** Only for "spend": the expense category and (if the category affects a loan) the loan. */
+  categoryId?: string | null;
+  loanId?: string | null;
 };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -39,14 +42,21 @@ export function normalizeIdempotencyKey(value: string | null | undefined) {
 }
 
 export function goalMovementFingerprint(input: GoalMovementIdentity) {
-  return JSON.stringify([
+  const base: unknown[] = [
     input.goalId.trim().toLowerCase(),
     input.moveType,
     Math.round(input.amount * 100),
     input.date.slice(0, 10),
     input.description?.trim() ?? "",
-  ]);
+  ];
+  // Appended only when present, so fingerprints of allocate/release stay as before.
+  const categoryId = input.categoryId?.trim() || "";
+  const loanId = input.loanId?.trim() || "";
+  if (categoryId || loanId) base.push(categoryId, loanId);
+  return JSON.stringify(base);
 }
+
+const optionalString = (value: unknown) => value === undefined || value === null || typeof value === "string";
 
 export function readPendingGoalMovementOperation(input: {
   storage: StorageLike;
@@ -72,7 +82,9 @@ export function readPendingGoalMovementOperation(input: {
       typeof movement.amount === "number" &&
       Number.isFinite(movement.amount) &&
       typeof movement.date === "string" &&
-      (movement.description === undefined || movement.description === null || typeof movement.description === "string");
+      optionalString(movement.description) &&
+      optionalString(movement.categoryId) &&
+      optionalString(movement.loanId);
 
     if (!operationId || !isFresh || !hasValidMovement) {
       input.storage.removeItem(input.storageKey);
@@ -85,6 +97,8 @@ export function readPendingGoalMovementOperation(input: {
       amount: movement.amount,
       date: movement.date,
       description: movement.description?.trim() || null,
+      categoryId: movement.categoryId?.trim() || null,
+      loanId: movement.loanId?.trim() || null,
     };
     if (pending.fingerprint !== goalMovementFingerprint(normalizedMovement)) {
       input.storage.removeItem(input.storageKey);
@@ -132,6 +146,8 @@ export function getOrCreateGoalMovementOperation(input: {
     movement: {
       ...input.movement,
       description: input.movement.description?.trim() || null,
+      categoryId: input.movement.categoryId?.trim() || null,
+      loanId: input.movement.loanId?.trim() || null,
     },
   };
   input.storage.setItem(input.storageKey, JSON.stringify(pending));
