@@ -54,24 +54,49 @@ export type CloseBody = z.infer<typeof closeBodySchema>;
 
 export const voidBodySchema = z.object({ familyId: requiredId });
 
-export const rulesQuerySchema = z.object({ familyId: requiredId });
+/** `GET /api/monthly-close/rules`: `month` (YYYY-MM-01, optional) picks the fixed amounts in force (default: current month). */
+export const rulesQuerySchema = z.object({ familyId: requiredId, month: closeMonthSchema.optional() });
 
+export const ACCOUNT_FIXED_MOVED =
+  "Os valores fixos das contas alteram-se por mês em /api/monthly-close/rules/fixed (POST), não no PUT das regras.";
+
+/**
+ * `PUT /api/monthly-close/rules`: fixed goals and destinations. The account fixed amounts are versioned by
+ * month (SQL 33) and change in `/api/monthly-close/rules/fixed`: a non-empty `accounts` is refused (400).
+ */
 export const rulesPutSchema = z.object({
   familyId: requiredId,
-  accounts: z.array(z.object({ accountId: requiredId, fixedAmount: euroAmount })).max(50),
+  accounts: z.array(z.unknown()).max(0, ACCOUNT_FIXED_MOVED).optional(),
   goals: z.array(z.object({ goalId: requiredId, fixedAmount: euroAmount })).max(200),
   remainderGoalId: requiredId,
   eventsGoalId: uuidSchema.nullable(),
 })
-  .refine((v) => new Set(v.accounts.map((a) => a.accountId.toLowerCase())).size === v.accounts.length, {
-    message: "Conta repetida nas regras.",
-    path: ["accounts"],
-  })
   .refine((v) => new Set(v.goals.map((g) => g.goalId.toLowerCase())).size === v.goals.length, {
     message: "Poupança repetida nas regras.",
     path: ["goals"],
   });
 export type RulesPutInput = z.infer<typeof rulesPutSchema>;
+
+/**
+ * `POST /api/monthly-close/rules/fixed`: the fixed amount of an account from `fromMonth` on, or only in
+ * `fromMonth` (`onlyThisMonth`). Output: `amountCents`.
+ */
+export const accountFixedChangeSchema = z
+  .object({
+    familyId: requiredId,
+    accountId: requiredId,
+    amount: centsFromEuros,
+    fromMonth: closeMonthSchema,
+    onlyThisMonth: z.boolean().default(false),
+  })
+  .transform(({ amount, ...rest }) => ({ ...rest, amountCents: amount }));
+
+/** `DELETE /api/monthly-close/rules/fixed`: one version of the fixed amount of an account. */
+export const accountFixedDeleteSchema = z.object({
+  familyId: requiredId,
+  accountId: requiredId,
+  effectiveFrom: closeMonthSchema,
+});
 
 const eventFields = {
   name: z.string({ error: "Nome inválido." }).trim().min(1, "Campo obrigatório.").max(80, "Máximo de 80 caracteres."),

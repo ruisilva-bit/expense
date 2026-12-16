@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   if (!membership.ok) return NextResponse.json({ error: membership.error }, { status: membership.status });
 
   try {
-    const rules = await getRules(parsed.data.familyId);
+    const rules = await getRules(parsed.data.familyId, parsed.data.month);
     return NextResponse.json({ ...rules, can_edit: membership.membership.role === "owner" });
   } catch (error) {
     return closeErrorResponse(error);

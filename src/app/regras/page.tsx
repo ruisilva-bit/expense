@@ -10,10 +10,26 @@ import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
 import { groupEventsByMonth } from "@/lib/close-events";
 import { centsToInput, parseEuroInput } from "@/lib/close-view";
 import { formatEur } from "@/lib/format";
+import {
+  applyRuleChange,
+  describeHistory,
+  monthLabel,
+  RULE_ORIGIN,
+  RuleChangeError,
+  type RuleChangeResult,
+  type RuleVersion,
+} from "@/lib/rule-versions";
 
 type Rules = {
   can_edit: boolean;
-  accounts: { accountId: string; name: string; ownerMemberId: string | null; fixedAmount: number | null }[];
+  month: string;
+  accounts: {
+    accountId: string;
+    name: string;
+    ownerMemberId: string | null;
+    fixedAmount: number | null;
+    history: { effectiveFrom: string; fixedAmount: number }[];
+  }[];
   goals: { goalId: string; name: string; isAnnual: boolean; deadline: string | null; fixedAmount: number | null }[];
   remainderGoalId: string | null;
   eventsGoalId: string | null;
@@ -21,12 +37,19 @@ type Rules = {
 type CloseEvent = { id: string; name: string; month: number; day: number | null; amount: number };
 type EventFormState = { id: string | null; name: string; month: string; day: string; amount: string };
 type Draft = { scope: string; fixed: Record<string, string>; remainder?: string; events?: string; removedGoals: string[]; addedGoals: string[] };
+type FixedFormState = { accountId: string; name: string; amount: string; month: string; onlyThisMonth: boolean };
 
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const euroText = (v: number | null | undefined) => centsToInput(Math.round((v ?? 0) * 100));
 const jsonHeaders = async () => ({ "content-type": "application/json", ...(await getClientAuthHeaders()) });
 const eventCountLabel = (n: number) => (n === 1 ? "1 evento" : `${n} eventos`);
 const eventDateLabel = (ev: CloseEvent) => `${ev.day ? `${ev.day} de ` : ""}${MONTHS[ev.month - 1]}`;
+const currentMonthStart = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+};
+const versionsOf = (account: Rules["accounts"][number]): RuleVersion[] =>
+  account.history.map((h) => ({ accountId: account.accountId, effectiveFrom: h.effectiveFrom, amountCents: Math.round(h.fixedAmount * 100) }));
 
 export default function RulesPage() {
   const { selectedFamily } = useAppState();
@@ -60,6 +83,10 @@ export default function RulesPage() {
   const [deletingEvent, setDeletingEvent] = useState<CloseEvent | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [openMonth, setOpenMonth] = useState<number | null>(null);
+  const [fixedForm, setFixedForm] = useState<FixedFormState | null>(null);
+  const [fixedSaving, setFixedSaving] = useState(false);
+  const [fixedError, setFixedError] = useState<string | null>(null);
+  const [confirmDeleteFrom, setConfirmDeleteFrom] = useState<string | null>(null);
   const [showList, setShowList] = useState(false);
   const monthPanelRef = useRef<HTMLDivElement | null>(null);
   const monthPanelId = useId();
@@ -87,17 +114,19 @@ export default function RulesPage() {
   );
 
   // Something really changed (typing the same value back does not count).
-  const dirty = useMemo(() => {
+  // Only the goals still shown count (a goal added then removed leaves no change behind); a goal without
+  // a rule compares against 0 (adding it is a change through goalsChanged).
+  const dirty = (() => {
     if (!rules) return false;
     const original = new Map<string, number | null>();
-    for (const a of rules.accounts) original.set(a.accountId, a.fixedAmount);
     for (const g of rules.goals) original.set(g.goalId, g.fixedAmount);
-    const fixedChanged = Object.entries(d.fixed).some(([id, text]) => parseEuroInput(text) !== (original.get(id) ?? 0) || (original.get(id) ?? null) === null);
+    const shown = new Set(fixedGoals.map((g) => g.goalId));
+    const fixedChanged = Object.entries(d.fixed).some(([id, text]) => shown.has(id) && parseEuroInput(text) !== (original.get(id) ?? 0));
     const goalsChanged =
       d.removedGoals.some((id) => rules.goals.some((g) => g.goalId === id && g.fixedAmount !== null)) ||
       d.addedGoals.some((id) => rules.goals.some((g) => g.goalId === id && g.fixedAmount === null) && !d.removedGoals.includes(id));
     return fixedChanged || goalsChanged || remainderId !== (rules.remainderGoalId ?? "") || eventsId !== (rules.eventsGoalId ?? "");
-  }, [rules, d.fixed, d.removedGoals, d.addedGoals, remainderId, eventsId]);
+  })();
 
   const events = useMemo(() => eventsData?.events ?? [], [eventsData?.events]);
   const months = useMemo(() => groupEventsByMonth(events), [events]);
@@ -111,13 +140,6 @@ export default function RulesPage() {
       setMessage({ tone: "error", text: "Escolha a poupança que recebe o resto do mês." });
       return;
     }
-    const accounts: { accountId: string; fixedAmount: number }[] = [];
-    for (const a of rules.accounts) {
-      if (a.fixedAmount === null && d.fixed[a.accountId] === undefined) continue;
-      const v = parseEuroInput(fixedText(a.accountId, a.fixedAmount));
-      if (v === null) return setMessage({ tone: "error", text: `Valor inválido em «${a.name}».` });
-      accounts.push({ accountId: a.accountId, fixedAmount: v });
-    }
     const goals: { goalId: string; fixedAmount: number }[] = [];
     for (const g of fixedGoals) {
       const v = parseEuroInput(fixedText(g.goalId, g.fixedAmount));
@@ -130,16 +152,71 @@ export default function RulesPage() {
       await fetchClientJson<unknown>("/api/monthly-close/rules", {
         method: "PUT",
         headers: await jsonHeaders(),
-        body: JSON.stringify({ familyId, accounts, goals, remainderGoalId: remainderId, eventsGoalId: eventsId || null }),
+        body: JSON.stringify({ familyId, goals, remainderGoalId: remainderId, eventsGoalId: eventsId || null }),
       });
-      setDraft(null);
+      // Clear the draft only once the new rules are in: clearing first showed the old values for a moment.
       await mutateRules();
+      setDraft(null);
       await globalMutate((key) => typeof key === "string" && key.startsWith("close:"));
       setMessage({ tone: "ok", text: "Alterações guardadas." });
     } catch (e) {
       setMessage({ tone: "error", text: e instanceof Error ? e.message : "Não foi possível guardar as regras." });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openFixedForm = (a: Rules["accounts"][number], month = currentMonthStart(), amount?: number) => {
+    setFixedError(null);
+    setConfirmDeleteFrom(null);
+    const inForce = amount ?? a.fixedAmount;
+    setFixedForm({ accountId: a.accountId, name: a.name, amount: inForce === null ? "" : euroText(inForce), month, onlyThisMonth: false });
+  };
+  const fixedAccount = fixedForm ? rules?.accounts.find((a) => a.accountId === fixedForm.accountId) ?? null : null;
+
+  const afterFixedChange = async () => {
+    await mutateRules();
+    await globalMutate((key) => typeof key === "string" && (key.startsWith("close:") || key.startsWith("dashboard")));
+  };
+
+  const saveFixed = async () => {
+    if (!fixedForm || !familyId) return;
+    const amount = parseEuroInput(fixedForm.amount);
+    if (amount === null) return setFixedError("Indique um montante válido (0 ou mais, até 2 casas decimais).");
+    setFixedSaving(true);
+    setFixedError(null);
+    try {
+      await fetchClientJson<unknown>("/api/monthly-close/rules/fixed", {
+        method: "POST",
+        headers: await jsonHeaders(),
+        body: JSON.stringify({ familyId, accountId: fixedForm.accountId, amount, fromMonth: fixedForm.month, onlyThisMonth: fixedForm.onlyThisMonth }),
+      });
+      await afterFixedChange();
+      setFixedForm(null);
+      setMessage({ tone: "ok", text: `Valor fixo de «${fixedForm.name}» atualizado.` });
+    } catch (e) {
+      setFixedError(e instanceof Error ? e.message : "Não foi possível guardar o valor fixo.");
+    } finally {
+      setFixedSaving(false);
+    }
+  };
+
+  const deleteFixedVersion = async (effectiveFrom: string) => {
+    if (!fixedForm || !familyId) return;
+    setFixedSaving(true);
+    setFixedError(null);
+    try {
+      await fetchClientJson<unknown>("/api/monthly-close/rules/fixed", {
+        method: "DELETE",
+        headers: await jsonHeaders(),
+        body: JSON.stringify({ familyId, accountId: fixedForm.accountId, effectiveFrom }),
+      });
+      setConfirmDeleteFrom(null);
+      await afterFixedChange();
+    } catch (e) {
+      setFixedError(e instanceof Error ? e.message : "Não foi possível eliminar a alteração.");
+    } finally {
+      setFixedSaving(false);
     }
   };
 
@@ -257,16 +334,14 @@ export default function RulesPage() {
             }}
           >
             <section className="card p-4 sm:p-5" aria-labelledby="regras-contas">
-              <SectionHeader id="regras-contas" title="Valores fixos por conta" hint="Quanto cada conta recebe todos os meses." />
+              <SectionHeader
+                id="regras-contas"
+                title="Valores fixos por conta"
+                hint="Quanto cada conta recebe por mês. Uma alteração vale a partir do mês escolhido (ou só nesse mês); os meses anteriores mantêm o seu valor."
+              />
               <ul className="divide-y divide-[var(--border)]">
                 {rules.accounts.map((a) => (
-                  <AmountRow
-                    key={a.accountId}
-                    label={a.name}
-                    value={fixedText(a.accountId, a.fixedAmount)}
-                    readOnly={!canEdit}
-                    onChange={(text) => update({ fixed: { ...d.fixed, [a.accountId]: text } })}
-                  />
+                  <AccountFixedRow key={a.accountId} account={a} canEdit={canEdit} onEdit={() => openFixedForm(a)} />
                 ))}
               </ul>
             </section>
@@ -448,7 +523,7 @@ export default function RulesPage() {
                 aria-expanded={showList}
                 aria-controls={listId}
                 onClick={() => setShowList((v) => !v)}
-                disabled={events.length === 0}
+                disabled={events.length === 0 && !showList}
               >
                 <ChevronIcon open={showList} /> {showList ? "Esconder lista completa" : "Ver lista completa"}
               </button>
@@ -474,6 +549,35 @@ export default function RulesPage() {
         )}
       </main>
 
+      <AppDialog
+        open={fixedForm !== null}
+        title={fixedForm ? `Valor fixo · ${fixedForm.name}` : "Valor fixo"}
+        onClose={() => setFixedForm(null)}
+      >
+        {fixedForm && fixedAccount && (
+          <FixedForm
+            form={fixedForm}
+            versions={versionsOf(fixedAccount)}
+            onChange={(f) => {
+              setFixedError(null);
+              setFixedForm(f);
+            }}
+            saving={fixedSaving}
+            error={fixedError}
+            confirmDeleteFrom={confirmDeleteFrom}
+            onAskDelete={setConfirmDeleteFrom}
+            onDelete={(from) => void deleteFixedVersion(from)}
+            onEditVersion={(from, amount) => {
+              setFixedError(null);
+              setConfirmDeleteFrom(null);
+              setFixedForm({ ...fixedForm, month: from, amount: euroText(amount), onlyThisMonth: false });
+            }}
+            onCancel={() => setFixedForm(null)}
+            onSubmit={() => void saveFixed()}
+          />
+        )}
+      </AppDialog>
+
       <AppDialog open={eventForm !== null} title={eventForm?.id ? "Editar evento" : "Novo evento"} onClose={() => setEventForm(null)}>
         {eventForm && <EventForm form={eventForm} onChange={setEventForm} saving={eventSaving} error={dialogError} onCancel={() => setEventForm(null)} onSubmit={() => void saveEvent()} />}
       </AppDialog>
@@ -498,6 +602,36 @@ function SectionHeader({ id, title, hint }: { id: string; title: string; hint?: 
       <h2 id={id} className="text-base font-semibold">{title}</h2>
       {hint && <p className="text-sm text-[var(--foreground-muted)]">{hint}</p>}
     </div>
+  );
+}
+
+function AccountFixedRow({ account, canEdit, onEdit }: { account: Rules["accounts"][number]; canEdit: boolean; onEdit: () => void }) {
+  const history = describeHistory(versionsOf(account), account.accountId);
+  return (
+    <li className="flex items-center gap-2 py-2.5 sm:gap-3">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{account.name}</p>
+        <p className="text-xs text-[var(--foreground-muted)]">
+          {history.length === 0 ? (
+            "Sem valor fixo definido."
+          ) : (
+            <>
+              <span className="sr-only">Histórico: </span>
+              {history.map((h) => h.label).join(" · ")}
+            </>
+          )}
+        </p>
+      </div>
+      <div className="shrink-0 text-right">
+        <p className="text-sm font-semibold tabular-nums">{account.fixedAmount === null ? "—" : formatEur(account.fixedAmount)}</p>
+        <p className="text-[11px] text-[var(--foreground-muted)]">este mês</p>
+      </div>
+      {canEdit && (
+        <IconButton label={`Alterar o valor fixo de ${account.name}`} onClick={onEdit}>
+          <PencilIcon />
+        </IconButton>
+      )}
+    </li>
   );
 }
 
@@ -554,6 +688,167 @@ const CloseIcon = () => (<svg {...svgProps}><path d="M6 6l12 12M18 6L6 18" /></s
 const ChevronIcon = ({ open }: { open: boolean }) => (
   <svg {...svgProps} style={{ transform: open ? "rotate(180deg)" : undefined, transition: "transform 150ms ease" }}><path d="M6 9l6 6 6-6" /></svg>
 );
+
+function FixedForm({
+  form,
+  versions,
+  onChange,
+  saving,
+  error,
+  confirmDeleteFrom,
+  onAskDelete,
+  onDelete,
+  onEditVersion,
+  onCancel,
+  onSubmit,
+}: {
+  form: FixedFormState;
+  versions: RuleVersion[];
+  onChange: (f: FixedFormState) => void;
+  saving: boolean;
+  error: string | null;
+  confirmDeleteFrom: string | null;
+  onAskDelete: (from: string | null) => void;
+  onDelete: (from: string) => void;
+  onEditVersion: (from: string, amount: number) => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+}) {
+  const amountId = useId();
+  const monthId = useId();
+  const onlyId = useId();
+  const previewId = useId();
+  const origin = form.month === RULE_ORIGIN;
+  const amount = parseEuroInput(form.amount);
+  let preview: RuleChangeResult | null = null;
+  let previewError: string | null = null;
+  if (amount !== null) {
+    try {
+      preview = applyRuleChange(versions, { accountId: form.accountId, amountCents: Math.round(amount * 100), fromMonth: form.month, onlyThisMonth: form.onlyThisMonth && !origin });
+    } catch (e) {
+      previewError = e instanceof RuleChangeError ? e.message : "Alteração inválida.";
+    }
+  }
+  const unchanged = preview !== null && preview.upserts.length === 0 && preview.deletes.length === 0;
+  const current = describeHistory(versions, form.accountId);
+  const after = preview ? describeHistory(preview.next, form.accountId) : [];
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!unchanged && !previewError) onSubmit();
+      }}
+    >
+      <p className="text-sm text-[var(--foreground-muted)]">Os meses anteriores ao escolhido mantêm o valor que tinham.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <label className="label" htmlFor={amountId}>Montante (€)</label>
+          <input
+            id={amountId}
+            className="input w-full text-right tabular-nums"
+            type="text"
+            inputMode="decimal"
+            aria-invalid={form.amount !== "" && amount === null}
+            value={form.amount}
+            onChange={(e) => onChange({ ...form, amount: e.target.value })}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="label" htmlFor={monthId}>A partir de</label>
+          {origin ? (
+            <div className="flex items-center gap-2">
+              <p id={monthId} className="input flex-1 truncate">Desde o início</p>
+              <button type="button" className="btn btn-ghost shrink-0 px-3" onClick={() => onChange({ ...form, month: currentMonthStart() })}>
+                Mudar
+              </button>
+            </div>
+          ) : (
+            <input
+              id={monthId}
+              className="input w-full"
+              type="month"
+              required
+              value={form.month.slice(0, 7)}
+              onChange={(e) => {
+                if (/^\d{4}-\d{2}$/.test(e.target.value)) onChange({ ...form, month: `${e.target.value}-01` });
+              }}
+            />
+          )}
+        </div>
+      </div>
+      {!origin && (
+        <label htmlFor={onlyId} className="flex cursor-pointer items-start gap-2.5 text-sm">
+          <input id={onlyId} type="checkbox" className="mt-0.5" checked={form.onlyThisMonth} onChange={(e) => onChange({ ...form, onlyThisMonth: e.target.checked })} />
+          <span>
+            <span className="font-medium">Só em {monthLabel(form.month)}</span>
+            <span className="block text-xs text-[var(--foreground-muted)]">No mês seguinte volta o valor que estava em vigor.</span>
+          </span>
+        </label>
+      )}
+
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3" aria-live="polite" id={previewId}>
+        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--foreground-muted)]">Resultado</p>
+        {previewError ? (
+          <p className="mt-1 text-sm" style={{ color: "var(--danger-text)" }}>{previewError}</p>
+        ) : amount === null ? (
+          <p className="mt-1 text-sm text-[var(--foreground-muted)]">Indique o montante para ver o resultado.</p>
+        ) : unchanged ? (
+          <p className="mt-1 text-sm text-[var(--foreground-muted)]">Sem alterações: este valor já está em vigor.</p>
+        ) : (
+          <ul className="mt-1 space-y-0.5 text-sm tabular-nums">
+            {after.map((h) => (
+              <li key={h.effectiveFrom}>{h.label}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {current.length > 0 && (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--foreground-muted)]">Histórico atual</p>
+          <ul className="divide-y divide-[var(--border)]">
+            {current.map((h) => (
+              <li key={h.effectiveFrom} className="flex items-center gap-1 py-1">
+                <span className="min-w-0 flex-1 text-sm tabular-nums">{h.label}</span>
+                {confirmDeleteFrom === h.effectiveFrom ? (
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button type="button" className="btn btn-ghost px-3" onClick={() => onAskDelete(null)}>Não</button>
+                    <button type="button" className="btn btn-danger px-3" disabled={saving} onClick={() => onDelete(h.effectiveFrom)}>
+                      Eliminar
+                    </button>
+                  </span>
+                ) : (
+                  <>
+                    <IconButton label={`Editar «${h.label}»`} onClick={() => onEditVersion(h.effectiveFrom, h.amountCents / 100)}>
+                      <PencilIcon />
+                    </IconButton>
+                    <IconButton
+                      label={current.length === 1 ? "Não é possível eliminar o único valor" : `Eliminar «${h.label}»`}
+                      tone="danger"
+                      disabled={current.length === 1}
+                      onClick={() => onAskDelete(h.effectiveFrom)}
+                    >
+                      <TrashIcon />
+                    </IconButton>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {error && <p role="alert" className="text-sm" style={{ color: "var(--danger-text)" }}>{error}</p>}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancelar</button>
+        <button type="submit" className="btn btn-primary" disabled={saving || unchanged || amount === null || previewError !== null}>
+          {saving ? "A guardar..." : "Guardar"}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 function EventForm({ form, onChange, saving, error, onCancel, onSubmit }: { form: EventFormState; onChange: (f: EventFormState) => void; saving: boolean; error: string | null; onCancel: () => void; onSubmit: () => void }) {
   const nameId = useId();

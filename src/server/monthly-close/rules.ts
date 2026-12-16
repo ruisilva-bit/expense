@@ -1,6 +1,18 @@
 import "server-only";
 import { applyGoalQuery, goalsByIdQuery, rulesGoalsQuery } from "@/lib/goal-queries";
 import { goalAccountId, type GoalAccountRef } from "@/lib/goal-scope";
+import { monthOf } from "@/lib/dashboard-month";
+import { todayInTimeZone } from "@/lib/recurrence";
+import {
+  applyRuleChange,
+  applyRuleDelete,
+  fixedForMonth,
+  historyOf,
+  RuleChangeError,
+  type RuleChange,
+  type RuleChangeResult,
+  type RuleVersion,
+} from "@/lib/rule-versions";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { RulesPutInput } from "@/lib/validation/monthly-close";
 import { MonthlyCloseError, throwDbError } from "./errors";
@@ -21,22 +33,47 @@ async function check(query: PromiseLike<Res>, fallback: string) {
   if (res.error) throwDbError(res.error, fallback);
 }
 
+const VERSIONS_TABLE = "monthly_close_account_rule_versions";
+
+/** Every version of the fixed amounts of the family's accounts (SQL 33), in cents. */
+export async function loadRuleVersions(familyId: string): Promise<RuleVersion[]> {
+  const data = await rows(
+    supabaseAdmin().from(VERSIONS_TABLE).select("bank_account_id,effective_from,fixed_amount").eq("family_id", familyId),
+    "Não foi possível carregar os valores fixos das contas.",
+  );
+  return data.map((r) => ({
+    accountId: String(r.bank_account_id),
+    effectiveFrom: String(r.effective_from).slice(0, 10),
+    amountCents: Math.round(euros(r.fixed_amount) * 100),
+  }));
+}
+
 export type CloseRules = {
-  accounts: { accountId: string; name: string; ownerMemberId: string | null; fixedAmount: number | null }[];
+  /** The month whose fixed amounts are shown (YYYY-MM-01). */
+  month: string;
+  accounts: {
+    accountId: string;
+    name: string;
+    ownerMemberId: string | null;
+    /** In force in `month` (euros); null = no rule that month. */
+    fixedAmount: number | null;
+    /** Every change, oldest first (euros). */
+    history: { effectiveFrom: string; fixedAmount: number }[];
+  }[];
   goals: { goalId: string; name: string; isAnnual: boolean; deadline: string | null; fixedAmount: number | null }[];
   remainderGoalId: string | null;
   eventsGoalId: string | null;
 };
 
 /** Rules shown on the settings screen: all non-archived accounts and the goals of the shared account. */
-export async function getRules(familyId: string): Promise<CloseRules> {
+export async function getRules(familyId: string, month: string = monthOf(todayInTimeZone())): Promise<CloseRules> {
   const db = supabaseAdmin();
-  const [accounts, accountRules, goalRules, settings] = await Promise.all([
+  const [accounts, versions, goalRules, settings] = await Promise.all([
     rows(
       db.from("bank_accounts").select("id,name,owner_member_id").eq("family_id", familyId).is("archived_at", null),
       "Não foi possível carregar as contas.",
     ),
-    rows(db.from("monthly_close_account_rules").select("bank_account_id,fixed_amount").eq("family_id", familyId), "Não foi possível carregar as regras."),
+    loadRuleVersions(familyId),
     rows(db.from("monthly_close_goal_rules").select("goal_id,fixed_amount").eq("family_id", familyId), "Não foi possível carregar as regras."),
     rows(db.from("monthly_close_settings").select("remainder_goal_id,events_goal_id").eq("family_id", familyId), "Não foi possível carregar as definições."),
   ]);
@@ -45,15 +82,20 @@ export async function getRules(familyId: string): Promise<CloseRules> {
   const goals = shared
     ? await rows(applyGoalQuery(db.from("goals"), rulesGoalsQuery(String(shared.id))), "Não foi possível carregar as poupanças.")
     : [];
-  const accRule = new Map(accountRules.map((r) => [String(r.bank_account_id), euros(r.fixed_amount)]));
   const goalRule = new Map(goalRules.map((r) => [String(r.goal_id), euros(r.fixed_amount)]));
   return {
-    accounts: accounts.map((a) => ({
-      accountId: String(a.id),
-      name: String(a.name),
-      ownerMemberId: (a.owner_member_id as string | null) ?? null,
-      fixedAmount: accRule.get(String(a.id)) ?? null,
-    })),
+    month,
+    accounts: accounts.map((a) => {
+      const id = String(a.id);
+      const cents = fixedForMonth(versions, id, month);
+      return {
+        accountId: id,
+        name: String(a.name),
+        ownerMemberId: (a.owner_member_id as string | null) ?? null,
+        fixedAmount: cents === null ? null : cents / 100,
+        history: historyOf(versions, id).map((v) => ({ effectiveFrom: v.effectiveFrom, fixedAmount: v.amountCents / 100 })),
+      };
+    }),
     goals: goals.map((g) => ({
       goalId: String(g.id),
       name: String(g.name),
@@ -66,19 +108,97 @@ export async function getRules(familyId: string): Promise<CloseRules> {
   };
 }
 
-/** Replaces the rules of the family. Every id must belong to the family (accounts not archived). */
+async function accountVersions(familyId: string, accountId: string): Promise<RuleVersion[]> {
+  const found = await rows(
+    supabaseAdmin().from("bank_accounts").select("id").eq("family_id", familyId).is("archived_at", null).eq("id", accountId),
+    "Não foi possível validar a conta.",
+  );
+  if (found.length === 0) throw new MonthlyCloseError(400, "Conta bancária não encontrada ou arquivada.");
+  return (await loadRuleVersions(familyId)).filter((v) => v.accountId === accountId);
+}
+
+/**
+ * Writes a change of versions: upserts first, then deletes (no transaction: a failure leaves the old
+ * history or a superset of it). Then mirrors the value in force this month in monthly_close_account_rules
+ * (no longer read; kept so that a rollback of SQL 33 leaves the current value).
+ */
+async function writeVersions(familyId: string, accountId: string, change: RuleChangeResult) {
+  const db = supabaseAdmin();
+  const fallback = "Não foi possível guardar o valor fixo da conta.";
+  if (change.upserts.length > 0) {
+    await check(
+      db.from(VERSIONS_TABLE).upsert(
+        change.upserts.map((v) => ({
+          bank_account_id: accountId,
+          family_id: familyId,
+          effective_from: v.effectiveFrom,
+          fixed_amount: v.amountCents / 100,
+        })),
+        { onConflict: "bank_account_id,effective_from" },
+      ),
+      fallback,
+    );
+  }
+  if (change.deletes.length > 0) {
+    await check(
+      db.from(VERSIONS_TABLE).delete().eq("family_id", familyId).eq("bank_account_id", accountId)
+        .in("effective_from", change.deletes.map((v) => v.effectiveFrom)),
+      fallback,
+    );
+  }
+  const current = fixedForMonth(change.next, accountId, monthOf(todayInTimeZone()));
+  await check(
+    current === null
+      ? db.from("monthly_close_account_rules").delete().eq("family_id", familyId).eq("bank_account_id", accountId)
+      : db.from("monthly_close_account_rules").upsert(
+          { bank_account_id: accountId, family_id: familyId, fixed_amount: current / 100 },
+          { onConflict: "bank_account_id" },
+        ),
+    fallback,
+  );
+}
+
+const toHistory = (change: RuleChangeResult) => change.next.map((v) => ({ effectiveFrom: v.effectiveFrom, fixedAmount: v.amountCents / 100 }));
+
+function ruleError(error: unknown): never {
+  if (error instanceof RuleChangeError) throw new MonthlyCloseError(400, error.message);
+  throw error;
+}
+
+/** Changes the fixed amount of an account from a month on (or only in that month). Returns the new history. */
+export async function changeAccountFixed(familyId: string, input: RuleChange) {
+  const versions = await accountVersions(familyId, input.accountId);
+  let change: RuleChangeResult;
+  try {
+    change = applyRuleChange(versions, input);
+  } catch (error) {
+    ruleError(error);
+  }
+  await writeVersions(familyId, input.accountId, change);
+  return toHistory(change);
+}
+
+/** Deletes one version of the fixed amount of an account (never the last one). Returns the new history. */
+export async function deleteAccountFixed(familyId: string, input: { accountId: string; effectiveFrom: string }) {
+  const versions = await accountVersions(familyId, input.accountId);
+  let change: RuleChangeResult;
+  try {
+    change = applyRuleDelete(versions, input.accountId, input.effectiveFrom);
+  } catch (error) {
+    ruleError(error);
+  }
+  await writeVersions(familyId, input.accountId, change);
+  return toHistory(change);
+}
+
+/**
+ * Replaces the fixed goals and the destinations of the family. The account fixed amounts are versioned by
+ * month and change with changeAccountFixed / deleteAccountFixed (the schema refuses them here).
+ */
 export async function putRules(familyId: string, input: RulesPutInput): Promise<void> {
   const db = supabaseAdmin();
-  const accountIds = input.accounts.map((a) => a.accountId);
   const goalIds = [...new Set([...input.goals.map((g) => g.goalId), input.remainderGoalId, ...(input.eventsGoalId ? [input.eventsGoalId] : [])])];
 
-  if (accountIds.length > 0) {
-    const found = await rows(
-      db.from("bank_accounts").select("id").eq("family_id", familyId).is("archived_at", null).in("id", accountIds),
-      "Não foi possível validar as contas.",
-    );
-    if (found.length !== new Set(accountIds).size) throw new MonthlyCloseError(400, "Conta bancária não encontrada ou arquivada.");
-  }
   // goals has no family_id: each goal's account (bank_account_id, legacy account_id) must be of the family.
   const foundGoals = await rows(applyGoalQuery(db.from("goals"), goalsByIdQuery(goalIds)), "Não foi possível validar as poupanças.");
   const goalAccounts = [...new Set(foundGoals.map((g) => goalAccountId(g as GoalAccountRef)).filter((id): id is string => id !== null))];
@@ -97,9 +217,6 @@ export async function putRules(familyId: string, input: RulesPutInput): Promise<
 
   // Order matters (no transaction): upsert the new rows, delete only the stale ones, settings last.
   // A failure leaves the old rules or a superset of them, never an empty set.
-  await syncRules(db, "monthly_close_account_rules", "bank_account_id", familyId,
-    input.accounts.map((a) => ({ id: a.accountId, fixed_amount: a.fixedAmount })),
-    "Não foi possível guardar as regras das contas.");
   await syncRules(db, "monthly_close_goal_rules", "goal_id", familyId,
     input.goals.map((g) => ({ id: g.goalId, fixed_amount: g.fixedAmount })),
     "Não foi possível guardar as regras das poupanças.");
