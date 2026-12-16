@@ -9,11 +9,10 @@ import { useAppState } from "@/context/AppState";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import {
-  calculateNetBalance,
   calculateTotalReceived,
   sumFinancialTransactions,
 } from "@/lib/financial-totals";
-import { canDeleteAccount, canEditAccountBalance, canRenameAccount } from "@/lib/authz-policy";
+import { canDeleteAccount, canRenameAccount } from "@/lib/authz-policy";
 import { formatEur } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
@@ -56,9 +55,6 @@ export default function AccountsPage() {
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingAccountName, setEditingAccountName] = useState("");
-  const [editingAccountBalance, setEditingAccountBalance] = useState("");
-  const [adjustingAccount, setAdjustingAccount] = useState<Account | null>(null);
-  const [adjustBalanceValue, setAdjustBalanceValue] = useState("");
   const [deletingAccount, setDeletingAccount] = useState<Account | null>(null);
 
   const { data: familyUsersData } = useSWR(
@@ -94,16 +90,6 @@ export default function AccountsPage() {
     [familyUsersData?.members]
   );
 
-  const editingCanAdjustBalance = editingAccount
-    ? canEditAccountBalance({
-        familyRole: realUsers.find((member) => member.user_id === user?.id)?.role === "owner" ? "owner" : "member",
-        accountOwnerIds: editingAccount.owner_user_ids ?? [],
-        accountVisibleIds: editingAccount.visible_user_ids ?? [],
-        userId: user?.id ?? "",
-        kind: realUsers.find((member) => member.user_id === user?.id)?.kind ?? null,
-      })
-    : false;
-
   const activeAccount = useMemo(
     () => (accounts.find((account) => account.id === activeAccountId) as Account | undefined) ?? null,
     [accounts, activeAccountId]
@@ -120,13 +106,11 @@ export default function AccountsPage() {
   );
   const accountTotalReceived = calculateTotalReceived(accountMovementTotals);
   const accountTotalSpent = accountMovementTotals.spent;
-  const accountNetBalance = calculateNetBalance(accountMovementTotals);
 
   const createAccount = async (formData: FormData) => {
     if (!selectedFamily) return;
     setCreateError(null);
     const name = String(formData.get("name") || "Conta");
-    const balance = Number(formData.get("balance") || 0);
     try {
       const {
         data: { session },
@@ -139,7 +123,7 @@ export default function AccountsPage() {
           "content-type": "application/json",
           ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ familyId: selectedFamily.id, name, balance }),
+        body: JSON.stringify({ familyId: selectedFamily.id, name }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
@@ -153,8 +137,9 @@ export default function AccountsPage() {
     }
   };
 
-  const editAccount = async (accountId: string, name: string, balance: number | null) => {
-    if (!name.trim() || (balance !== null && !Number.isFinite(balance))) return;
+  // Balances are not shown in the app (they stay in the data and the API): the dialog only renames.
+  const editAccount = async (accountId: string, name: string) => {
+    if (!name.trim()) return;
     try {
       const {
         data: { session },
@@ -167,7 +152,7 @@ export default function AccountsPage() {
           "content-type": "application/json",
           ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify(balance === null ? { accountId, name: name.trim() } : { accountId, name: name.trim(), balance }),
+        body: JSON.stringify({ accountId, name: name.trim() }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
@@ -177,37 +162,6 @@ export default function AccountsPage() {
       refresh();
     } catch (error) {
       setCreateError(error instanceof Error ? error.message : "Não foi possível atualizar a conta.");
-    }
-  };
-
-  const adjustBalance = async (accountId: string, balance: number) => {
-    if (!Number.isFinite(balance)) {
-      setCreateError("O saldo tem de ser um número válido.");
-      return;
-    }
-
-    try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const token = session?.access_token;
-
-      const response = await fetch("/api/bank-accounts", {
-        method: "PATCH",
-        headers: {
-          "content-type": "application/json",
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ accountId, balance }),
-      });
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) {
-        setCreateError(payload.error ?? "Não foi possível atualizar o saldo.");
-        return;
-      }
-      refresh();
-    } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Não foi possível atualizar o saldo.");
     }
   };
 
@@ -276,7 +230,7 @@ export default function AccountsPage() {
           <div>
             <p className="page-kicker">Contas</p>
             <h1 className="page-title">{selectedFamily?.name || "Selecione uma família"}</h1>
-            <p className="page-subtitle">Saldos e acesso às contas numa só vista.</p>
+            <p className="page-subtitle">Contas e acesso de cada membro numa só vista.</p>
           </div>
         </div>
 
@@ -288,7 +242,6 @@ export default function AccountsPage() {
               <p className="text-sm text-slate-600">Criar conta</p>
               <div className="flex flex-col gap-3 md:flex-row md:items-start">
                 <input aria-label="Nome da conta" name="name" className="input md:flex-[2]" placeholder="Nome da conta" required />
-                <input aria-label="Saldo inicial" name="balance" type="number" step="0.01" className="input md:flex-1" placeholder="Saldo inicial" />
                 <button className="btn btn-primary w-fit flex-none">Criar</button>
               </div>
               {createError && <p className="text-sm text-red-600">{createError}</p>}
@@ -318,7 +271,6 @@ export default function AccountsPage() {
                         <p className="mt-0.5 text-xs font-medium text-emerald-700">Conta principal</p>
                       )}
                     </div>
-                    <p className="text-xl font-semibold">{formatEur(Number(currentAccount.balance || 0))}</p>
                   </button>
                 );
               })}
@@ -333,7 +285,7 @@ export default function AccountsPage() {
       {activeAccount && (
         <EntityPopover
           title={activeAccount.name}
-          subtitle={`Saldo ${formatEur(Number(activeAccount.balance || 0))}`}
+          subtitle="Conta bancária"
           onClose={() => setActiveAccountId(null)}
         >
           {(() => {
@@ -351,13 +303,12 @@ export default function AccountsPage() {
               userId: user?.id ?? "",
               kind: realUsers.find((member) => member.user_id === user?.id)?.kind ?? null,
             };
-            const canAdjustBalance = canEditAccountBalance(policyInput);
             const canDelete = canDeleteAccount(policyInput);
             const canRename = canRenameAccount(policyInput);
 
             return (
               <>
-                <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <section className="grid gap-3 sm:grid-cols-2">
                   <div className="rounded-xl border border-slate-200 p-3">
                     <p className="text-xs text-slate-500">Total recebido</p>
                     <p className="text-lg font-semibold">{formatEur(accountTotalReceived)}</p>
@@ -366,16 +317,6 @@ export default function AccountsPage() {
                   <div className="rounded-xl border border-slate-200 p-3">
                     <p className="text-xs text-slate-500">Total gasto</p>
                     <p className="text-lg font-semibold text-red-600">{formatEur(accountTotalSpent)}</p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Saldo líquido</p>
-                    <p className={`text-lg font-semibold ${accountNetBalance >= 0 ? "text-emerald-700" : "text-red-600"}`}>
-                      {formatEur(accountNetBalance)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Saldo atual</p>
-                    <p className="text-lg font-semibold">{formatEur(Number(activeAccount.balance || 0))}</p>
                   </div>
                 </section>
 
@@ -390,18 +331,6 @@ export default function AccountsPage() {
                     />
                     Conta principal
                   </label>
-                  {canAdjustBalance && (
-                  <button
-                    className="btn btn-ghost border border-slate-200"
-                    type="button"
-                    onClick={() => {
-                      setAdjustingAccount(activeAccount);
-                      setAdjustBalanceValue(String(Number(activeAccount.balance || 0)));
-                    }}
-                  >
-                    Ajustar saldo
-                  </button>
-                  )}
                   {canRename && (
                   <button
                     className="btn btn-ghost border border-slate-200"
@@ -409,10 +338,9 @@ export default function AccountsPage() {
                     onClick={() => {
                       setEditingAccount(activeAccount);
                       setEditingAccountName(activeAccount.name);
-                      setEditingAccountBalance(String(Number(activeAccount.balance || 0)));
                     }}
                   >
-                    {canAdjustBalance ? "Editar nome/saldo" : "Editar nome"}
+                    Editar nome
                   </button>
                   )}
                   {canDelete && (
@@ -544,9 +472,6 @@ export default function AccountsPage() {
                               {transaction.type === "income" ? "+" : transaction.type === "expense" ? "-" : ""}
                               {formatEur(Number(transaction.amount ?? 0))}
                             </p>
-                            <p className="text-xs text-slate-500">
-                              Saldo ap&oacute;s: {transaction.balance_after == null ? "-" : formatEur(transaction.balance_after)}
-                            </p>
                           </div>
                         </li>
                       ))}
@@ -571,11 +496,7 @@ export default function AccountsPage() {
             event.preventDefault();
             if (!editingAccount) return;
             void (async () => {
-              await editAccount(
-                editingAccount.id,
-                editingAccountName,
-                editingCanAdjustBalance ? Number(editingAccountBalance) : null
-              );
+              await editAccount(editingAccount.id, editingAccountName);
               setEditingAccount(null);
             })();
           }}
@@ -590,64 +511,12 @@ export default function AccountsPage() {
               required
             />
           </label>
-          {editingCanAdjustBalance && (
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Saldo atual</span>
-            <input
-              className="input"
-              type="number"
-              step="0.01"
-              value={editingAccountBalance}
-              onChange={(event) => setEditingAccountBalance(event.target.value)}
-              required
-            />
-          </label>
-          )}
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setEditingAccount(null)}>
               Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
               Guardar alterações
-            </button>
-          </div>
-        </form>
-      </AppDialog>
-
-      <AppDialog
-        open={Boolean(adjustingAccount)}
-        onClose={() => setAdjustingAccount(null)}
-        title="Ajustar saldo"
-        subtitle={adjustingAccount?.name ?? "Conta bancária"}
-      >
-        <form
-          className="space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!adjustingAccount) return;
-            void (async () => {
-              await adjustBalance(adjustingAccount.id, Number(adjustBalanceValue));
-              setAdjustingAccount(null);
-            })();
-          }}
-        >
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Novo saldo atual</span>
-            <input
-              className="input"
-              type="number"
-              step="0.01"
-              value={adjustBalanceValue}
-              onChange={(event) => setAdjustBalanceValue(event.target.value)}
-              required
-            />
-          </label>
-          <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-            <button type="button" className="btn btn-ghost border border-slate-200" onClick={() => setAdjustingAccount(null)}>
-              Cancelar
-            </button>
-            <button type="submit" className="btn btn-primary">
-              Atualizar saldo
             </button>
           </div>
         </form>

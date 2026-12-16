@@ -37,7 +37,7 @@ export default function LoginPage() {
       <div>
         <p className="page-kicker">Bem-vindo de volta</p>
         <h2 className="mt-2 text-3xl font-semibold tracking-tight">Inicie sessão no HomeFund</h2>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Consulte as finanças da família, os saldos e a atividade recente.</p>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Consulte as finanças da família, os gastos do mês e a atividade recente.</p>
       </div>
 
       <form onSubmit={submit} className="space-y-4">

@@ -392,9 +392,6 @@ export default function LoansPage() {
                           </div>
                           <div className="sm:text-right">
                             <p className="font-semibold text-red-600">-{formatEur(Number(transaction.amount ?? 0))}</p>
-                            <p className="text-xs text-slate-500">
-                              Saldo ap&oacute;s: {transaction.balance_after == null ? "-" : formatEur(transaction.balance_after)}
-                            </p>
                           </div>
                         </li>
                       ))}

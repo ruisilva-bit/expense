@@ -19,14 +19,14 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               Visão clara do dinheiro para toda a família.
             </h1>
             <p className="mt-4 max-w-xl text-base text-slate-600 dark:text-slate-300">
-              O HomeFund reúne saldos, despesas recorrentes, objetivos, empréstimos e movimentos do dia a dia num espaço tranquilo, pensado para consultas rápidas no telemóvel.
+              O HomeFund reúne os gastos do mês, despesas recorrentes, objetivos, empréstimos e movimentos do dia a dia num espaço tranquilo, pensado para consultas rápidas no telemóvel.
             </p>
           </div>
 
           <ul className="auth-list">
             <li>
               <span className="auth-bullet" />
-              <span>Acesso rápido a saldos, reservas e próximas despesas recorrentes.</span>
+              <span>Acesso rápido aos gastos do mês, reservas e próximas despesas recorrentes.</span>
             </li>
             <li>
               <span className="auth-bullet" />
