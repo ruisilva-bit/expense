@@ -54,20 +54,6 @@ const links: NavLink[] = [
     ),
   },
   {
-    href: "/loans",
-    label: "Empréstimos",
-    shortLabel: "Empréstimos",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
-        <path d="M4 7.5h16" />
-        <path d="M4 12h10" />
-        <path d="M4 16.5h8" />
-        <path d="M18 10v7" />
-        <path d="M14.5 13.5H21.5" />
-      </svg>
-    ),
-  },
-  {
     href: "/fecho",
     label: "Fecho do mês",
     shortLabel: "Fecho",
@@ -110,6 +96,20 @@ const links: NavLink[] = [
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
         <path d="M4 7.5V4h3.5L20 16.5 16.5 20 4 7.5Z" />
         <circle cx="8.5" cy="8.5" r="1" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
+  {
+    href: "/loans",
+    label: "Empréstimos",
+    shortLabel: "Empréstimos",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={iconClassName}>
+        <path d="M4 7.5h16" />
+        <path d="M4 12h10" />
+        <path d="M4 16.5h8" />
+        <path d="M18 10v7" />
+        <path d="M14.5 13.5H21.5" />
       </svg>
     ),
   },
