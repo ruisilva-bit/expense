@@ -7,6 +7,7 @@ import {
   incomeMonthOf,
   incomeLoadEnd,
   keepUpToMonthEnd,
+  sharesOf,
   isSpendingRow,
   summarizeMonth,
   type DashboardTxRow,
@@ -193,4 +194,15 @@ test("late close: income dated in M+1 with reference_month M counts in M; other 
   const nov = summarizeMonth(rows, accounts, "2026-11-01", "conj");
   assert.equal(nov.incomeByMember[0]?.salaryCents, 150000);
   assert.equal(nov.spentCents, 1000);
+});
+
+test("share is an integer percentage 0-100 (52 means 52%, never 0.52)", () => {
+  const rows = [
+    row({ amount: 52, category_id: "a", category_name: "A" }),
+    row({ amount: 48, category_id: "b", category_name: "B" }),
+  ];
+  const s = summarizeMonth(rows, accounts, "2026-12-01", "conj");
+  assert.deepEqual(s.byCategory.map((c) => c.share), [52, 48]);
+  assert.deepEqual(sharesOf([52, 48]), [52, 48]);
+  assert.equal(sharesOf([1, 1, 1]).reduce((a, b) => a + b, 0), 100);
 });

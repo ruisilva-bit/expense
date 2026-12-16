@@ -41,6 +41,8 @@ export function CategoryShare({ byCategory }: { byCategory: MonthSummary["byCate
       {!byCategory.length && <p className="m-0 text-sm text-[var(--foreground-muted)]">Ainda não há despesas neste mês.</p>}
       {byCategory.map((c) => {
         const color = resolveCategoryColor(c.color, c.name);
+        // share is already a 0-100 percentage (sharesOf); never multiply or divide it again.
+        const pct = Math.min(100, Math.max(0, Math.round(c.share)));
         return (
           <div key={c.categoryId ?? "none"} className="flex items-center gap-3">
             <div className="flex h-9 w-9 flex-none items-center justify-center rounded-xl" style={{ background: color }}>
@@ -56,14 +58,14 @@ export function CategoryShare({ byCategory }: { byCategory: MonthSummary["byCate
               <div
                 className="h-2 overflow-hidden rounded-full bg-[var(--surface-muted)]"
                 role="progressbar"
-                aria-label={`${c.name}: ${c.share}% do gasto`}
+                aria-label={`${c.name}: ${pct}% do gasto`}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={c.share}
+                aria-valuenow={pct}
               >
-                <div className="h-full rounded-full" style={{ width: `${c.share}%`, background: color }} />
+                <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
               </div>
-              <span className="text-[11px] text-[var(--foreground-muted)]">{c.share}% do gasto</span>
+              <span className="text-[11px] text-[var(--foreground-muted)]">{pct.toLocaleString("pt-PT")}% do gasto</span>
             </div>
           </div>
         );

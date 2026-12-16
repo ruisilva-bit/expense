@@ -192,7 +192,7 @@ export function AppNav() {
 
   return (
     <>
-      <aside className="app-rail hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-[17rem] lg:flex-col">
+      <aside className="app-rail hidden lg:fixed lg:inset-y-0 lg:left-0 lg:top-0 lg:flex lg:h-dvh lg:w-[17rem] lg:flex-col lg:overflow-y-auto">
         <div className="app-brand-block">
           <Link href="/dashboard" className="flex min-h-11 items-center gap-3">
             <BrandMark />

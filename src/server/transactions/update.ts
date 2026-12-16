@@ -6,12 +6,14 @@ import { TX_META_SELECT } from "@/lib/tx-meta";
 import type { UpdateTransactionInput } from "@/lib/validation/transactions";
 import type { RpcCaller } from "@/server/finance/rpc-errors";
 import { resolveTransfer } from "./delete";
+import { loadDefaultMember } from "./default-member-load";
 import {
   buildGoalMovePatch,
   buildNormalPatch,
   buildTransferPatch,
   callUpdateTransactionRpc,
   checkExpenseMember,
+  needsDefaultMemberOnUpdate,
   planTransactionUpdate,
   transferEditedSide,
   type ExistingTransactionRow,
@@ -66,7 +68,7 @@ async function classifyAccount(accountId: string, familyId: string, accessible: 
  */
 export async function updateTransaction(
   transactionId: string,
-  input: UpdateTransactionInput,
+  rawInput: UpdateTransactionInput,
   ctx: { userId: string },
 ): Promise<UpdatedTransaction> {
   const { userId } = ctx;
@@ -89,6 +91,14 @@ export async function updateTransaction(
   const accessible = access.accountIds;
   if (!accessible.includes(existing.bank_account_id)) {
     throw new UpdateTransactionError(403, "Não tem acesso a esta conta.");
+  }
+
+  // An old expense without member (and a patch that names none): same default as on create.
+  let input = rawInput;
+  if (existing.type !== "transfer" && needsDefaultMemberOnUpdate(existing, rawInput)) {
+    const loaded = await loadDefaultMember(familyId, input.bank_account_id ?? existing.bank_account_id, membership.membership);
+    if (!loaded.ok) throw new UpdateTransactionError(400, loaded.error, loaded.cause);
+    if (loaded.memberId) input = { ...rawInput, assigned_to: loaded.memberId };
   }
 
   const today = todayIsoDate();

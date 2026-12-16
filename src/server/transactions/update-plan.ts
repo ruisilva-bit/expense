@@ -351,6 +351,15 @@ export function buildNormalPatch(
   };
 }
 
+/**
+ * True when the edit would leave an expense without a member (old row has none and the patch names
+ * none): the caller then fills `assigned_to` with the default member (same resolver as create).
+ */
+export function needsDefaultMemberOnUpdate(existing: ExistingTransactionRow, input: UpdateTransactionInput): boolean {
+  const nextType = input.type ? normalizeTxnType(input.type) : normalizeTxnType(existing.type);
+  return nextType === "expense" && !nextMembersOf(existing, input).assignedMember;
+}
+
 /** The old "expense needs a member" check, done before any lookup (same order as before). */
 export function checkExpenseMember(
   existing: ExistingTransactionRow,

@@ -8,6 +8,7 @@ import {
   buildTransferPatch,
   callUpdateTransactionRpc,
   checkExpenseMember,
+  needsDefaultMemberOnUpdate,
   goalMoveUpdateDeltas,
   loanUpdateDeltas,
   nextMembersOf,
@@ -471,4 +472,12 @@ test("update error keys keep the old PATCH messages", () => {
   for (const [code, key, status, message] of cases) {
     assert.deepEqual(mapUpdateTransactionRpcError({ code, message: key }, "x"), { kind: "known", status, message });
   }
+});
+
+test("needsDefaultMemberOnUpdate: only an expense that would end without member", () => {
+  const noMember = row({ assigned_to: null, description: "Jantar" });
+  assert.equal(needsDefaultMemberOnUpdate(noMember, input({ amount: 5 })), true);
+  assert.equal(needsDefaultMemberOnUpdate(noMember, input({ assigned_to: M2 })), false);
+  assert.equal(needsDefaultMemberOnUpdate(noMember, input({ type: "income" })), false);
+  assert.equal(needsDefaultMemberOnUpdate(row(), input({ amount: 5 })), false);
 });
