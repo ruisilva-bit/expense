@@ -93,16 +93,18 @@ export async function updateTransaction(
     throw new UpdateTransactionError(403, "Não tem acesso a esta conta.");
   }
 
+  const today = todayIsoDate();
+  const plan = planTransactionUpdate(existing, rawInput);
+
   // An old expense without member (and a patch that names none): same default as on create.
+  // Goal movements and transfers have no member, so they skip the lookup.
   let input = rawInput;
-  if (existing.type !== "transfer" && needsDefaultMemberOnUpdate(existing, rawInput)) {
+  if (plan.kind === "normal" && needsDefaultMemberOnUpdate(existing, rawInput)) {
     const loaded = await loadDefaultMember(familyId, input.bank_account_id ?? existing.bank_account_id, membership.membership);
     if (!loaded.ok) throw new UpdateTransactionError(400, loaded.error, loaded.cause);
     if (loaded.memberId) input = { ...rawInput, assigned_to: loaded.memberId };
   }
 
-  const today = todayIsoDate();
-  const plan = planTransactionUpdate(existing, input);
   let patch: UpdateTransactionPatch;
 
   if (plan.kind === "goal_spend") {
