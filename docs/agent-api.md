@@ -44,6 +44,7 @@ Autorização: «membro» = qualquer membro da família (o Agent é membro); «d
 | POST | `/api/monthly-close[?preview=1]` | membro | Pré-visualizar / confirmar fecho |
 | POST | `/api/monthly-close/<closeId>/void` | membro | Anular fecho |
 | GET / PUT | `/api/monthly-close/rules` | membro / dono | Regras do fecho |
+| POST / DELETE | `/api/monthly-close/rules/fixed` | dono | Valor fixo de uma conta por mês |
 | GET / POST / PATCH / DELETE | `/api/monthly-close/events` | membro / dono | Eventos anuais |
 
 Criar, alterar e eliminar famílias e membros (`POST/PATCH/DELETE /api/families` e `/api/family-members`) é reservado a donos e não é para o agente.
@@ -56,7 +57,7 @@ O Agent (`kind = system`, papel `member`) recebe `403` em:
 - **Saldos das contas**: ninguém os lê nem altera pela API (nem o Agent, nem pessoas). `balance` em `POST`/`PATCH /api/bank-accounts` → `400` `O saldo das contas não é gerido pela app.`
 - **Alterar os acessos de uma conta** (`visible_user_ids`, `owner_user_ids`): o Agent só o consegue se tiver o papel de proprietário da família; com o papel `member` recebe `403`.
 - **Orçamentos**: `PUT` e `DELETE /api/budgets` (só dono).
-- **Fecho mensal**: `PUT /api/monthly-close/rules` e `POST/PATCH/DELETE /api/monthly-close/events` (só dono).
+- **Fecho mensal**: `PUT /api/monthly-close/rules`, `POST/DELETE /api/monthly-close/rules/fixed` e `POST/PATCH/DELETE /api/monthly-close/events` (só dono).
 - **Famílias e membros**: criar, alterar ou eliminar (só dono).
 
 Tudo o resto deste documento (movimentos, categorias, poupanças, empréstimos, recorrentes, fecho e anulação do fecho, exportação, importação, criar contas e mudar o nome) está ao alcance de qualquer membro, Agent incluído.
@@ -106,7 +107,7 @@ Passo comum: ter `familyId`, o id da conta Conjunta, e procurar a categoria pelo
 | «Recebi 1500 de salário na conta do Rui» | `POST /api/transactions` `type: "income"`, `bank_account_id` = conta Rui, `category_id` = «Salário» |
 | «Passa 100 para a poupança X» | `GET /api/goals` para o `goalId`; `PATCH /api/goals` `movement_type: "allocate"` (ver §10) com `Idempotency-Key` novo. O dinheiro sai sempre da conta da própria poupança (`bank_account_id` da poupança), não de uma conta à escolha |
 | «Quanto gastámos este mês?» | `GET /api/dashboard?familyId=…` → `summary.spentCents`, `summary.availableCents`, `summary.byCategory` |
-| «Quanto gastámos este ano?» / «Quanto ganhou o Rui este ano?» | `GET /api/dashboard?familyId=…&period=year[&year=2026]` → `summary.spentCents` (contra `fixedCents` = fixos × 12), `summary.incomeByMember[]`, `months[]` |
+| «Quanto gastámos este ano?» / «Quanto ganhou o Rui este ano?» | `GET /api/dashboard?familyId=…&period=year[&year=2026]` → `summary.spentCents` (contra `fixedCents` = soma dos fixos em vigor em cada um dos 12 meses), `summary.incomeByMember[]`, `months[]` |
 | «Últimas 10 despesas» | `GET /api/transactions?familyId=…&pageSize=10` |
 | «Apaga o último movimento» | listar com `pageSize=1`, confirmar com o utilizador, `DELETE /api/transactions` com `transactionId` |
 | «Muda o Continente de ontem para 23,40» | listar com `dateFrom`/`dateTo`, `PATCH /api/transactions` `{ transactionId, amount: 23.4 }` |
@@ -289,7 +290,7 @@ Campos principais (valores em **cêntimos**):
 - `summary.savingsPaidCents`: total pago com poupanças no mês, no `scope` pedido (0 se nada);
 - `summary.savingsByCategory[]`: `{ categoryId, name, color, cents, share }` do pago com poupanças; `share` sobre `savingsPaidCents` (a soma dá 100; vazio se nada). Cartão «Pago com poupanças» (só aparece com valor > 0). A mesma categoria pode aparecer nas duas listas (ex.: parte da manutenção do carro paga dos fixos e parte da poupança);
 - `summary.incomeByMember[]`, `summary.perAccount[]`;
-- `accounts[]` (`accountId`, `name`, `ownerMemberId`, `fixedCents`, `hasRule`, `color`; sem saldos), `pendingRecurring { paidCount, totalCents, items[] }`, `savings { totalCents, goals[] }`, `lastSixMonths`, `analysis`;
+- `accounts[]` (`accountId`, `name`, `ownerMemberId`, `fixedCents`, `hasRule`, `color`; sem saldos; `fixedCents`/`hasRule` = valor fixo em vigor no mês pedido, ou, na vista anual, no mês corrente do ano corrente ou em dezembro de outro ano), `lastSixMonths[].fixedCents` = valor fixo em vigor em cada mês (pode mudar de mês para mês), `pendingRecurring { paidCount, totalCents, items[] }`, `savings { totalCents, goals[] }`, `lastSixMonths`, `analysis`;
 - listas de apoio: `members`, `categories`, `loans`, `wizardAccounts`, `category_usage`.
 
 ```bash
@@ -309,8 +310,8 @@ curl -s "https://<o-teu-dominio>/api/dashboard?familyId=<familyId>&month=2026-12
 `GET /api/dashboard?familyId=<id>&period=year[&year=AAAA][&scope=<accountId>|all]` → o mesmo painel para o ano civil (por omissão, o ano corrente em Europe/Lisbon; `year` inválido → `400` `Ano inválido (use AAAA).`). Sem `period`, o painel continua a ser o do mês (compatível com o que já existia).
 
 - `period: "year"`, `year: "2026"`, `month: "2026-01-01"` (janeiro do ano).
-- `summary`: as mesmas regras do mês aplicadas aos 12 meses. `spentCents` = gasto contra os fixos com data no ano (o pago com poupanças fica de fora); `fixedCents` = fixos mensais × 12; `availableCents` = `fixedCents − spentCents`; `byCategory[]` e `savingsByCategory[]` do ano (`share` inteiro 0–100, soma 100); `savingsPaidCents` do ano; `incomeByMember[]` = rendimentos com mês de referência no ano (sem `reference_month`, conta o mês da data; a partir do dia 20, o mês seguinte); `perAccount[]` (só com `scope=all`) com `fixedCents` × 12.
-- `months[]`: os 12 meses do ano, `{ month, spentCents, fixedCents }` (gasto contra os fixos de cada mês e o fixo mensal). Substitui `lastSixMonths`, que não vem na vista anual.
+- `summary`: as mesmas regras do mês aplicadas aos 12 meses. `spentCents` = gasto contra os fixos com data no ano (o pago com poupanças fica de fora); `fixedCents` = soma dos valores fixos em vigor em cada um dos 12 meses (são por mês, SQL 33); `availableCents` = `fixedCents − spentCents`; `byCategory[]` e `savingsByCategory[]` do ano (`share` inteiro 0–100, soma 100); `savingsPaidCents` do ano; `incomeByMember[]` = rendimentos com mês de referência no ano (sem `reference_month`, conta o mês da data; a partir do dia 20, o mês seguinte); `perAccount[]` (só com `scope=all`) com `fixedCents` = soma dos 12 meses de cada conta.
+- `months[]`: os 12 meses do ano, `{ month, spentCents, fixedCents }` (gasto contra os fixos de cada mês e o valor fixo em vigor nesse mês). Substitui `lastSixMonths`, que não vem na vista anual.
 - `pendingRecurring: null` (as recorrentes por pagar só fazem sentido no mês corrente).
 - `analysis`: `{ granularity: "month", points }` com os 12 meses do ano.
 - `savings`, `accounts` e as listas de apoio: iguais às do mês (as poupanças são sempre o valor atual).
@@ -563,27 +564,43 @@ Resposta: `{ "success": true }`. Se algum movimento criado pelo fecho tiver sido
 curl -s "https://<o-teu-dominio>/api/monthly-close/events?familyId=<familyId>" \
   -H "Authorization: Bearer <token>"
 
-curl -s "https://<o-teu-dominio>/api/monthly-close/rules?familyId=<familyId>" \
+curl -s "https://<o-teu-dominio>/api/monthly-close/rules?familyId=<familyId>[&month=2026-12-01]" \
   -H "Authorization: Bearer <token>"
 ```
 
+As regras trazem `month` e, por conta, `fixedAmount` (o valor fixo **em vigor no mês** pedido com `month=AAAA-MM-01`; por omissão, o mês corrente; `null` = sem valor fixo nesse mês) e `history: [{ effectiveFrom, fixedAmount }]` (todas as alterações, da mais antiga para a mais recente). Os valores fixos das contas são **por mês** (SQL 33): o valor de um mês é o da alteração com o maior `effectiveFrom` ≤ esse mês. Mudar o valor a partir de um mês não altera os meses anteriores; os fechos já confirmados guardam os seus montantes e não mudam. `effectiveFrom = "1970-01-01"` é o valor que já existia antes desta mudança («desde o início»).
+
 Os eventos são `{ id, name, month, day, amount }`. Criar, alterar e eliminar eventos (`POST`, `PATCH`, `DELETE` em `/api/monthly-close/events`) e alterar as regras (`PUT /api/monthly-close/rules`) é reservado aos proprietários da família: o Agent, com o papel `member`, recebe `403` `Só os proprietários podem executar esta ação.` (ver «O que o Agent não pode fazer» para lhe dar o papel de proprietário).
 
-**`PUT /api/monthly-close/rules`** (só dono) substitui as regras. Corpo (valores em euros, ≥ 0, até 2 casas decimais e 1 000 000):
+**`PUT /api/monthly-close/rules`** (só dono) substitui as poupanças fixas e os destinos. Corpo (valores em euros, ≥ 0, até 2 casas decimais e 1 000 000):
 
 ```json
 {
   "familyId": "<familyId>",
-  "accounts": [ { "accountId": "<accountId>", "fixedAmount": 300 } ],
   "goals": [ { "goalId": "<goalId>", "fixedAmount": 100 } ],
   "remainderGoalId": "<goalId>",
   "eventsGoalId": "<goalId>"
 }
 ```
 
-- `accounts` (máx. 50) e `goals` (máx. 200): listas, possivelmente vazias, sem contas nem poupanças repetidas (`400` `Conta repetida nas regras.` / `Poupança repetida nas regras.`).
+- Os valores fixos das **contas já não se alteram aqui**: um `accounts` não vazio dá `400` `Os valores fixos das contas alteram-se por mês em /api/monthly-close/rules/fixed (POST), não no PUT das regras.` (`accounts: []` ou omitido é aceite e ignorado).
+- `goals` (máx. 200): lista, possivelmente vazia, sem poupanças repetidas (`400` `Poupança repetida nas regras.`).
 - `remainderGoalId` (UUID, obrigatório): poupança que recebe o que sobrar. `eventsGoalId` (UUID ou `null`, obrigatório no corpo): poupança que recebe a reserva dos eventos anuais.
 - Resposta: `{ "success": true }`.
+
+**`POST /api/monthly-close/rules/fixed`** (só dono) altera o valor fixo de uma conta a partir de um mês, ou só nesse mês:
+
+```json
+{ "familyId": "<familyId>", "accountId": "<accountId>", "amount": 800, "fromMonth": "2026-12-01", "onlyThisMonth": true }
+```
+
+- `amount` em euros (≥ 0, até 2 casas decimais); `fromMonth` = `AAAA-MM-01`; `onlyThisMonth` (opcional, `false` por omissão).
+- Sem `onlyThisMonth`: o valor vale de `fromMonth` em diante (as alterações posteriores já marcadas mantêm-se). Com `onlyThisMonth: true`: vale só em `fromMonth` e, no mês seguinte, volta o valor que estava em vigor (se esse mês ainda não tiver uma alteração própria). Uma conta sem valor fixo nesse mês não aceita `onlyThisMonth` (`400`).
+- Alterações que ficam iguais ao valor anterior são removidas (não mudam nada).
+- Exemplo: 650 € até agora, `{ amount: 800, fromMonth: "2026-12-01", onlyThisMonth: true }` e depois `{ amount: 700, fromMonth: "2027-01-01" }` → «650 € até nov 2026», «800 € em dez 2026», «700 € a partir de jan 2027».
+- Resposta: `{ "success": true, "history": [{ "effectiveFrom": "1970-01-01", "fixedAmount": 650 }, …] }`.
+
+**`DELETE /api/monthly-close/rules/fixed`** (só dono) elimina uma alteração: `{ "familyId", "accountId", "effectiveFrom": "AAAA-MM-01" }`. Os meses passam a usar a alteração anterior. A única alteração de uma conta não pode ser eliminada (`400`); uma alteração que não existe dá `400`. Resposta: `{ "success": true, "history": […] }`.
 
 ## Notas finais
 
