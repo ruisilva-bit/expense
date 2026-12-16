@@ -33,6 +33,7 @@ test("goal queries are scoped by account", () => {
   assert.deepEqual(specs.close.eq, [["bank_account_id", "acc"]]);
   assert.deepEqual(specs.rules.eq, [["bank_account_id", "acc"]]);
   assert.deepEqual(specs.dashboard.in, { column: "bank_account_id", values: ["acc"] });
+  assert.ok(specs.close.select.includes("annual_since"));
   assert.deepEqual(specs.byId.select, ["id", "bank_account_id", "account_id"]);
 });
 
@@ -45,7 +46,7 @@ test("applyGoalQuery sends exactly the spec to the builder", () => {
   applyGoalQuery({ select: (cols: string) => (calls.push(["select", cols]), builder) }, specs.close);
   applyGoalQuery({ select: (cols: string) => (calls.push(["select", cols]), builder) }, specs.dashboard);
   assert.deepEqual(calls, [
-    ["select", "id,name,current_amount,target_amount,deadline,is_annual"],
+    ["select", "id,name,current_amount,target_amount,deadline,is_annual,annual_since"],
     ["eq", "bank_account_id", "acc"],
     ["select", "id,name,current_amount,bank_account_id,account_id"],
     ["in", "bank_account_id", ["acc"]],

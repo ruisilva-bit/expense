@@ -15,6 +15,7 @@ const goal = (over: Partial<CloseGoal> & { goalId: string }): CloseGoal => ({
   deadline: null,
   isAnnual: false,
   lastSpendDate: null,
+  annualSince: null,
   fixedCents: null,
   ...over,
 });
@@ -94,11 +95,29 @@ test("prazo no próprio mês ou passado nunca divide por 0", () => {
 });
 
 test("anual avança um ano depois de paga", () => {
-  const g = goal({ goalId: "a", isAnnual: true, deadline: "2027-09-30", lastSpendDate: "2027-08-20" });
+  const g = goal({ goalId: "a", isAnnual: true, deadline: "2027-09-30", lastSpendDate: "2027-08-20", annualSince: "2026-12-16" });
   assert.equal(effectiveDeadline(g, "2027-09-01"), "2028-09-30");
   const input = { ...base("2027-09-01"), goals: [g, goal({ goalId: "fundo" })] };
   const plan = computeClosePlan(input);
   assert.deepEqual(plan.goalDeadlineUpdates, [{ goalId: "a", deadline: "2028-09-30" }]);
+});
+
+test("anual: despesa anterior a annualSince não conta como paga (não salta dois anos)", () => {
+  // Pago em 2026-11-20 e prazo movido à mão para 2027-11-30; marcado anual em 2026-12-16.
+  const g = goal({ goalId: "a", isAnnual: true, deadline: "2027-11-30", lastSpendDate: "2026-12-01", annualSince: "2026-12-16" });
+  assert.equal(effectiveDeadline(g, "2026-12-01"), "2027-11-30");
+  const plan = computeClosePlan({ ...base("2026-12-01"), goals: [g, goal({ goalId: "fundo" })] });
+  assert.deepEqual(plan.goalDeadlineUpdates, []);
+});
+
+test("anual: annualSince nulo ignora a última despesa", () => {
+  const g = goal({ goalId: "a", isAnnual: true, deadline: "2027-09-30", lastSpendDate: "2027-08-20", annualSince: null });
+  assert.equal(effectiveDeadline(g, "2027-09-01"), "2027-09-30");
+});
+
+test("anual: despesa no próprio dia de annualSince conta", () => {
+  const g = goal({ goalId: "a", isAnnual: true, deadline: "2027-09-30", lastSpendDate: "2027-08-20", annualSince: "2027-08-20" });
+  assert.equal(effectiveDeadline(g, "2027-09-01"), "2028-09-30");
 });
 
 test("anual avança quando o prazo passou", () => {

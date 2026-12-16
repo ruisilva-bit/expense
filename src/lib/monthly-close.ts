@@ -13,6 +13,8 @@ export type CloseGoal = {
   deadline: string | null;
   isAnnual: boolean;
   lastSpendDate: string | null;
+  /** Data em que passou a anual (`goals.annual_since`); despesas anteriores não contam como pagas. */
+  annualSince: string | null;
   fixedCents: number | null;
 };
 export type CloseEvent = { name: string; month: number; amountCents: number };
@@ -69,17 +71,24 @@ export function monthsUntil(month: string, deadline: string): number {
   return Math.max(1, (b.y - a.y) * 12 + (b.m - a.m) + 1);
 }
 
-/** Prazo efetivo: um objetivo anual avança um ano enquanto o prazo passou ou já foi pago. */
+/**
+ * Prazo efetivo: um objetivo anual avança um ano enquanto o prazo passou ou já foi pago.
+ * Só contam as despesas feitas desde que o objetivo é anual (`annualSince`); sem essa data, nenhuma.
+ */
 export function effectiveDeadline(goal: CloseGoal, month: string): string | null {
   if (!goal.deadline) return null;
   if (!goal.isAnnual) return goal.deadline;
   let deadline = goal.deadline;
   const monthStart = `${month.slice(0, 7)}-01`;
+  const lastSpend =
+    goal.lastSpendDate != null && goal.annualSince != null && goal.lastSpendDate >= goal.annualSince.slice(0, 10)
+      ? goal.lastSpendDate
+      : null;
   for (let i = 0; i < 200; i++) {
     const spent =
-      goal.lastSpendDate != null &&
-      goal.lastSpendDate > addYearBack(deadline) &&
-      goal.lastSpendDate <= deadline;
+      lastSpend != null &&
+      lastSpend > addYearBack(deadline) &&
+      lastSpend <= deadline;
     if (deadline < monthStart || spent) deadline = addYear(deadline);
     else break;
   }

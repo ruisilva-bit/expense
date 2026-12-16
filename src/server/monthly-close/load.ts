@@ -111,6 +111,7 @@ export async function loadCloseInput(familyId: string, month: string): Promise<L
       deadline: g.deadline ? String(g.deadline).slice(0, 10) : null,
       isAnnual: g.is_annual === true,
       lastSpendDate: lastSpend.get(String(g.id)) ?? null,
+      annualSince: g.annual_since ? String(g.annual_since).slice(0, 10) : null,
       fixedCents: fixedByGoal.has(String(g.id)) ? (fixedByGoal.get(String(g.id)) as number) : null,
     }));
   }

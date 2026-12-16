@@ -81,7 +81,7 @@ for f in "$SQL"/[01][0-9]_*.sql; do
 done
 echo "   legacy errors: $LEGACY_ERRORS (known historical issues; see supabase/tests/README.md)"
 
-MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23a 23b 24 25 26 27 28 29)
+MIGRATIONS=(15 16 17 18 19 20 21 21b 21c 22 23 23a 23b 24 25 26 27 28 29 30)
 # T402: md5 of pg_get_functiondef + ACL of the functions 21b redefines. Taken just before the first
 # 21b; rollback/21b must give exactly the same definitions back (it re-creates the 14/17–20 bodies).
 DUAL_WRITE_FNS="'apply_goal_movement_v1','create_transaction_v1','delete_transaction_v1','update_transaction_v1','delete_loan_payment_v1'"
@@ -112,6 +112,12 @@ policy_set() {
                   from pg_policies where schemaname = 'public'"
 }
 POLICIES_BEFORE_24=""
+# SQL 30: same for materialize_recurring_v1 just before the first 30 (rollback/30 must restore the 23b body).
+mat_def() {
+  in_db -At -c "select md5(pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '')) from pg_proc p
+                 where p.pronamespace = 'public'::regnamespace and p.proname = 'materialize_recurring_v1'"
+}
+MAT_BEFORE_30=""
 apply_migrations() {
   for num in "${MIGRATIONS[@]}"; do
     f="$(ls "$SQL"/${num}_*.sql)"
@@ -119,6 +125,7 @@ apply_migrations() {
     if [[ $num == 21c && -z "$UPD_BEFORE_21C" ]]; then UPD_BEFORE_21C="$(upd_def)"; fi
     if [[ $num == 23b && -z "$DEFS_BEFORE_23B" ]]; then DEFS_BEFORE_23B="$(no_legacy_defs)"; fi
     if [[ $num == 24 && -z "$POLICIES_BEFORE_24" ]]; then POLICIES_BEFORE_24="$(policy_set)"; fi
+    if [[ $num == 30 && -z "$MAT_BEFORE_30" ]]; then MAT_BEFORE_30="$(mat_def)"; fi
     if out="$(apply_tx "$f")"; then
       echo "   $(basename "$f"): ok"
     else
@@ -127,9 +134,9 @@ apply_migrations() {
   done
 }
 
-step "migrations 15–29 (pass 1)"
+step "migrations 15–30 (pass 1)"
 apply_migrations
-step "migrations 15–29 (pass 2: idempotency)"
+step "migrations 15–30 (pass 2: idempotency)"
 apply_migrations
 [[ $FAILED == 0 ]] || { echo; echo "RESULT: FAILED (migrations)"; exit 1; }
 if [[ "$(fn_defs)" == "$DEFS_BEFORE_21B" || $(wc -w <<<"$DEFS_BEFORE_21B") != 5 ]]; then
@@ -137,6 +144,9 @@ if [[ "$(fn_defs)" == "$DEFS_BEFORE_21B" || $(wc -w <<<"$DEFS_BEFORE_21B") != 5 
 fi
 if [[ "$(no_legacy_defs)" == "$DEFS_BEFORE_23B" || $(wc -w <<<"$DEFS_BEFORE_23B") != 5 ]]; then
   echo "   23b did not redefine the 5 functions"; FAILED=1
+fi
+if [[ -z "$MAT_BEFORE_30" || "$(mat_def)" == "$MAT_BEFORE_30" ]]; then
+  echo "   30 did not redefine materialize_recurring_v1"; FAILED=1
 fi
 
 run_test() {
@@ -167,6 +177,29 @@ step "T703: two confirms of the same month at once (monthly-close-concurrency.sh
 if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/monthly-close-concurrency.sh"; then
   echo "   monthly-close-concurrency.sh: FAILED"; FAILED=1
 fi
+
+step "rollback 30 (twice: idempotency) restores the 23b materialize_recurring_v1, drops annual_since"
+for pass in 1 2; do
+  f="$SQL/rollback/30_monthly_close_fixes.sql"
+  if out="$(apply_tx "$f")"; then
+    echo "   pass $pass $(basename "$f"): ok"
+  else
+    echo "   pass $pass $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
+  if [[ "$(mat_def)" == "$MAT_BEFORE_30" ]]; then
+    echo "   pass $pass: materialize_recurring_v1 identical to the one before 30"
+  else
+    echo "   pass $pass: materialize_recurring_v1 differs from the one before 30: FAILED"; FAILED=1
+  fi
+  if [[ "$(in_db -At -c "select to_regprocedure('public.goals_annual_since_v1()') is null
+                            and not exists (select 1 from pg_trigger where tgname = 'goals_annual_since_trg')
+                            and not exists (select 1 from information_schema.columns where table_schema = 'public'
+                                             and table_name = 'goals' and column_name = 'annual_since')")" == t ]]; then
+    echo "   pass $pass: 30 objects removed"
+  else
+    echo "   pass $pass: rollback 30 left objects behind: FAILED"; FAILED=1
+  fi
+done
 
 step "rollback 29 (twice: idempotency) drops the 29 backup tables (test 51 already rolled its data back)"
 for pass in 1 2; do
@@ -390,7 +423,7 @@ done
 step "test 90_rollback_check.sql"
 run_test "$TESTS/90_rollback_check.sql"
 
-step "re-apply 15–29 after the rollbacks"
+step "re-apply 15–30 after the rollbacks"
 apply_migrations
 
 echo

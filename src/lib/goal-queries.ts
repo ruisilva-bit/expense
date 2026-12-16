@@ -16,6 +16,7 @@ export const GOAL_COLUMNS = [
   "current_amount",
   "deadline",
   "is_annual",
+  "annual_since",
   "created_at",
 ] as const;
 export type GoalColumn = (typeof GOAL_COLUMNS)[number];
@@ -28,7 +29,7 @@ export type GoalQuerySpec = {
 
 /** Close input: goals of the shared account. */
 export const closeGoalsQuery = (sharedAccountId: string): GoalQuerySpec => ({
-  select: ["id", "name", "current_amount", "target_amount", "deadline", "is_annual"],
+  select: ["id", "name", "current_amount", "target_amount", "deadline", "is_annual", "annual_since"],
   eq: [["bank_account_id", sharedAccountId]],
 });
 
