@@ -35,3 +35,32 @@ export function typeaheadIndex(options: string[], buffer: string, from: number):
   }
   return -1;
 }
+
+export type AnchorRect = { top: number; bottom: number; left: number; width: number };
+
+export type MenuPlacement =
+  | { placement: "below"; top: number; left: number; width: number; maxHeight: number }
+  | { placement: "above"; bottom: number; left: number; width: number; maxHeight: number };
+
+const MENU_GAP = 4;
+const VIEWPORT_MARGIN = 8;
+
+/**
+ * Where to draw a floating listbox relative to its trigger, in viewport (position: fixed) coordinates.
+ * Opens below unless the list would not fit there and there is more room above.
+ * `bottom` (when above) is measured from the viewport's bottom edge.
+ */
+export function menuPlacement(anchor: AnchorRect, viewportHeight: number, preferredHeight: number): MenuPlacement {
+  const spaceBelow = viewportHeight - anchor.bottom - MENU_GAP - VIEWPORT_MARGIN;
+  const spaceAbove = anchor.top - MENU_GAP - VIEWPORT_MARGIN;
+  const base = { left: anchor.left, width: anchor.width };
+  if (spaceBelow >= preferredHeight || spaceBelow >= spaceAbove) {
+    return { placement: "below", top: anchor.bottom + MENU_GAP, maxHeight: Math.max(0, Math.min(preferredHeight, spaceBelow)), ...base };
+  }
+  return {
+    placement: "above",
+    bottom: viewportHeight - anchor.top + MENU_GAP,
+    maxHeight: Math.max(0, Math.min(preferredHeight, spaceAbove)),
+    ...base,
+  };
+}

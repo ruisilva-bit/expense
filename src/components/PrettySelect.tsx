@@ -1,7 +1,11 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { nextIndex, typeaheadIndex, type ListboxNavKey } from "@/lib/listbox";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { menuPlacement, nextIndex, typeaheadIndex, type ListboxNavKey, type MenuPlacement } from "@/lib/listbox";
+
+const MENU_MAX_HEIGHT = 256;
+const OPTION_ESTIMATED_HEIGHT = 40;
 
 export type PrettySelectOption = {
   value: string;
@@ -42,6 +46,8 @@ export function PrettySelect({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null);
   const typeaheadRef = useRef<{ buffer: string; timer: ReturnType<typeof setTimeout> | null }>({ buffer: "", timer: null });
   const baseId = useId();
   const listboxId = `${baseId}-listbox`;
@@ -55,6 +61,33 @@ export function PrettySelect({
     setActiveIndex(selectedIndex >= 0 ? selectedIndex : options.length > 0 ? 0 : -1);
     setOpen(true);
   };
+
+  // The list is rendered in a portal on <body> (fixed position) so that no card's
+  // stacking context or overflow can cover or clip it.
+  const updatePlacement = useCallback(() => {
+    const button = buttonRef.current;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    const preferred = Math.min(MENU_MAX_HEIGHT, Math.max(1, options.length) * OPTION_ESTIMATED_HEIGHT + 8);
+    setPlacement(menuPlacement({ top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width }, window.innerHeight, preferred));
+  }, [options.length]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePlacement();
+    // Capture so that scrolling any ancestor (page, dialog body) repositions the list;
+    // scrolling inside the list itself does not move the trigger.
+    const onScroll = (event: Event) => {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      updatePlacement();
+    };
+    window.addEventListener("resize", updatePlacement);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("resize", updatePlacement);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open, updatePlacement]);
 
   const closeList = (restoreFocus: boolean) => {
     setOpen(false);
@@ -75,13 +108,14 @@ export function PrettySelect({
     };
   }, []);
 
+  const menuReady = placement !== null;
   useEffect(() => {
-    if (!open || activeIndex < 0) return;
+    if (!open || !menuReady || activeIndex < 0) return;
     const element = listRef.current?.children[activeIndex];
     if (element instanceof HTMLElement && typeof element.scrollIntoView === "function") {
       element.scrollIntoView({ block: "nearest" });
     }
-  }, [open, activeIndex]);
+  }, [open, menuReady, activeIndex]);
 
   const runTypeahead = (char: string) => {
     const state = typeaheadRef.current;
@@ -155,7 +189,8 @@ export function PrettySelect({
     if (!open) return;
 
     const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) {
         setOpen(false);
       }
     };
@@ -186,7 +221,8 @@ export function PrettySelect({
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={onButtonKeyDown}
         onBlur={(event) => {
-          if (open && !rootRef.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
+          const next = event.relatedTarget as Node | null;
+          if (open && !rootRef.current?.contains(next) && !menuRef.current?.contains(next)) setOpen(false);
         }}
       >
         <span className="min-w-0 truncate text-sm">
@@ -208,15 +244,25 @@ export function PrettySelect({
         <span aria-hidden="true" className={`text-xs text-slate-500 transition-transform ${open ? "rotate-180" : ""}`}>▼</span>
       </button>
 
-      {open && (
-        <div className="select-menu absolute z-40 mt-1 w-full">
+      {open && placement && typeof document !== "undefined" && createPortal(
+        <div
+          ref={menuRef}
+          className="select-menu fixed z-[90]"
+          data-placement={placement.placement}
+          style={{
+            left: placement.left,
+            width: placement.width,
+            ...(placement.placement === "below" ? { top: placement.top } : { bottom: placement.bottom }),
+          }}
+        >
           <ul
             ref={listRef}
             id={listboxId}
             role="listbox"
             aria-labelledby={ariaLabelledBy}
             aria-label={ariaLabelledBy ? undefined : ariaLabel ?? placeholder}
-            className="max-h-64 overflow-y-auto py-1"
+            className="overflow-y-auto py-1"
+            style={{ maxHeight: placement.maxHeight }}
           >
             {options.map((option, index) => {
               const isSelected = option.value === value;
@@ -250,7 +296,8 @@ export function PrettySelect({
               );
             })}
           </ul>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
