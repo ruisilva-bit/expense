@@ -383,7 +383,7 @@ export default function RecurringPage() {
 
             <section className="card schedule-ledger p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold">Scheduled</h2>
+                <h2 className="text-lg font-semibold">Agendadas</h2>
                 <button
                   type="button"
                   className="btn btn-ghost border border-slate-200 text-xs"
@@ -409,8 +409,8 @@ export default function RecurringPage() {
                       <p className="text-sm text-slate-600">
                         {row.account_name} · {row.member_name ?? "Sem atribuição"} · {frequencyLabel(row.frequency)}
                       </p>
-                      <p className="text-xs text-slate-500 inline-flex items-center gap-1.5">
-                        <span>Próxima: {row.next_execution_date}</span>
+                      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
+                        <span className="whitespace-nowrap">Próxima: {row.next_execution_date}</span>
                         {row.category_name && (
                           <>
                             <span>·</span>

@@ -49,7 +49,7 @@ export default function ForgotPasswordPage() {
       )}
 
       <p className="text-sm text-slate-600 dark:text-slate-300">
-        <Link href="/login" className="font-semibold text-emerald-700 dark:text-emerald-300">
+        <Link href="/login" className="inline-flex min-h-11 items-center font-semibold text-emerald-700 dark:text-emerald-300">
           Voltar ao início de sessão
         </Link>
       </p>
