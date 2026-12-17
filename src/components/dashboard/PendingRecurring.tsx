@@ -45,8 +45,10 @@ export function PendingRecurring({
                 <p className={`m-0 text-base font-bold ${numClass}`}>{Number(item.date.slice(8, 10))}</p>
                 <p className="m-0 text-[10px] text-[var(--foreground-muted)]">{monthShort(item.date)}</p>
               </div>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.name}</span>
-              <span className={`text-sm font-semibold ${numClass}`}>{eurCents(item.cents)}</span>
+              <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium leading-snug break-words" title={item.name}>
+                {item.name}
+              </span>
+              <span className={`flex-none whitespace-nowrap text-sm font-semibold ${numClass}`}>{eurCents(item.cents)}</span>
             </li>
           ))}
         </ul>
