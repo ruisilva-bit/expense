@@ -96,7 +96,7 @@ export function Panel({ title, aside, children, labelledBy }: { title?: string; 
   return (
     <section
       aria-labelledby={labelledBy}
-      className="flex flex-col gap-3.5 rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 text-[var(--foreground)]"
+      className="card flex flex-col gap-3.5 p-4 text-[var(--foreground)]"
     >
       {(title || aside) && (
         <div className="flex items-baseline justify-between gap-3">
@@ -113,7 +113,10 @@ export function Panel({ title, aside, children, labelledBy }: { title?: string; 
   );
 }
 
-export const numClass = "tabular-nums [font-family:var(--font-space-grotesk),var(--font-geist),sans-serif]";
+/** Figures in the theme's number font (themes.css: --font-num). */
+export const numClass = "dash-num tabular-nums";
+/** Large figures (hero amounts, totals) in the theme's display figure font (--font-figure). */
+export const figureClass = "dash-figure tabular-nums";
 
 /** First `limit` items, and a "Ver mais / Ver menos" toggle when there are more (keeps cards short). */
 export function useShowMore<T>(items: T[], limit: number) {

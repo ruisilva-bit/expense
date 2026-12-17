@@ -57,7 +57,7 @@ export function AnalysisPanel({
       title="Análise"
       labelledBy="dash-analise"
       aside={
-        <div role="group" aria-label="Período da análise" className="dash-seg flex gap-1 rounded-full bg-[var(--surface-muted)] p-1">
+        <div role="group" aria-label="Período da análise" className="dash-seg flex gap-1 p-1">
           {(
             [
               ["month", "Por mês"],
@@ -69,9 +69,7 @@ export function AnalysisPanel({
               type="button"
               aria-pressed={mode === id}
               onClick={() => setMode(id)}
-              className={`min-h-11 rounded-full px-3 text-xs font-semibold ${
-                mode === id ? "bg-[#1B1F2A] text-white" : "text-[var(--foreground-soft)]"
-              }`}
+              className="min-h-11 rounded-full px-3 text-xs font-semibold"
             >
               {text}
             </button>

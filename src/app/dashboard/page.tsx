@@ -114,7 +114,7 @@ export default function DashboardPage() {
       <main className="app-main page-dashboard mx-auto flex max-w-xl flex-col gap-4 pb-24 md:max-w-5xl xl:max-w-7xl">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="m-0 text-xs font-semibold uppercase tracking-[.06em] text-[var(--foreground-muted)]">
+            <p className="page-kicker m-0">
               {selectedFamily?.name ?? "Painel"}
             </p>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -128,7 +128,7 @@ export default function DashboardPage() {
                 >
                   <Chevron dir="left" />
                 </button>
-                <h1 className="m-0 text-2xl font-bold tabular-nums [font-family:var(--font-space-grotesk),var(--font-geist),sans-serif] sm:text-[28px]">
+                <h1 className="dash-title m-0 text-2xl font-bold tabular-nums sm:text-[28px]">
                   {title}
                 </h1>
                 <button
@@ -141,16 +141,14 @@ export default function DashboardPage() {
                   <Chevron dir="right" />
                 </button>
               </div>
-              <div role="group" aria-label="Período do painel" className="dash-seg flex gap-1 rounded-full bg-[var(--surface-muted)] p-1">
+              <div role="group" aria-label="Período do painel" className="dash-seg flex gap-1 p-1">
                 {PERIODS.map(([id, text]) => (
                   <button
                     key={id}
                     type="button"
                     aria-pressed={period === id}
                     onClick={() => update({ period: id })}
-                    className={`min-h-11 min-w-16 rounded-full px-3 text-[13px] font-semibold ${
-                      period === id ? "bg-[#1B1F2A] text-white" : "text-[var(--foreground-soft)]"
-                    }`}
+                    className="min-h-11 min-w-16 rounded-full px-3 text-[13px] font-semibold"
                   >
                     {text}
                   </button>
@@ -171,7 +169,7 @@ export default function DashboardPage() {
             <button
               type="button"
               aria-label="Registar despesa"
-              className="flex h-12 w-12 flex-none items-center justify-center rounded-2xl bg-[#1B1F2A] text-white"
+              className="dash-add flex h-12 w-12 flex-none items-center justify-center"
               onClick={() => setIsWizardOpen(true)}
             >
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
@@ -199,7 +197,7 @@ export default function DashboardPage() {
 
         {selectedFamily && view && view.accounts.length > 0 && (
           <div className="dash-grid" data-period={period} data-events={showEvents ? "true" : "false"}>
-            <div role="tablist" aria-label="Conta" className="dash-tabs flex gap-1.5 rounded-full bg-[var(--surface-muted)] p-1">
+            <div role="tablist" aria-label="Conta" className="dash-tabs flex gap-1.5 p-1">
               {tabs.map((tab) => {
                 const selected = tab.id === activeScope;
                 return (
@@ -209,9 +207,7 @@ export default function DashboardPage() {
                     role="tab"
                     aria-selected={selected}
                     onClick={() => update({ scope: tab.id })}
-                    className={`min-h-11 min-w-0 flex-1 truncate rounded-full px-2 text-[13px] font-semibold ${
-                      selected ? "bg-[#1B1F2A] text-white" : "bg-transparent text-[var(--foreground-soft)]"
-                    }`}
+                    className="min-h-11 min-w-0 flex-1 truncate rounded-full px-2 text-[13px] font-semibold"
                   >
                     {tab.label}
                   </button>

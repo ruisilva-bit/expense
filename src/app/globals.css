@@ -2055,9 +2055,4 @@ html.dark .text-emerald-300 {
   .dash-grid[data-events="true"] .dash-income { grid-column: span 2; }
 }
 
-/* Dark mode: the selected tab / period stands out from the dark surface (it was #1B1F2A on dark). */
-.dark .dash-tabs [aria-selected="true"],
-.dark .dash-seg [aria-pressed="true"] {
-  background: #e8eaf0;
-  color: #1b1f2a;
-}
+/* Tabs, period toggles, the hero card and figures of the dashboard / fecho follow the theme: themes.css. */
