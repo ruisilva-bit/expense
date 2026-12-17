@@ -305,10 +305,10 @@ export default function FamiliesPage() {
             {[0, 1].map((key) => (
               <div key={key} className="card flex items-center justify-between px-4 py-3">
                 <div className="space-y-2">
-                  <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
-                  <div className="h-5 w-48 animate-pulse rounded bg-slate-200" />
+                  <div className="h-4 w-24 animate-pulse rounded bg-[var(--surface-strong)]" />
+                  <div className="h-5 w-48 animate-pulse rounded bg-[var(--surface-strong)]" />
                 </div>
-                <div className="h-4 w-12 animate-pulse rounded bg-slate-200" />
+                <div className="h-4 w-12 animate-pulse rounded bg-[var(--surface-strong)]" />
               </div>
             ))}
           </div>
