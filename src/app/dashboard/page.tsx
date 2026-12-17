@@ -198,7 +198,7 @@ export default function DashboardPage() {
         )}
 
         {selectedFamily && view && view.accounts.length > 0 && (
-          <div className="dash-grid" data-period={period}>
+          <div className="dash-grid" data-period={period} data-events={showEvents ? "true" : "false"}>
             <div role="tablist" aria-label="Conta" className="dash-tabs flex gap-1.5 rounded-full bg-[var(--surface-muted)] p-1">
               {tabs.map((tab) => {
                 const selected = tab.id === activeScope;
@@ -236,26 +236,23 @@ export default function DashboardPage() {
             </div>
 
             <div className="dash-card dash-cats">
-              <CategoryShare byCategory={view.summary.byCategory} emptyText={`Ainda não há despesas ${emptyIn}.`} />
+              <CategoryShare byCategory={view.summary.byCategory} limit={showEvents ? 6 : undefined} emptyText={`Ainda não há despesas ${emptyIn}.`} />
             </div>
 
-            {(view.pendingRecurring || showEvents) && (
-              <div className="dash-side">
-                {view.pendingRecurring && (
-                  <div className="dash-card dash-pending">
-                    <PendingRecurring
-                      paidCount={view.pendingRecurring.paidCount}
-                      items={view.pendingRecurring.items}
-                      totalCents={view.pendingRecurring.totalCents}
-                      color={scopeColor}
-                    />
-                  </div>
-                )}
-                {showEvents && (
-                  <div className="dash-card dash-events">
-                    <MonthEvents events={view.monthEvents ?? []} totalCents={view.monthEventsTotalCents ?? 0} month={view.month} color={scopeColor} />
-                  </div>
-                )}
+            {view.pendingRecurring && (
+              <div className="dash-card dash-pending">
+                <PendingRecurring
+                  paidCount={view.pendingRecurring.paidCount}
+                  items={view.pendingRecurring.items}
+                  totalCents={view.pendingRecurring.totalCents}
+                  color={scopeColor}
+                />
+              </div>
+            )}
+
+            {showEvents && (
+              <div className="dash-card dash-events">
+                <MonthEvents events={view.monthEvents ?? []} totalCents={view.monthEventsTotalCents ?? 0} month={view.month} color={scopeColor} />
               </div>
             )}
 

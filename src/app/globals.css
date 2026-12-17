@@ -1993,17 +1993,6 @@ html.dark .text-emerald-300 {
   flex: 1 1 auto;
 }
 
-/* Right column of the categories row: recorrentes then eventos, stacked; the cards share the height. */
-.dash-side {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.dash-side > .dash-card {
-  flex: 1 1 auto;
-}
-
 /* Category rows: as many columns as fit (one in narrow cards, two or more in wide ones). */
 .dash-cat-list {
   display: grid;
@@ -2030,6 +2019,11 @@ html.dark .text-emerald-300 {
     grid-column: 1 / -1;
   }
 
+  /* With the events card: categorias full width, recorrentes | eventos, poupanças pagas | poupanças, entrou across. */
+  .dash-grid[data-events="true"] .dash-income {
+    grid-column: 1 / -1;
+  }
+
   /* Year view has no recorrentes: poupanças pagas | poupanças, then entrou across. */
   .dash-grid[data-period="year"] .dash-income {
     grid-column: 1 / -1;
@@ -2042,7 +2036,8 @@ html.dark .text-emerald-300 {
   }
 
   .dash-cats { grid-column: span 4; }
-  .dash-side,
+  .dash-pending,
+  .dash-events,
   .dash-fromsav,
   .dash-savings,
   .dash-income,
@@ -2053,6 +2048,11 @@ html.dark .text-emerald-300 {
   .dash-grid[data-period="year"] .dash-cats {
     grid-column: 1 / -1;
   }
+
+  /* With the events card: three equal columns (categorias | recorrentes | eventos), categorias in one column. */
+  .dash-grid[data-events="true"] .dash-cats { grid-column: span 2; }
+  .dash-grid[data-events="true"] .dash-cat-list { grid-template-columns: minmax(0, 1fr); }
+  .dash-grid[data-events="true"] .dash-income { grid-column: span 2; }
 }
 
 /* Dark mode: the selected tab / period stands out from the dark surface (it was #1B1F2A on dark). */
