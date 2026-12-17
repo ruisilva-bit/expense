@@ -7,6 +7,7 @@ import { AppNav } from "@/components/AppNav";
 import { TransactionWizard } from "@/components/TransactionWizard";
 import { AnalysisPanel } from "@/components/dashboard/AnalysisPanel";
 import { CategoryShare, SavingsPaidShare } from "@/components/dashboard/CategoryShare";
+import { MonthEvents } from "@/components/dashboard/MonthEvents";
 import { MonthIncome } from "@/components/dashboard/MonthIncome";
 import { PendingRecurring } from "@/components/dashboard/PendingRecurring";
 import { SavingsOverview } from "@/components/dashboard/SavingsOverview";
@@ -78,6 +79,11 @@ export default function DashboardPage() {
       : Boolean(view?.accounts.find((a) => a.accountId === activeScope)?.hasRule);
   const tabs = view ? [...view.accounts.map((a) => ({ id: a.accountId, label: a.name })), { id: "all", label: "Todas" }] : [];
 
+  // Events are household-level (paid from the shared "Presentes/Eventos do mês" savings): Conjunta and Todas only.
+  const activeAccount = view?.accounts.find((a) => a.accountId === activeScope);
+  const showEvents = Boolean(
+    view?.monthEvents && (activeScope === "all" || (activeAccount && activeAccount.ownerMemberId === null))
+  );
   const isYear = period === "year";
   const viewYear = view ? (view.year ?? view.month.slice(0, 4)) : null;
   const isCurrent = view ? (isYear ? viewYear === view.today.slice(0, 4) : view.month === `${view.today.slice(0, 7)}-01`) : true;
@@ -233,14 +239,23 @@ export default function DashboardPage() {
               <CategoryShare byCategory={view.summary.byCategory} emptyText={`Ainda não há despesas ${emptyIn}.`} />
             </div>
 
-            {view.pendingRecurring && (
-              <div className="dash-card dash-pending">
-                <PendingRecurring
-                  paidCount={view.pendingRecurring.paidCount}
-                  items={view.pendingRecurring.items}
-                  totalCents={view.pendingRecurring.totalCents}
-                  color={scopeColor}
-                />
+            {(view.pendingRecurring || showEvents) && (
+              <div className="dash-side">
+                {view.pendingRecurring && (
+                  <div className="dash-card dash-pending">
+                    <PendingRecurring
+                      paidCount={view.pendingRecurring.paidCount}
+                      items={view.pendingRecurring.items}
+                      totalCents={view.pendingRecurring.totalCents}
+                      color={scopeColor}
+                    />
+                  </div>
+                )}
+                {showEvents && (
+                  <div className="dash-card dash-events">
+                    <MonthEvents events={view.monthEvents ?? []} totalCents={view.monthEventsTotalCents ?? 0} month={view.month} color={scopeColor} />
+                  </div>
+                )}
               </div>
             )}
 
