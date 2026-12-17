@@ -323,7 +323,7 @@ export default function LoansPage() {
                     <div className="text-right">
                       <p className="text-sm text-slate-500">Em falta</p>
                       <p className="text-xl font-semibold text-red-600">{formatEur(loan.remaining_amount)}</p>
-                      {isSelected && <p className="text-xs text-emerald-700">Selected</p>}
+                      {isSelected && <p className="text-xs text-emerald-700">Selecionado</p>}
                     </div>
                   </button>
                 );
@@ -406,7 +406,7 @@ export default function LoansPage() {
       {selectedFamily && accounts.length > 0 && (
         <button
           type="button"
-          className="fixed bottom-4 right-4 z-40 h-14 w-14 rounded-full bg-emerald-700 text-3xl leading-none text-white shadow-lg hover:bg-emerald-800 sm:bottom-6 sm:right-6 lg:right-8"
+          className="loan-fab fixed bottom-4 right-4 z-40 h-14 w-14 rounded-full bg-[var(--accent-button)] text-3xl leading-none text-white shadow-lg hover:bg-[var(--accent-button-hover)] sm:bottom-6 sm:right-6 lg:right-8"
           onClick={() => {
             setErrorMessage(null);
             setIsCreateOpen(true);

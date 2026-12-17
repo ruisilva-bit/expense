@@ -278,7 +278,7 @@ html[data-visual-theme="finance"] {
   --border-strong: rgba(15, 23, 42, 0.17);
   --foreground: #0f172a;
   --foreground-muted: #475569;
-  --foreground-soft: #66758a;
+  --foreground-soft: #5f6e83; /* was #66758a: 4.48:1 on surface-muted */
   --accent: #087443;
   --accent-strong: #065f46;
   --accent-soft: #e2f4eb;
@@ -512,7 +512,7 @@ html[data-visual-theme="classic"] {
   --border-strong: #a99e8c;
   --foreground: #17201b;
   --foreground-muted: #415248;
-  --foreground-soft: #69756e;
+  --foreground-soft: #5c6861; /* was #69756e: 3.8:1 on surface-muted */
   --accent: #203d30;
   --accent-strong: #12251d;
   --accent-soft: #e3e7df;
@@ -856,7 +856,7 @@ html[data-visual-theme="classic"] .data-viz > div:first-child > span.rounded-ful
   border-radius: 0 !important;
 }
 
-html[data-visual-theme="classic"] button.fixed.bg-emerald-700 {
+html[data-visual-theme="classic"] .loan-fab {
   box-shadow: 0 10px 24px rgba(18, 37, 29, 0.18) !important;
 }
 
@@ -1124,7 +1124,7 @@ html[data-visual-theme="classic"] .data-viz > div:first-child > span.rounded-ful
   border-radius: 999px !important;
 }
 
-html[data-visual-theme="classic"] button.fixed.bg-emerald-700 {
+html[data-visual-theme="classic"] .loan-fab {
   border: 1px solid color-mix(in srgb, var(--gold) 36%, transparent) !important;
   box-shadow: 0 14px 34px rgba(18, 37, 29, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
 }
@@ -1161,7 +1161,7 @@ html[data-visual-theme="ledger"] {
   --border-strong: #a99076;
   --foreground: #163534;
   --foreground-muted: #4f6963;
-  --foreground-soft: #718079;
+  --foreground-soft: #5b6963; /* was #718079: 3.4:1 on surface-muted */
   --accent: #0e5b57;
   --accent-strong: #094541;
   --accent-soft: #dceae4;
@@ -1758,4 +1758,31 @@ html[data-visual-theme] .dash-hero-card h2 {
 
 html[data-visual-theme] .dash-tile {
   border-radius: var(--tile-radius) !important;
+}
+
+/* Desktop rail strip (globals.css .app-shell::before): the colour where each theme's rail ends,
+ * so the sidebar never shows a different band below it on tall pages / full-page captures. */
+:root {
+  --rail-bg: #11131a;
+}
+
+html[data-visual-theme="finance"] {
+  --rail-bg: #07111f;
+}
+
+html[data-visual-theme="ledger"] {
+  --rail-bg: #123d3a;
+}
+
+html[data-visual-theme="classic"] {
+  --rail-bg: #0d1d16;
+}
+
+html[data-visual-theme="classic"].dark {
+  --rail-bg: #050b08;
+}
+
+/* Loans «+» button: theme button colour (was a fixed emerald in every theme); dark ink on classic's light-gold dark-mode button. */
+html[data-visual-theme="classic"].dark .loan-fab {
+  color: #17201b !important;
 }

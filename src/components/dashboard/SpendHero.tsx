@@ -114,7 +114,7 @@ export function SpendHero({
               return (
                 <li key={a.accountId} className="flex min-w-0 flex-col gap-1.5">
                   <div className="flex justify-between gap-2 text-[13px]">
-                    <span className="truncate font-semibold">{a.name}</span>
+                    <span className="truncate font-semibold" title={a.name}>{a.name}</span>
                     <span className={`flex-none ${numClass}`} style={{ color: accountOver ? OVER : MUTED }}>
                       {a.fixedCents > 0
                         ? accountOver

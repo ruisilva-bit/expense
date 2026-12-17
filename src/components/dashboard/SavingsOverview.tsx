@@ -26,8 +26,8 @@ export function SavingsOverview({ totalCents, goals }: { totalCents: number; goa
           {visible.map((g) => (
             <li key={g.id} className="flex min-w-0 items-center gap-2 text-xs">
               <span className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: g.color }} aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate text-[var(--foreground-soft)]">{g.name}</span>
-              <span className={`font-semibold ${numClass}`}>{eurCents(g.cents)}</span>
+              <span className="min-w-0 flex-1 truncate text-[var(--foreground-soft)]" title={g.name}>{g.name}</span>
+              <span className={`flex-none font-semibold ${numClass}`}>{eurCents(g.cents)}</span>
             </li>
           ))}
         </ul>

@@ -462,7 +462,7 @@ export default function TransactionsPage() {
             </label>
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost self-end"
               onClick={() => {
                 setFilterAccountId("");
                 setFilterMemberId("");

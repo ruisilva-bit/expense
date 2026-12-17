@@ -51,7 +51,7 @@ export function LoanPaydownFigure({ total, remaining }: { total: number; remaini
         </div>
         <div className="text-right">
           <p className="font-display text-3xl text-slate-900 dark:text-slate-50">{paidPercent.toFixed(0)}%</p>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">repaid</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">pago</p>
         </div>
       </div>
 

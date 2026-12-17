@@ -57,14 +57,14 @@ export function MonthEvents({
                   )}
                 </div>
                 <span
-                  className={`min-w-0 flex-1 truncate text-sm font-medium ${e.past ? "text-[var(--foreground-muted)]" : ""}`}
+                  className={`line-clamp-2 min-w-0 flex-1 text-sm font-medium leading-snug break-words ${e.past ? "text-[var(--foreground-muted)]" : ""}`}
                   title={e.name}
                 >
                   {e.name}
                   {e.past && <span className="sr-only"> (já passou)</span>}
                 </span>
                 {e.past && <span className="text-[var(--foreground-muted)]"><CheckIcon /></span>}
-                <span className={`text-sm font-semibold ${e.past ? "text-[var(--foreground-muted)]" : ""} ${numClass}`}>{eurCents(e.amountCents)}</span>
+                <span className={`flex-none whitespace-nowrap text-sm font-semibold ${e.past ? "text-[var(--foreground-muted)]" : ""} ${numClass}`}>{eurCents(e.amountCents)}</span>
               </li>
             ))}
           </ul>

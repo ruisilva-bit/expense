@@ -50,8 +50,8 @@ function CategoryRows({ items, unit, limit }: { items: CategorySlice[]; unit: st
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex justify-between gap-2 text-[13px]">
-                  <span className="truncate font-semibold">{c.name}</span>
-                  <span className={`font-semibold ${numClass}`}>{eurCents(c.cents)}</span>
+                  <span className="truncate font-semibold" title={c.name}>{c.name}</span>
+                  <span className={`flex-none font-semibold ${numClass}`}>{eurCents(c.cents)}</span>
                 </div>
                 <div
                   className="h-2 overflow-hidden rounded-full bg-[var(--surface-muted)]"

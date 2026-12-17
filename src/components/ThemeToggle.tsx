@@ -24,7 +24,7 @@ export function ThemeToggle({ compact = false, iconOnly = false, className = "" 
     <button
       type="button"
       onClick={toggleTheme}
-      className={`btn btn-ghost border border-slate-200 ${compact ? "px-3 py-2 text-xs" : "text-sm"} ${className}`}
+      className={`btn btn-ghost ${compact ? "px-3 py-2 text-xs" : "text-sm"} ${className}`}
       aria-label={label}
       title={label}
     >
