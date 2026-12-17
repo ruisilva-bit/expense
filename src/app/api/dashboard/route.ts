@@ -18,6 +18,8 @@ import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { applyGoalQuery, dashboardGoalsQuery } from "@/lib/goal-queries";
 import { toErrorResponse, toPublicError } from "@/lib/http/errors";
 import { filterHumanMembers } from "@/lib/member-kind";
+import { eventsForMonth } from "@/lib/month-events";
+import { listEvents } from "@/server/monthly-close/rules";
 import type { CloseAccountRule } from "@/lib/monthly-close";
 import { fixedForMonth, type RuleVersion } from "@/lib/rule-versions";
 import { daysInMonth, effectiveAnchorDay, nextOccurrenceDate, todayInTimeZone } from "@/lib/recurrence";
@@ -287,6 +289,15 @@ export async function GET(request: NextRequest) {
   }
 
   // goals has no family_id column: they are scoped by their account (the active accessible accounts).
+  let monthEvents: ReturnType<typeof eventsForMonth> | null = null;
+  if (period === "month") {
+    try {
+      monthEvents = eventsForMonth(await listEvents(familyId), month, today);
+    } catch (error) {
+      return toErrorResponse(error, { status: 400 });
+    }
+  }
+
   const [goalsRes, recurringRes, loansRes] = (await Promise.all([
     activeIds.length
       ? applyGoalQuery(admin.from("goals"), dashboardGoalsQuery(activeIds))
@@ -396,6 +407,9 @@ export async function GET(request: NextRequest) {
             totalCents: pendingItems.reduce((sum, item) => sum + item.cents, 0),
             items: pendingItems,
           },
+    // The family's annual events of the month shown (year view: null; the card is hidden).
+    monthEvents: monthEvents?.events ?? null,
+    monthEventsTotalCents: monthEvents?.totalCents ?? null,
     savings: { totalCents: goals.reduce((sum, g) => sum + g.cents, 0), goals },
     ...evolution,
     analysis: { granularity: "month", points: analysisSeries(rows, accounts, periods, "month") },

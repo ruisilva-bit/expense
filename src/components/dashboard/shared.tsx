@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { formatEur } from "@/lib/format";
+import type { MonthEventView } from "@/lib/month-events";
 import type { MonthSummary } from "@/lib/dashboard-month";
 
 /** T708: the /api/dashboard payload (month or year view) as the page reads it. */
@@ -30,6 +31,9 @@ export type DashboardMonthPayload = {
   summary: MonthSummary;
   /** null in the year view. */
   pendingRecurring: { paidCount: number; totalCents: number; items: PendingItem[] } | null;
+  /** Month view: the family's annual events of the month; null in the year view. */
+  monthEvents?: MonthEventView[] | null;
+  monthEventsTotalCents?: number | null;
   savings: { totalCents: number; goals: SavingsGoal[] };
   /** Month view: the last 6 months. */
   lastSixMonths?: SpendPoint[];

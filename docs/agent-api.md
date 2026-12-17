@@ -291,6 +291,7 @@ Campos principais (valores em **cêntimos**):
 - `summary.savingsByCategory[]`: `{ categoryId, name, color, cents, share }` do pago com poupanças; `share` sobre `savingsPaidCents` (a soma dá 100; vazio se nada). Cartão «Pago com poupanças» (só aparece com valor > 0). A mesma categoria pode aparecer nas duas listas (ex.: parte da manutenção do carro paga dos fixos e parte da poupança);
 - `summary.incomeByMember[]`, `summary.perAccount[]`;
 - `accounts[]` (`accountId`, `name`, `ownerMemberId`, `fixedCents`, `hasRule`, `color`; sem saldos; `fixedCents`/`hasRule` = valor fixo em vigor no mês pedido, ou, na vista anual, no mês corrente do ano corrente ou em dezembro de outro ano), `lastSixMonths[].fixedCents` = valor fixo em vigor em cada mês (pode mudar de mês para mês), `pendingRecurring { paidCount, totalCents, items[] }`, `savings { totalCents, goals[] }`, `lastSixMonths`, `analysis`;
+- `monthEvents[]` e `monthEventsTotalCents`: eventos anuais da família (`monthly_close_events`) no mês pedido, `{ id, name, day (1–31 ou null), amount (euros), amountCents, past }`, por dia (sem dia no fim). `past` = `day` anterior a hoje (Europe/Lisbon) no mês corrente; todos `true` em meses passados, nenhum em meses futuros (sem dia nunca é `past` no mês corrente). Na vista anual ambos são `null`. Cartão «Eventos do mês» (separadores Conjunta e Todas);
 - listas de apoio: `members`, `categories`, `loans`, `wizardAccounts`, `category_usage`.
 
 ```bash
