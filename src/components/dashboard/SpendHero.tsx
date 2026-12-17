@@ -1,17 +1,19 @@
 import type { MonthSummary } from "@/lib/dashboard-month";
-import { eurCents, numClass, type DashboardAccountView } from "./shared";
+import { eurCents, figureClass, numClass, type DashboardAccountView } from "./shared";
 
 const R = 52;
 const C = 2 * Math.PI * R;
-// Lighter tints of the account colours, readable on the dark card.
+// Lighter tints of the account colours, readable on the dark hero card of every theme.
 const RING_TINTS: Record<string, string> = {
   "#0f8b7e": "#2BB3A3",
   "#3d6be0": "#6E95F2",
   "#e08418": "#F5B062",
 };
-const OVER = "#FF8A70";
-const OK = "#7EE0C8";
-const MUTED = "#B9BFCC";
+// Hero card colours come from the active theme (themes.css: --hero-*).
+const OVER = "var(--hero-over)";
+const OK = "var(--hero-ok)";
+const MUTED = "var(--hero-muted)";
+const TRACK = "var(--hero-track)";
 
 export type HeroStat = { label: string; value: string };
 
@@ -54,57 +56,57 @@ export function SpendHero({
   return (
     <section
       aria-label={label}
-      className="dash-hero-card flex flex-col gap-5 rounded-3xl bg-[#1B1F2A] p-5 text-white md:flex-row md:items-center md:gap-8"
+      className="dash-hero-card flex flex-col gap-5 p-5 md:flex-row md:items-center md:gap-8"
     >
       <div className="flex min-w-0 items-center gap-[18px] md:flex-none">
         {showRing ? (
           <svg width="128" height="128" viewBox="0 0 128 128" role="img" aria-label={`Gastou ${pct}% do valor fixo`} className="flex-none">
-            <circle cx="64" cy="64" r={R} fill="none" stroke="#343A4A" strokeWidth="14" />
+            <circle cx="64" cy="64" r={R} fill="none" strokeWidth="14" style={{ stroke: TRACK }} />
             {pct > 0 && (
               <circle
                 cx="64"
                 cy="64"
                 r={R}
                 fill="none"
-                stroke={ring}
                 strokeWidth="14"
+                style={{ stroke: ring }}
                 strokeLinecap="round"
                 strokeDasharray={dash}
                 transform="rotate(-90 64 64)"
               />
             )}
-            <text x="64" y="62" textAnchor="middle" fill="#fff" fontSize="26" fontWeight="700" className={numClass}>
+            <text x="64" y="62" textAnchor="middle" fontSize="26" fontWeight="700" className={figureClass} style={{ fill: "var(--hero-fg)" }}>
               {pct}%
             </text>
-            <text x="64" y="82" textAnchor="middle" fill={MUTED} fontSize="11">
+            <text x="64" y="82" textAnchor="middle" fontSize="11" style={{ fill: MUTED }}>
               do valor fixo
             </text>
           </svg>
         ) : (
-          <div className="flex h-32 w-32 flex-none items-center justify-center rounded-full border-[14px] border-[#343A4A] p-1 text-center text-[11px] leading-tight text-[#B9BFCC]">
+          <div className="flex h-32 w-32 flex-none items-center justify-center rounded-full border-[14px] border-[var(--hero-track)] p-1 text-center text-[11px] leading-tight text-[var(--hero-muted)]">
             sem valor fixo definido
           </div>
         )}
         <div className="flex min-w-0 flex-col gap-2.5">
           <div>
-            <p className="m-0 text-xs text-[#B9BFCC]">{label}</p>
-            <p className={`m-0 mt-0.5 text-[28px] font-bold leading-tight sm:text-[32px] ${numClass}`}>{eurCents(spentCents)}</p>
+            <p className="m-0 text-xs text-[var(--hero-muted)]">{label}</p>
+            <p className={`m-0 mt-0.5 text-[28px] font-bold leading-tight sm:text-[32px] ${figureClass}`}>{eurCents(spentCents)}</p>
           </div>
           {showRing && (
             <div>
-              <p className="m-0 text-xs text-[#B9BFCC]">{over ? "Excedido" : "Disponível"}</p>
+              <p className="m-0 text-xs text-[var(--hero-muted)]">{over ? "Excedido" : "Disponível"}</p>
               <p className={`m-0 mt-0.5 text-xl font-semibold ${numClass}`} style={{ color: over ? OVER : OK }}>
                 {eurCents(Math.abs(availableCents))}
               </p>
             </div>
           )}
-          <p className="m-0 text-xs text-[#B9BFCC]">{showRing ? fixedCaption : "Defina o valor fixo nas regras do fecho."}</p>
+          <p className="m-0 text-xs text-[var(--hero-muted)]">{showRing ? fixedCaption : "Defina o valor fixo nas regras do fecho."}</p>
         </div>
       </div>
 
       {showAccounts && perAccount && (
-        <div className="flex min-w-0 flex-1 flex-col gap-3 border-t border-white/10 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0">
-          <h2 className="m-0 text-xs font-semibold uppercase tracking-[.06em] text-[#B9BFCC]">Disponível por conta</h2>
+        <div className="flex min-w-0 flex-1 flex-col gap-3 border-t border-[var(--hero-divider)] pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0">
+          <h2 className="m-0 text-xs font-semibold uppercase tracking-[.06em] text-[var(--hero-muted)]">Disponível por conta</h2>
           <ul className="m-0 grid list-none gap-3 p-0 lg:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] lg:gap-x-6">
             {perAccount.map((a) => {
               const width = a.fixedCents > 0 ? Math.max(0, Math.min(100, Math.round((a.availableCents / a.fixedCents) * 100))) : 0;
@@ -122,7 +124,7 @@ export function SpendHero({
                     </span>
                   </div>
                   <div
-                    className="h-2.5 overflow-hidden rounded-full bg-[#343A4A]"
+                    className="h-2.5 overflow-hidden rounded-full bg-[var(--hero-track)]"
                     role="progressbar"
                     aria-label={`Disponível em ${a.name}`}
                     aria-valuemin={0}
@@ -139,10 +141,10 @@ export function SpendHero({
       )}
 
       {!showAccounts && stats.length > 0 && (
-        <dl className="m-0 grid min-w-0 flex-1 grid-cols-2 gap-3 border-t border-white/10 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0 lg:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
+        <dl className="m-0 grid min-w-0 flex-1 grid-cols-2 gap-3 border-t border-[var(--hero-divider)] pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0 lg:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
           {stats.map((s) => (
             <div key={s.label} className="min-w-0">
-              <dt className="text-xs text-[#B9BFCC]">{s.label}</dt>
+              <dt className="text-xs text-[var(--hero-muted)]">{s.label}</dt>
               <dd className={`m-0 mt-0.5 text-lg font-semibold ${numClass}`}>{s.value}</dd>
             </div>
           ))}

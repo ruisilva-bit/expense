@@ -41,7 +41,7 @@ export function PendingRecurring({
         <ul className="m-0 list-none p-0">
           {visible.map((item) => (
             <li key={item.id} className="flex items-center gap-3 border-t border-[var(--border)] py-2">
-              <div className="w-11 flex-none rounded-xl bg-[var(--surface-muted)] py-1.5 text-center">
+              <div className="dash-tile w-11 flex-none rounded-xl bg-[var(--surface-muted)] py-1.5 text-center">
                 <p className={`m-0 text-base font-bold ${numClass}`}>{Number(item.date.slice(8, 10))}</p>
                 <p className="m-0 text-[10px] text-[var(--foreground-muted)]">{monthShort(item.date)}</p>
               </div>

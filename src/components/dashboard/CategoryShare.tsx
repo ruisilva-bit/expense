@@ -43,7 +43,7 @@ function CategoryRows({ items, unit, limit }: { items: CategorySlice[]; unit: st
           const pct = Math.min(100, Math.max(0, Math.round(c.share)));
           return (
             <li key={c.categoryId ?? "none"} className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 flex-none items-center justify-center rounded-xl" style={{ background: color }}>
+              <div className="flex h-9 w-9 flex-none items-center justify-center dash-tile rounded-xl" style={{ background: color }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d={categoryIcon(c.name)} />
                 </svg>

@@ -1,5 +1,5 @@
 import type { MonthSummary } from "@/lib/dashboard-month";
-import { eurCents, numClass, Panel, readableText, type DashboardAccountView } from "./shared";
+import { eurCents, figureClass, numClass, Panel, readableText, type DashboardAccountView } from "./shared";
 
 const FALLBACK = ["#3D6BE0", "#E08418", "#5B5FD6", "#C0398A"];
 const fmt = (cents: number) => eurCents(cents).replace(/\s?€$/, "");
@@ -27,7 +27,7 @@ export function MonthIncome({
     <Panel
       title={title}
       labelledBy="dash-entrou"
-      aside={<span className={`text-xl font-bold ${numClass}`}>{eurCents(total)}</span>}
+      aside={<span className={`text-xl font-bold ${figureClass}`}>{eurCents(total)}</span>}
     >
       {total > 0 ? (
         <>

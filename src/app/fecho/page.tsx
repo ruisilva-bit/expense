@@ -227,7 +227,7 @@ export default function ClosePage() {
             {closed && (
               <div className="card space-y-3 p-4">
                 <p className="font-semibold">Este mês já está fechado.</p>
-                <p className="text-sm text-slate-600">Os movimentos do fecho já foram criados. Pode anular o fecho para os reverter e voltar a fechar o mês.</p>
+                <p className="text-sm text-[var(--foreground-muted)]">Os movimentos do fecho já foram criados. Pode anular o fecho para os reverter e voltar a fechar o mês.</p>
                 {data?.closedPlan && (
                   <ClosePlanView plan={data.closedPlan} accounts={accounts} overrideText={{}} readOnly onOverride={() => undefined} />
                 )}
@@ -242,7 +242,7 @@ export default function ClosePage() {
                 <section className="space-y-3" aria-labelledby={`${monthId}-incomes`}>
                   <h2 id={`${monthId}-incomes`} className="text-base font-semibold">Rendimentos</h2>
                   {blocks.length === 0 && (
-                    <p className="card p-4 text-sm text-slate-600">
+                    <p className="card p-4 text-sm text-[var(--foreground-muted)]">
                       Não há contas pessoais. Associe uma conta a cada pessoa em Contas para indicar os rendimentos.
                     </p>
                   )}
@@ -258,9 +258,9 @@ export default function ClosePage() {
                         <section key={block.memberId} className="card space-y-3 p-4" aria-labelledby={headingId}>
                           <div className="flex items-baseline justify-between gap-3">
                             <h3 id={headingId} className="text-sm font-semibold">{block.name}</h3>
-                            <p className="text-sm tabular-nums text-slate-600">{formatEur(blockTotal)}</p>
+                            <p className="dash-num text-sm tabular-nums text-[var(--foreground-muted)]">{formatEur(blockTotal)}</p>
                           </div>
-                          {blockRows.length === 0 && <p className="text-sm text-slate-600">Sem rendimentos neste mês.</p>}
+                          {blockRows.length === 0 && <p className="text-sm text-[var(--foreground-muted)]">Sem rendimentos neste mês.</p>}
                           {blockRows.map(({ index, row }) => (
                             <IncomeField
                               key={`${row.memberId}:${row.categoryId}`}
@@ -273,7 +273,7 @@ export default function ClosePage() {
                             />
                           ))}
                           {options.length > 0 && (
-                            <div className="flex flex-col gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:items-center">
+                            <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3 sm:flex-row sm:items-center">
                               <PrettySelect
                                 className="min-w-0 flex-1"
                                 aria-label={`Categoria de outro rendimento de ${block.name}`}
@@ -284,7 +284,7 @@ export default function ClosePage() {
                               />
                               <button
                                 type="button"
-                                className="btn btn-ghost h-11 border border-slate-200"
+                                className="btn btn-ghost h-11 border border-[var(--border)]"
                                 disabled={chosen === "" || atLimit}
                                 aria-label={`Adicionar outro rendimento a ${block.name}`}
                                 onClick={() => addIncome(block.memberId)}
@@ -297,8 +297,8 @@ export default function ClosePage() {
                       );
                     })}
                   </div>
-                  {atLimit && <p className="text-xs text-slate-600">Atingiu o máximo de {MAX_INCOME_ROWS} rendimentos por fecho.</p>}
-                  <p className="text-sm text-slate-600">Total da família: {formatEur(total)}</p>
+                  {atLimit && <p className="text-xs text-[var(--foreground-muted)]">Atingiu o máximo de {MAX_INCOME_ROWS} rendimentos por fecho.</p>}
+                  <p className="text-sm text-[var(--foreground-muted)]">Total da família: {formatEur(total)}</p>
                 </section>
 
                 {plan && (
@@ -375,7 +375,7 @@ function IncomeField({
         />
         {invalid && <p id={`${id}-err`} className="text-xs" style={{ color: "var(--danger-text)" }}>Indique um valor válido em euros.</p>}
       </div>
-      <button type="button" className="btn btn-ghost h-11 min-w-11 border border-slate-200" aria-label={`Remover ${label} de ${context}`} onClick={onRemove}>
+      <button type="button" className="btn btn-ghost h-11 min-w-11 border border-[var(--border)]" aria-label={`Remover ${label} de ${context}`} onClick={onRemove}>
         Remover
       </button>
     </div>

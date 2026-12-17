@@ -46,7 +46,7 @@ export function MonthEvents({
           <ul className="m-0 list-none p-0">
             {visible.map((e) => (
               <li key={e.id} className="flex items-center gap-3 border-t border-[var(--border)] py-2">
-                <div className="w-11 flex-none rounded-xl bg-[var(--surface-muted)] py-1.5 text-center">
+                <div className="dash-tile w-11 flex-none rounded-xl bg-[var(--surface-muted)] py-1.5 text-center">
                   {e.day !== null ? (
                     <>
                       <p className={`m-0 text-base font-bold ${e.past ? "text-[var(--foreground-muted)]" : ""} ${numClass}`}>{e.day}</p>

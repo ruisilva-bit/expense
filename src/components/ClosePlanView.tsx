@@ -27,14 +27,14 @@ export function ClosePlanView({ plan, accounts, overrideText, invalidKeys, readO
 
   return (
     <section className="space-y-4" aria-label="Plano do fecho">
-      <div className="rounded-3xl p-5 text-white" style={{ background: "linear-gradient(145deg, #12162b, #232a52)" }}>
-        <p className="text-xs uppercase tracking-wide opacity-70">Rendimento do mês</p>
-        <p className="mt-1 text-3xl font-semibold tabular-nums" style={{ fontFamily: "var(--font-space-grotesk), var(--font-geist), sans-serif" }}>
+      <div className="dash-hero-card close-hero-card p-5">
+        <p className="text-xs uppercase tracking-wide text-[var(--hero-muted)]">Rendimento do mês</p>
+        <p className="dash-figure mt-1 text-3xl font-semibold tabular-nums">
           {formatEur(total / 100)}
         </p>
 
         <div
-          className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-white/10"
+          className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-[var(--hero-track)]"
           role="img"
           aria-label={`Distribuição de ${formatEur(total / 100)}: ${groups.map((g) => `${g.label} ${formatEur(g.cents / 100)}`).join(", ")}`}
         >
@@ -49,7 +49,7 @@ export function ClosePlanView({ plan, accounts, overrideText, invalidKeys, readO
                 <span aria-hidden="true" className="inline-block h-2.5 w-2.5 flex-none rounded-full" style={{ backgroundColor: g.color }} />
                 <span className="truncate">{g.label}</span>
               </span>
-              <span className="tabular-nums">{formatEur(g.cents / 100)}</span>
+              <span className="dash-num tabular-nums">{formatEur(g.cents / 100)}</span>
             </li>
           ))}
         </ul>
@@ -77,7 +77,7 @@ export function ClosePlanView({ plan, accounts, overrideText, invalidKeys, readO
                 ) : (
                   <p className="truncate text-sm font-medium">{line.label}</p>
                 )}
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--foreground-muted)]">
                   {line.kind === "transfer" ? "Transferência para a conta conjunta" : line.key === "remainder" ? "O que sobra do mês" : `Regra: ${formatEur((line.ruleCents ?? 0) / 100)}`}
                   {adjusted && (
                     <span className="ml-2 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: "var(--accent-soft)", color: "var(--accent-strong)" }}>
@@ -100,7 +100,7 @@ export function ClosePlanView({ plan, accounts, overrideText, invalidKeys, readO
                   <span aria-hidden="true">€</span>
                 </div>
               ) : (
-                <p className="text-sm font-semibold tabular-nums">{formatEur(line.finalCents / 100)}</p>
+                <p className="dash-num text-sm font-semibold tabular-nums">{formatEur(line.finalCents / 100)}</p>
               )}
             </li>
           );

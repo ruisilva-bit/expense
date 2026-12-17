@@ -1,18 +1,18 @@
 import Link from "next/link";
-import { eurCents, numClass, useShowMore, type SavingsGoal } from "./shared";
+import { eurCents, figureClass, numClass, useShowMore, type SavingsGoal } from "./shared";
 
 export function SavingsOverview({ totalCents, goals }: { totalCents: number; goals: SavingsGoal[] }) {
   const { visible, toggle } = useShowMore(goals, 5);
   return (
     <section
       aria-labelledby="dash-poupancas"
-      className="flex flex-col gap-3.5 rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 text-[var(--foreground)]"
+      className="card flex flex-col gap-3.5 p-4 text-[var(--foreground)]"
     >
       <div>
         <h2 id="dash-poupancas" className="m-0 text-xs font-normal text-[var(--foreground-muted)]">
           Poupanças
         </h2>
-        <p className={`m-0 mt-0.5 text-[28px] font-bold ${numClass}`}>{eurCents(totalCents)}</p>
+        <p className={`m-0 mt-0.5 text-[28px] font-bold ${figureClass}`}>{eurCents(totalCents)}</p>
       </div>
       {goals.length > 0 && totalCents > 0 && (
         <div className="flex h-3.5 gap-0.5 overflow-hidden rounded-full" role="img" aria-label="Divisão das poupanças">

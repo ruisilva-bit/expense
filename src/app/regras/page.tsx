@@ -460,7 +460,7 @@ export default function RulesPage() {
                     aria-controls={monthPanelId}
                     aria-label={`${MONTHS[m.month - 1]}: ${m.count ? `${formatEur(m.totalCents / 100)}, ${eventCountLabel(m.count)}` : "sem eventos"}`}
                     onClick={() => toggleMonth(m.month)}
-                    className="flex min-h-[5.25rem] flex-col items-start justify-between rounded-xl border p-3 text-left transition-colors hover:border-[var(--border-strong)]"
+                    className="flex min-h-[5.25rem] flex-col items-start justify-between dash-tile rounded-xl border p-3 text-left transition-colors hover:border-[var(--border-strong)]"
                     style={{
                       borderColor: isOpen ? "var(--accent)" : "var(--border)",
                       background: isOpen ? "var(--accent-soft)" : m.count ? "var(--surface)" : "var(--surface-muted)",
@@ -489,7 +489,7 @@ export default function RulesPage() {
 
             <div id={monthPanelId} ref={monthPanelRef} className="scroll-mb-28">
               {opened && (
-                <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 sm:p-4">
+                <div className="dash-tile mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 sm:p-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold">
                       {MONTHS[opened.month - 1]} · <span className="tabular-nums">{formatEur(opened.totalCents / 100)}</span>
@@ -787,7 +787,7 @@ function FixedForm({
         </label>
       )}
 
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3" aria-live="polite" id={previewId}>
+      <div className="dash-tile rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3" aria-live="polite" id={previewId}>
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--foreground-muted)]">Resultado</p>
         {previewError ? (
           <p className="mt-1 text-sm" style={{ color: "var(--danger-text)" }}>{previewError}</p>
