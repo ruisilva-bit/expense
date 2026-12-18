@@ -29,6 +29,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Gera .next/standalone (servidor mínimo) para a imagem Docker.
+  output: "standalone",
   allowedDevOrigins:
     envDevOrigins && envDevOrigins.length > 0 ? envDevOrigins : ["192.168.1.35"],
   async headers() {
