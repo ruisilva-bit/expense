@@ -20,7 +20,11 @@ import {
   type RuleVersion,
 } from "@/lib/rule-versions";
 
+import type { MealAllowanceRule } from "@/lib/monthly-close";
+
 type Rules = {
+  members: { id: string; name: string }[];
+  mealAllowanceRules: MealAllowanceRule[];
   can_edit: boolean;
   month: string;
   accounts: {
@@ -36,7 +40,7 @@ type Rules = {
 };
 type CloseEvent = { id: string; name: string; month: number; day: number | null; amount: number };
 type EventFormState = { id: string | null; name: string; month: string; day: string; amount: string };
-type Draft = { scope: string; fixed: Record<string, string>; remainder?: string; events?: string; removedGoals: string[]; addedGoals: string[] };
+type Draft = { allowanceRules?: MealAllowanceRule[]; scope: string; fixed: Record<string, string>; remainder?: string; events?: string; removedGoals: string[]; addedGoals: string[] };
 type FixedFormState = { accountId: string; name: string; amount: string; month: string; onlyThisMonth: boolean };
 
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -103,14 +107,16 @@ export default function RulesPage() {
 
   const fixedText = (id: string, current: number | null | undefined) => d.fixed[id] ?? euroText(current);
 
+  const allowanceRules = d.allowanceRules ?? rules?.mealAllowanceRules ?? [];
+  const cardGoals = new Set(allowanceRules.filter((r) => r.destination === "goal").map((r) => r.goalId));
   const fixedGoals = (rules?.goals ?? []).filter(
-    (g) => !g.deadline && ((g.fixedAmount !== null && !d.removedGoals.includes(g.goalId)) || d.addedGoals.includes(g.goalId)),
+    (g) => !cardGoals.has(g.goalId) && !g.deadline && ((g.fixedAmount !== null && !d.removedGoals.includes(g.goalId)) || d.addedGoals.includes(g.goalId)),
   );
-  const goalOptions = (rules?.goals ?? []).map((g) => ({ value: g.goalId, label: g.name }));
+  const goalOptions = (rules?.goals ?? []).filter((g) => !cardGoals.has(g.goalId)).map((g) => ({ value: g.goalId, label: g.name }));
   const remainderId = d.remainder ?? rules?.remainderGoalId ?? "";
   const eventsId = d.events ?? rules?.eventsGoalId ?? "";
   const addableGoals = (rules?.goals ?? []).filter(
-    (g) => !g.deadline && g.goalId !== remainderId && g.goalId !== eventsId && !fixedGoals.some((f) => f.goalId === g.goalId),
+    (g) => !cardGoals.has(g.goalId) && !g.deadline && g.goalId !== remainderId && g.goalId !== eventsId && !fixedGoals.some((f) => f.goalId === g.goalId),
   );
 
   // Something really changed (typing the same value back does not count).
@@ -125,7 +131,7 @@ export default function RulesPage() {
     const goalsChanged =
       d.removedGoals.some((id) => rules.goals.some((g) => g.goalId === id && g.fixedAmount !== null)) ||
       d.addedGoals.some((id) => rules.goals.some((g) => g.goalId === id && g.fixedAmount === null) && !d.removedGoals.includes(id));
-    return fixedChanged || goalsChanged || remainderId !== (rules.remainderGoalId ?? "") || eventsId !== (rules.eventsGoalId ?? "");
+    return JSON.stringify(allowanceRules) !== JSON.stringify(rules.mealAllowanceRules) || fixedChanged || goalsChanged || remainderId !== (rules.remainderGoalId ?? "") || eventsId !== (rules.eventsGoalId ?? "");
   })();
 
   const events = useMemo(() => eventsData?.events ?? [], [eventsData?.events]);
@@ -152,7 +158,7 @@ export default function RulesPage() {
       await fetchClientJson<unknown>("/api/monthly-close/rules", {
         method: "PUT",
         headers: await jsonHeaders(),
-        body: JSON.stringify({ familyId, goals, remainderGoalId: remainderId, eventsGoalId: eventsId || null }),
+        body: JSON.stringify({ familyId, goals, mealAllowanceRules: allowanceRules, remainderGoalId: remainderId, eventsGoalId: eventsId || null }),
       });
       // Clear the draft only once the new rules are in: clearing first showed the old values for a moment.
       await mutateRules();
@@ -390,6 +396,24 @@ export default function RulesPage() {
                   </IconButton>
                 </div>
               )}
+            </section>
+
+            <section className="card p-4 sm:p-5" aria-labelledby="regras-subsidios">
+              <SectionHeader id="regras-subsidios" title="Subsídios de alimentação" hint="Separe o cartão do salário. A totalidade do subsídio pode entrar na conjunta ou ficar por receber num goal da conjunta." />
+              {rules.members.map((member) => {
+                const rule = allowanceRules.find((r) => r.memberId === member.id);
+                const value = rule ? rule.destination === "shared" ? "shared" : rule.goalId ?? "" : "personal";
+                return <label key={member.id} className="grid gap-2 py-3 sm:grid-cols-2 sm:items-center">
+                  <span className="text-sm font-medium">{member.name}</span>
+                  <PrettySelect placeholder="Escolha o destino" aria-label={`Destino do subsídio de ${member.name}`} value={value} disabled={!canEdit}
+                    options={[{ value: "personal", label: "Conta pessoal (regra anterior)" }, { value: "shared", label: "Entrada normal na conjunta" },
+                      ...rules.goals.filter((g) => g.goalId !== remainderId && g.goalId !== eventsId).map((g) => ({ value: g.goalId, label: `Totalidade para ${g.name} (por receber)` }))]}
+                    onChange={(v) => update({ allowanceRules: [...allowanceRules.filter((r) => r.memberId !== member.id),
+                      ...(v === "personal" ? [] : [{ memberId: member.id, destination: v === "shared" ? "shared" as const : "goal" as const,
+                        ...(v === "shared" ? {} : { goalId: v }) }])] })} />
+                </label>;
+              })}
+              <p className="text-xs text-[var(--foreground-muted)]">Crie primeiro o goal nas poupanças. O valor por receber só passa a disponível quando registar uma devolução.</p>
             </section>
 
             <section className="card p-4 sm:p-5" aria-labelledby="regras-destinos">

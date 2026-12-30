@@ -64,13 +64,28 @@ export const ACCOUNT_FIXED_MOVED =
  * `PUT /api/monthly-close/rules`: fixed goals and destinations. The account fixed amounts are versioned by
  * month (SQL 33) and change in `/api/monthly-close/rules/fixed`: a non-empty `accounts` is refused (400).
  */
+const normalizedRuleId = requiredId.transform((id) => id.toLowerCase());
+
+export const mealAllowanceRuleSchema = z.discriminatedUnion("destination", [
+  z.object({ memberId: normalizedRuleId, destination: z.literal("shared") }),
+  z.object({ memberId: normalizedRuleId, destination: z.literal("goal"), goalId: normalizedRuleId }),
+]);
+
 export const rulesPutSchema = z.object({
   familyId: requiredId,
+  mealAllowanceRules: z.array(mealAllowanceRuleSchema).max(10).optional(),
   accounts: z.array(z.unknown()).max(0, ACCOUNT_FIXED_MOVED).optional(),
   goals: z.array(z.object({ goalId: requiredId, fixedAmount: euroAmount })).max(200),
   remainderGoalId: requiredId,
   eventsGoalId: uuidSchema.nullable(),
 })
+  .refine((v) => !v.mealAllowanceRules || new Set(v.mealAllowanceRules.map((r) => r.memberId.toLowerCase())).size === v.mealAllowanceRules.length, {
+    message: "Só pode existir uma regra de subsídio por membro.", path: ["mealAllowanceRules"],
+  })
+  .refine((v) => !(v.mealAllowanceRules ?? []).some((r) => r.destination === "goal" &&
+    (r.goalId === v.remainderGoalId.toLowerCase() || r.goalId === v.eventsGoalId?.toLowerCase() || v.goals.some((g) => g.goalId.toLowerCase() === r.goalId))), {
+    message: "O goal do cartão não pode receber outras regras automáticas.", path: ["mealAllowanceRules"],
+  })
   .refine((v) => new Set(v.goals.map((g) => g.goalId.toLowerCase())).size === v.goals.length, {
     message: "Poupança repetida nas regras.",
     path: ["goals"],

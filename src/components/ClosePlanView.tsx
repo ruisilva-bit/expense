@@ -23,7 +23,7 @@ export function ClosePlanView({ plan, accounts, overrideText, invalidKeys, readO
   const groups = groupPlanForBar(plan, accounts);
   const total = plan.totalIncomeCents;
   const hasDeficit = plan.deficitCents > 0;
-  const lines = plan.lines.filter((line) => line.kind !== "income");
+  const lines = plan.lines.filter((line) => line.kind !== "income" || accounts.some((a) => a.accountId === line.toAccountId && a.ownerMemberId === null));
 
   return (
     <section className="space-y-4" aria-label="Plano do fecho">
@@ -78,7 +78,7 @@ export function ClosePlanView({ plan, accounts, overrideText, invalidKeys, readO
                   <p className="truncate text-sm font-medium">{line.label}</p>
                 )}
                 <p className="text-xs text-[var(--foreground-muted)]">
-                  {line.kind === "transfer" ? "Transferência para a conta conjunta" : line.key === "remainder" ? "O que sobra do mês" : `Regra: ${formatEur((line.ruleCents ?? 0) / 100)}`}
+                  {line.kind === "card_credit" ? "Cartão: por receber no goal, sem saldo disponível" : line.kind === "income" ? "Subsídio: entrada direta na conta conjunta" : line.kind === "transfer" ? "Transferência para a conta conjunta" : line.key === "remainder" ? "O que sobra do mês" : `Regra: ${formatEur((line.ruleCents ?? 0) / 100)}`}
                   {adjusted && (
                     <span className="ml-2 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: "var(--accent-soft)", color: "var(--accent-strong)" }}>
                       ajustado

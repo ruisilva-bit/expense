@@ -62,6 +62,7 @@ export async function previewClose(
     remainderGoalId: input.remainderGoalId,
     eventsGoalId: input.eventsGoalId,
     overrides,
+    mealAllowanceRules: input.mealAllowanceRules,
   });
   return { input, plan };
 }

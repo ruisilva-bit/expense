@@ -148,3 +148,46 @@ test("objetivo atingido recebe 0", () => {
   const plan = computeClosePlan(input);
   assert.equal(line(plan, "goal:oferecido")?.finalCents ?? 0, 0);
 });
+
+test("meal cards: salary transfers exclude allowances, shared income and pending goal stay separate", () => {
+  const input = base();
+  input.incomes = input.incomes.map((i) => i.categoryId === "sub" ? { ...i, label: "Subsídio de alimentação" } : i);
+  input.mealAllowanceRules = [{ memberId: "rui", destination: "shared" }, { memberId: "jes", destination: "goal", goalId: "cartao" }];
+  input.goals.push(goal({ goalId: "cartao", fixedCents: 50000, deadline: "2026-12-01", targetCents: 100000 }));
+  const plan = computeClosePlan(input);
+  assert.equal(line(plan, "transfer:a-rui")?.finalCents, 160621 - 15000);
+  assert.equal(line(plan, "transfer:a-jes")?.finalCents, 125100 - 15000);
+  assert.equal(line(plan, "income:rui:sub")?.toAccountId, "conj");
+  assert.equal(line(plan, "card:jes:sub")?.finalCents, 20160);
+  assert.equal(line(plan, "card:jes:sub")?.goalId, "cartao");
+  assert.equal(line(plan, "goal:cartao"), undefined);
+  assert.equal(plan.totalIncomeCents, 320141);
+  assert.equal(plan.distributedCents, plan.totalIncomeCents);
+  assert.equal(plan.deficitCents, 0);
+  const old = computeClosePlan({ ...input, mealAllowanceRules: [] });
+  assert.equal(line(plan, "remainder")!.finalCents + 20160, line(old, "remainder")!.finalCents + line(old, "goal:cartao")!.finalCents);
+});
+
+test("a card receivable cannot fund a bank deficit or be overridden", () => {
+  const input = base();
+  input.incomes = [{ memberId: "jes", categoryId: "sub", label: "  SUBSÍDIO DE ALIMENTAÇÃO ", amountCents: 20000 }];
+  input.mealAllowanceRules = [{ memberId: "jes", destination: "goal", goalId: "cartao" }];
+  input.overrides = { "card:jes:sub": 0 };
+  const plan = computeClosePlan(input);
+  assert.equal(line(plan, "card:jes:sub")?.finalCents, 20000);
+  assert.equal(line(plan, "transfer:a-jes"), undefined);
+  assert.ok(plan.deficitCents >= 95000);
+});
+
+test("shared allowance can cover shared budget without a personal transfer", () => {
+  const input = base();
+  input.accounts = [{ accountId: "conj", ownerMemberId: null, name: "Conjunta", fixedCents: 10000 }];
+  input.incomes = [{ memberId: "rui", categoryId: "sub", label: "Subsídio de alimentação", amountCents: 14260 }];
+  input.mealAllowanceRules = [{ memberId: "rui", destination: "shared" }];
+  input.goals = [goal({ goalId: "fundo" })]; input.events = []; input.eventsGoalId = null;
+  const plan = computeClosePlan(input);
+  assert.equal(plan.deficitCents, 0);
+  assert.equal(line(plan, "remainder")?.finalCents, 4260);
+  assert.equal(plan.distributedCents, 14260);
+  assert.equal(plan.lines.filter((l) => l.kind === "transfer").length, 0);
+});

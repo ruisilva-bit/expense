@@ -23,6 +23,8 @@ type GoalRow = {
   name: string | null;
   target_amount: number | string | null;
   current_amount: number | string | null;
+  card_pending_amount?: number | string | null;
+  tracks_card?: boolean;
   deadline?: string | null;
   bank_account_id?: string | null;
   account_id?: string | null;
@@ -35,6 +37,10 @@ const normalizeGoal = (goal: GoalRow) => ({
   name: goal.name ?? "Goal",
   target_amount: asNumber(goal.target_amount),
   current_amount: asNumber(goal.current_amount),
+  available_amount: asNumber(goal.current_amount),
+  card_pending_amount: asNumber(goal.card_pending_amount),
+  total_amount: (Math.round(asNumber(goal.current_amount) * 100) + Math.round(asNumber(goal.card_pending_amount) * 100)) / 100,
+  tracks_card: goal.tracks_card === true,
   deadline: goal.deadline ?? null,
   bank_account_id: goal.bank_account_id ?? goal.account_id ?? null,
   is_annual: goal.is_annual === true,
@@ -173,9 +179,15 @@ async function registerGoalMovement(input: {
     };
   }
 
+  // The older movement RPC returns only its original goal fields. Read the current row so a
+  // normal allocate/release/spend also returns the card totals (including on an idempotent retry).
+  const refreshed = await supabaseAdmin().from("goals").select("*").eq("id", input.goalId).single();
+  if (refreshed.error || !refreshed.data) return {
+    ok: false as const, status: 503, error: "O movimento foi confirmado, mas não foi possível atualizar os totais. Repita com a mesma chave de operação.",
+  };
   return {
     ok: true as const,
-    goal: normalizeGoal(raw.goal),
+    goal: normalizeGoal(refreshed.data as GoalRow),
     replayed: Boolean(raw.replayed),
   };
 }
@@ -374,6 +386,9 @@ export async function PATCH(request: Request) {
 
   if (payload.bank_account_id !== undefined || payload.accountId !== undefined) {
     const accountId = pickBankAccountId();
+    if (resolved.goal.tracks_card && accountId !== existingGoalAccountId) {
+      return NextResponse.json({ error: "O goal do cartão tem de permanecer na conta conjunta original." }, { status: 409 });
+    }
     const active = await ensureAccountsActive([accountId]);
     if (!active.ok) return NextResponse.json({ error: active.error }, { status: active.status });
     const account = await getAccount(accountId);
@@ -389,6 +404,9 @@ export async function PATCH(request: Request) {
     updatePayload.bank_account_id = accountId;
   }
 
+  if (payload.current_amount !== undefined && resolved.goal.tracks_card) {
+    return NextResponse.json({ error: "Use os movimentos da poupança ou do cartão para alterar o disponível." }, { status: 400 });
+  }
   if (payload.current_amount !== undefined) {
     updatePayload.current_amount = Math.max(0, asNumber(payload.current_amount));
   }
@@ -432,6 +450,9 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Não tem acesso à conta desta poupança." }, { status: 403 });
   }
 
+  if (resolved.goal?.tracks_card) {
+    return NextResponse.json({ error: "Este goal tem acompanhamento de cartão. Preserve-o para manter as regras e o histórico financeiro." }, { status: 409 });
+  }
   const admin = supabaseAdmin();
   const del = await admin.from("goals").delete().eq("id", goalId);
   if (del.error) return toErrorResponse(del.error, { status: 400 });

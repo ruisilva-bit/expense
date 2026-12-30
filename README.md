@@ -80,6 +80,12 @@ Schedule `recurring-runner` via Supabase cron to run daily. Since T405 it is a t
 - Ação humana: rever o modelo de email "Reset Password" (deve usar `{{ .ConfirmationURL }}`).
 - O fluxo é PKCE: a ligação tem de ser aberta no mesmo navegador em que o pedido foi feito.
 
+### Subsídios e cartão de refeição
+
+Depois das migrações anteriores, aplicar `supabase/sql/34_meal_allowance_cards.sql` numa transação no SQL Editor. Em **Regras → Subsídios de alimentação**, escolher a entrada na conjunta para o Rui e a totalidade para um goal da conjunta para a Jéssica. Criar esse goal primeiro em Poupança. O disponível conta para o total poupado; o cartão por receber aparece separado.
+
+As devoluções e anulações estão no detalhe do goal e em `/api/goals/card-movements`; a configuração e receitas do agente estão em [docs/agent-api.md](docs/agent-api.md#15-subsídios-de-alimentação-e-cartão-a-receber-sql-34). A migração não altera fechos anteriores. Aplicar a migração antes de publicar o novo código. O rollback 34 só é permitido antes de existir histórico financeiro de cartão; depois disso, preservar os dados e corrigir com uma nova migração.
+
 ## Notable features
 - Family model with real/fictitious members, bank accounts, categories, recurring transactions
 - Step-based transaction wizard (IN/OUT/TRANSFER → member → account → amount → category)

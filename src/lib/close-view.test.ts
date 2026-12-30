@@ -114,3 +114,35 @@ test("groupIncomeRowsByPerson: o mesmo dono com duas contas tem um só bloco", (
   ];
   assert.equal(groupIncomeRowsByPerson([], accounts, []).length, 1);
 });
+
+test("bar separates direct shared income and card pending from personal balances", async () => {
+  const { computeClosePlan } = await import("./monthly-close");
+  const accounts = [
+    { accountId: "shared", ownerMemberId: null, name: "Conjunta", fixedCents: 10000 },
+    { accountId: "personal", ownerMemberId: "rui", name: "Rui", fixedCents: 0 },
+  ];
+  const plan = computeClosePlan({ month: "2027-01-01", accounts,
+    incomes: [
+      { memberId: "rui", categoryId: "allow", label: "Subsídio de alimentação", amountCents: 15000 },
+      { memberId: "jes", categoryId: "allow", label: "Subsídio de alimentação", amountCents: 20000 },
+    ],
+    mealAllowanceRules: [{ memberId: "rui", destination: "shared" }, { memberId: "jes", destination: "goal", goalId: "card" }],
+    goals: [], events: [], remainderGoalId: "rest", eventsGoalId: null });
+  const groups = groupPlanForBar(plan, accounts);
+  assert.equal(groups.reduce((sum, g) => sum + g.cents, 0), 35000);
+  assert.equal(groups.find((g) => g.label === "Cartão por receber")?.cents, 20000);
+  assert.equal(groups.find((g) => g.label === "Rui"), undefined);
+});
+
+test("historical salary destinations are personal accounts, not shared allowance income", async () => {
+  const { computeClosePlan } = await import("./monthly-close");
+  const accounts = [
+    { accountId: "personal", ownerMemberId: "rui", name: "Rui", fixedCents: 15000 },
+    { accountId: "shared", ownerMemberId: null, name: "Conjunta", fixedCents: 65000 },
+  ];
+  const plan = computeClosePlan({ month: "2026-12-01", accounts,
+    incomes: [{ memberId: "rui", categoryId: "salary", label: "Salário", amountCents: 100000 }],
+    goals: [], events: [], remainderGoalId: "rest", eventsGoalId: null });
+  const saved = { ...plan, lines: plan.lines.map((l) => l.kind === "income" ? { ...l, toAccountId: "personal" } : l) };
+  assert.deepEqual(groupPlanForBar(saved, accounts), groupPlanForBar(plan, accounts));
+});

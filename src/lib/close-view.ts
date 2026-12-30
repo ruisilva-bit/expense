@@ -13,13 +13,18 @@ export function groupPlanForBar(plan: ClosePlan, accounts: CloseAccountRule[]): 
   const incomeByMember = new Map<string, number>();
   const transferByMember = new Map<string, number>();
   let transfers = 0;
+  let card = 0;
   let savings = 0;
   let events = 0;
   let remainder = 0;
   let remainderLabel = "Resto";
 
   for (const line of plan.lines) {
-    if (line.kind === "income" && line.memberId) {
+    if (line.kind === "card_credit") {
+      card += line.finalCents;
+    } else if (line.kind === "income" && accounts.some((a) => a.accountId === line.toAccountId && a.ownerMemberId === null)) {
+      transfers += line.finalCents;
+    } else if (line.kind === "income" && line.memberId) {
       incomeByMember.set(line.memberId, (incomeByMember.get(line.memberId) ?? 0) + line.finalCents);
     } else if (line.kind === "transfer") {
       transfers += line.finalCents;
@@ -46,6 +51,7 @@ export function groupPlanForBar(plan: ClosePlan, accounts: CloseAccountRule[]): 
   groups.push({ label: "Poupanças", cents: savings, color: COLORS.savings });
   groups.push({ label: "Eventos", cents: events, color: COLORS.events });
   groups.push({ label: remainderLabel, cents: remainder, color: COLORS.remainder });
+  groups.push({ label: "Cartão por receber", cents: card, color: "#9775ba" });
   return groups.filter((g) => g.cents > 0);
 }
 
