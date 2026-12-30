@@ -84,8 +84,7 @@ const asNumber = (value: unknown) => {
 // -------------------------------------------------------------------------------- branch
 
 export type UpdatePlan =
-  | { kind: "goal_spend" }
-  | { kind: "goal_move"; goalId: string; moveType: "allocate" | "release" }
+  | { kind: "goal_move"; goalId: string; moveType: GoalMoveType }
   | { kind: "transfer"; taggedTransfer: { id: string; side: TransferSide | null } | null }
   | { kind: "transfer_type_change" }
   | { kind: "normal" };
@@ -99,7 +98,6 @@ export function planTransactionUpdate(
   const meta = effectiveTransactionMeta(existing);
   const goalMove = meta.goalMove;
   if (goalMove) {
-    if (goalMove.moveType === "spend") return { kind: "goal_spend" };
     return { kind: "goal_move", goalId: goalMove.goalId, moveType: goalMove.moveType };
   }
   const existingType = normalizeTxnType(existing.type);
@@ -176,9 +174,13 @@ export function nextMembersOf(existing: ExistingTransactionRow, input: UpdateTra
 
 export type GoalMovePatch = {
   kind: "goal_move";
-  expected: ExpectedSnapshot;
+  expected: ExpectedSnapshot & { loan_id?: string | null; goal_id?: string | null; goal_move_type?: string | null };
+  category_id?: string | null;
+  loan_id?: string | null;
+  assigned_to?: string | null;
+  member_ids?: string[];
   goal_id: string;
-  move_type: "allocate" | "release";
+  move_type: GoalMoveType;
   bank_account_id: string;
   amount: number;
   date: string;
@@ -192,8 +194,14 @@ export const formatGoalMoveTags = (goalId: string, moveType: GoalMoveType) => `[
 export function buildGoalMovePatch(
   existing: ExistingTransactionRow,
   input: UpdateTransactionInput,
-  opts: { goalId: string; moveType: "allocate" | "release"; today: string },
+  opts: { goalId: string; moveType: GoalMoveType; today: string },
 ): { ok: true; patch: GoalMovePatch } | Failure {
+  if (opts.moveType === "spend" && input.type !== undefined && input.type !== "expense") {
+    return { ok: false, status: 400, error: "Uma despesa paga com poupança tem de continuar a ser uma despesa." };
+  }
+  if (opts.moveType === "spend" && input.bank_account_id && input.bank_account_id !== existing.bank_account_id) {
+    return { ok: false, status: 400, error: "A despesa tem de permanecer na conta da própria poupança." };
+  }
   const amount = nextAmountOf(existing, input);
   if (!amount) return { ok: false, status: 400, error: "O montante é obrigatório." };
   const bankAccountId = (input.bank_account_id ?? existing.bank_account_id ?? "").trim();
@@ -203,7 +211,15 @@ export function buildGoalMovePatch(
     ok: true,
     patch: {
       kind: "goal_move",
-      expected: expectedSnapshot(existing),
+      expected: opts.moveType === "spend" ? { ...expectedSnapshot(existing),
+        goal_id: existing.goal_id ?? null, goal_move_type: existing.goal_move_type ?? null, loan_id: existing.loan_id ?? null,
+      } : expectedSnapshot(existing),
+      ...(opts.moveType === "spend" ? {
+        category_id: input.category_id !== undefined ? input.category_id : existing.category_id,
+        loan_id: input.loan_id !== undefined ? input.loan_id : effectiveTransactionMeta(existing).loanId,
+        assigned_to: nextMembersOf(existing, input).assignedMember,
+        member_ids: nextMembersOf(existing, input).memberIds,
+      } : {}),
       goal_id: opts.goalId,
       move_type: opts.moveType,
       bank_account_id: bankAccountId,
@@ -498,7 +514,8 @@ export async function callUpdateTransactionRpc(
   args: { userId: string; familyId: string; transactionId: string; patch: UpdateTransactionPatch },
 ): Promise<UpdateRpcOutcome> {
   const fallback = FALLBACK_MESSAGES[args.patch.kind];
-  const { data, error } = await rpc("update_transaction_v1", {
+  const spend = args.patch.kind === "goal_move" && args.patch.move_type === "spend";
+  const { data, error } = await rpc(spend ? "mutate_goal_spend_v1" : "update_transaction_v1", {
     p_user_id: args.userId,
     p_family_id: args.familyId,
     p_transaction_id: args.transactionId,

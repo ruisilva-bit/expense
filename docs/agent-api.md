@@ -253,7 +253,7 @@ curl -s -X POST "https://<o-teu-dominio>/api/transactions" -H "Authorization: Be
 
 ### Alterar
 
-`PATCH /api/transactions` com `{ transactionId, ...campos }`; pelo menos um de `bank_account_id`, `to_bank_account_id`, `assigned_to`, `member_ids`, `amount`, `type`, `category_id`, `loan_id`, `description`, `date`, `paid_from_savings`. `paid_from_savings` (boolean) marca/desmarca uma despesa normal como paga com poupanças; enviado sozinho, só muda a marca (saldos intactos). `true` numa receita, transferência ou movimento de poupança → `400`; `false` é sempre aceite. Uma despesa marcada que passa a receita perde a marca. A família é a do movimento. Não é possível converter uma transferência noutro tipo (`400`) nem editar despesas de poupanças (`spend`) por aqui. Resposta: igual à criação (`{ transaction }` ou com `transactions`). Despesa antiga sem membro: o servidor atribui o membro por omissão (só despesas; receitas não, e movimentos de poupanças não precisam de membro).
+`PATCH /api/transactions` com `{ transactionId, ...campos }`; pelo menos um de `bank_account_id`, `to_bank_account_id`, `assigned_to`, `member_ids`, `amount`, `type`, `category_id`, `loan_id`, `description`, `date`, `paid_from_savings`. `paid_from_savings` (boolean) marca/desmarca uma despesa normal como paga com poupanças; enviado sozinho, só muda a marca (saldos intactos). `true` numa receita, transferência ou movimento de poupança → `400`; `false` é sempre aceite. Uma despesa marcada que passa a receita perde a marca. A família é a do movimento. Não é possível converter uma transferência noutro tipo (`400`). Despesas de poupanças (`spend`) podem ser editadas e eliminadas com os mesmos endpoints após instalar a migração `20261230154612_goal_spend_mutations.sql`. Resposta: igual à criação (`{ transaction }` ou com `transactions`). Despesa antiga sem membro: o servidor atribui o membro por omissão (só despesas; receitas não, e movimentos de poupanças não precisam de membro).
 
 ```bash
 curl -s -X PATCH "https://<o-teu-dominio>/api/transactions" -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
@@ -263,6 +263,16 @@ curl -s -X PATCH "https://<o-teu-dominio>/api/transactions" -H "Authorization: B
 ### Eliminar
 
 `DELETE /api/transactions` com `{ "transactionId": "<id>" }` → `{ "success": true }`. Reverte os efeitos do movimento (e, numa transferência, apaga as duas linhas).
+
+### Despesas pagas a partir de um goal
+
+`PATCH /api/transactions` aceita `amount`, `description`, `date`, `category_id`, `loan_id`, `assigned_to` e `member_ids` para uma despesa `goal_move_type = "spend"`. Mantém a identidade do goal e a sua conta; não permite converter o movimento em receita/transferência nem mudar para outra conta. A diferença entre o montante antigo e o novo é aplicada à poupança e à conta numa única transação. Não permite gastar mais do que o disponível, incluindo a reposição do montante antigo.
+
+`DELETE /api/transactions` devolve o montante à poupança e à conta e elimina a despesa, mantendo um registo de auditoria interno. Uma repetição depois de a linha ser eliminada devolve `404`, sem voltar a creditar saldos. As edições concorrentes usam uma comparação do registo lido e devolvem `409` se tiver mudado.
+
+Quando existe um empréstimo ligado por `loan_id`/metadados, é reposta a redução **realmente aplicada** registada no journal; a nova redução é recalculada para a categoria/empréstimo escolhido. Isto respeita o limite de dívida zero, mesmo que o pagamento original excedesse a dívida. Nunca inferir um empréstimo a partir da descrição. Despesas antigas ligadas a empréstimos sem journal suficiente são recusadas com `409`, para evitar uma reposição incorreta.
+
+O utilizador do agente precisa das permissões habituais de membro/acesso à conta. Estas alterações usam o RPC interno `mutate_goal_spend_v1`, reservado ao servidor. Não é preciso mudar os pedidos HTTP dos clientes existentes. A categoria e os membros são validados na família; utilizadores `system` não podem ser atribuídos à despesa.
 
 ### Exportar CSV
 

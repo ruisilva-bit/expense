@@ -29,10 +29,11 @@ test("goal reservation movements are planned before the type (they are stored as
   );
 });
 
-test("goal spend movements stay blocked", () => {
+test("goal spend movements use the atomic goal deletion branch", () => {
   assert.deepEqual(planTransactionDelete({ type: "expense", description: `x [goal:${GOAL}] [goal-move:spend]` }), {
-    kind: "goal_spend",
+    kind: "goal_move",
     goalId: GOAL,
+    moveType: "spend",
   });
 });
 
@@ -124,7 +125,7 @@ test("mapDeleteTransactionRpcError: every SQL 18 key maps to the old status and 
     ["HF403", "not_family_member", 403, "Acesso negado."],
     ["HF404", "transaction_not_found", 404, "Transação não encontrada."],
     ["HF404", "account_not_found", 404, "Conta bancária não encontrada."],
-    ["HF400", "goal_spend_not_deletable", 400, "Os movimentos de despesa de poupanças ainda não podem ser eliminados a partir dos Movimentos."],
+    ["HF400", "goal_spend_not_deletable", 400, "A atualização de despesas de poupanças ainda não está instalada."],
     ["HF404", "goal_not_found", 404, "Poupança não encontrada."],
     ["HF400", "goal_insufficient_funds", 400, "A poupança não tem saldo suficiente para eliminar este movimento."],
     ["HF404", "transfer_not_found", 404, "Dados da transferência não encontrados."],
@@ -177,4 +178,12 @@ test("create mapping is unchanged by the shared helper", () => {
     mapCreateTransactionRpcError({ message: "delete_transaction_v1 schema cache" }, "F").kind,
     "unexpected",
   );
+});
+
+test("deleting a goal spend dispatches to the atomic expense RPC, not legacy delete", async () => {
+  const calls: { fn: string; args: Record<string, unknown> }[] = [];
+  const rpc: RpcCaller = async (fn, args) => { calls.push({ fn, args }); return { data: { deleted_count: 1 }, error: null }; };
+  const result = await callDeleteTransactionRpc(rpc, { userId: USER, familyId: FAMILY, transactionId: TX, transferId: null, goalSpend: true });
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(calls, [{ fn: "mutate_goal_spend_v1", args: { p_user_id: USER, p_family_id: FAMILY, p_transaction_id: TX, p_patch: null } }]);
 });

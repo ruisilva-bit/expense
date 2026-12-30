@@ -135,10 +135,6 @@ export async function updateTransaction(
 
   let patch: UpdateTransactionPatch;
 
-  if (plan.kind === "goal_spend") {
-    throw new UpdateTransactionError(400, "Os movimentos de despesa de poupanças ainda não podem ser editados a partir dos Movimentos.");
-  }
-
   if (plan.kind === "goal_move") {
     // The goal (existence + family through its account, N-01) is checked in SQL under lock.
     const built = buildGoalMovePatch(existing, input, { goalId: plan.goalId, moveType: plan.moveType, today });

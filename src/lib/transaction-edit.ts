@@ -6,11 +6,11 @@ type CategoryLike = { id: string; name: string; type: EditableTxnType | string; 
 type TxnLike = { type: EditableTxnType | string; goal_move_type?: string | null; category_id?: string | null };
 
 /**
- * Only normal incomes and expenses have an editable category. Transfers have none and goal
- * movements (allocate / release / spend) cannot be edited through PATCH on this field.
+ * Incomes and expenses (including goal spending) have an editable category.
+ * Reservation movements and transfers have no editable category.
  */
 export const canEditCategory = (transaction: TxnLike): boolean =>
-  (transaction.type === "income" || transaction.type === "expense") && !transaction.goal_move_type;
+  (transaction.type === "income" || transaction.type === "expense") && (!transaction.goal_move_type || transaction.goal_move_type === "spend");
 
 /**
  * Categories that a transaction of this type may take, sorted by name (pt).

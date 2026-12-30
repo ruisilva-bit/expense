@@ -86,6 +86,14 @@ Depois das migrações anteriores, aplicar `supabase/sql/34_meal_allowance_cards
 
 As devoluções e anulações estão no detalhe do goal e em `/api/goals/card-movements`; a configuração e receitas do agente estão em [docs/agent-api.md](docs/agent-api.md#15-subsídios-de-alimentação-e-cartão-a-receber-sql-34). A migração não altera fechos anteriores. Aplicar a migração antes de publicar o novo código. O rollback 34 só é permitido antes de existir histórico financeiro de cartão; depois disso, preservar os dados e corrigir com uma nova migração.
 
+### Editar e eliminar despesas de poupanças
+
+Aplicar `supabase/migrations/20261230154612_goal_spend_mutations.sql` antes de publicar o código.
+A migração acrescenta o RPC e uma auditoria interna, sem alterar despesas ou saldos existentes.
+Em Movimentos, editar ajusta a diferença no goal/conta e no empréstimo realmente ligado; eliminar
+repõe os efeitos registados uma única vez. A conta da despesa permanece a conta do goal.
+O rollback `supabase/sql/rollback/35_goal_spend_mutations.sql` preserva auditoria financeira existente.
+
 ## Notable features
 - Family model with real/fictitious members, bank accounts, categories, recurring transactions
 - Step-based transaction wizard (IN/OUT/TRANSFER → member → account → amount → category)
