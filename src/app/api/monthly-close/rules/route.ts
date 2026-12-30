@@ -32,7 +32,7 @@ export async function PUT(request: Request) {
   if (!owner.ok) return NextResponse.json({ error: owner.error }, { status: owner.status });
 
   try {
-    await putRules(parsed.data.familyId, parsed.data);
+    await putRules(parsed.data.familyId, user.id, parsed.data);
     return NextResponse.json({ success: true });
   } catch (error) {
     return closeErrorResponse(error);

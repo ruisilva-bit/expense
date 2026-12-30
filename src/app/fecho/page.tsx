@@ -10,11 +10,11 @@ import { useAppState } from "@/context/AppState";
 import { fetchClientJson, getClientAuthHeaders } from "@/lib/client-fetch";
 import { centsToInput, groupIncomeRowsByPerson, parseEuroInput } from "@/lib/close-view";
 import { formatEur } from "@/lib/format";
-import type { CloseAccountRule, CloseIncomeInput, ClosePlan } from "@/lib/monthly-close";
+import type { CloseAccountRule, CloseIncomeInput, ClosePlan, MealAllowanceRule } from "@/lib/monthly-close";
 import { todayInTimeZone } from "@/lib/recurrence";
 
 type ClosePayload = {
-  input: { month: string; accounts: CloseAccountRule[]; previousIncomes: CloseIncomeInput[] };
+  input: { month: string; accounts: CloseAccountRule[]; previousIncomes: CloseIncomeInput[]; mealAllowanceRules?: MealAllowanceRule[] };
   plan: ClosePlan;
   existingClose: { id: string; status: string } | null;
   closedPlan?: ClosePlan | null;
@@ -264,7 +264,10 @@ export default function ClosePage() {
                           {blockRows.map(({ index, row }) => (
                             <IncomeField
                               key={`${row.memberId}:${row.categoryId}`}
-                              label={row.label}
+                              label={row.label.trim().toLocaleLowerCase("pt-PT") === "subsídio de alimentação"
+                                ? `${row.label} — ${data.input.mealAllowanceRules?.find((r) => r.memberId === row.memberId)?.destination === "goal"
+                                  ? "cartão por receber no goal" : data.input.mealAllowanceRules?.find((r) => r.memberId === row.memberId)?.destination === "shared"
+                                    ? "entrada na conjunta" : "conta pessoal"}` : row.label}
                               context={block.name}
                               value={row.text}
                               invalid={parseEuroInput(row.text) === null}

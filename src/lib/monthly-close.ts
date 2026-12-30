@@ -3,6 +3,9 @@
  * Todos os valores estão em cêntimos inteiros; os meses são `YYYY-MM-01`.
  */
 
+export type MealAllowanceRule = { memberId: string; destination: "shared" | "goal"; goalId?: string };
+export const isMealAllowance = (label: string) => label.trim().toLocaleLowerCase("pt-PT") === "subsídio de alimentação";
+
 export type CloseIncomeInput = { memberId: string; categoryId: string; label: string; amountCents: number };
 export type CloseAccountRule = { accountId: string; ownerMemberId: string | null; name: string; fixedCents: number };
 export type CloseGoal = {
@@ -20,6 +23,7 @@ export type CloseGoal = {
 export type CloseEvent = { name: string; month: number; amountCents: number };
 export type ClosePlanInput = {
   month: string;
+  mealAllowanceRules?: MealAllowanceRule[];
   incomes: CloseIncomeInput[];
   accounts: CloseAccountRule[];
   goals: CloseGoal[];
@@ -31,7 +35,7 @@ export type ClosePlanInput = {
 };
 export type CloseLine = {
   key: string;
-  kind: "income" | "transfer" | "allocation";
+  kind: "income" | "transfer" | "allocation" | "card_credit";
   label: string;
   memberId?: string;
   categoryId?: string;
@@ -110,21 +114,36 @@ export function computeClosePlan(input: ClosePlanInput): ClosePlan {
 
   const shared = accounts.find((a) => a.ownerMemberId === null) ?? null;
 
-  // Rendimentos
+  const allowanceRules = input.mealAllowanceRules ?? [];
+  const cardGoals = new Set(allowanceRules.filter((r) => r.destination === "goal").map((r) => r.goalId));
+  let sharedIncome = 0;
+  let cardIncome = 0;
+  // Rendimentos bancários e valores do cartão por receber seguem circuitos separados.
   const byMember = new Map<string, number>();
   for (const inc of incomes) {
+    const rule = isMealAllowance(inc.label) ? allowanceRules.find((r) => r.memberId === inc.memberId) : undefined;
+    if (rule?.destination === "goal") {
+      cardIncome += inc.amountCents;
+      lines.push({ key: `card:${inc.memberId}:${inc.categoryId}`, kind: "card_credit", label: inc.label,
+        memberId: inc.memberId, categoryId: inc.categoryId, goalId: rule.goalId,
+        ruleCents: inc.amountCents, finalCents: inc.amountCents });
+      continue;
+    }
+    if (rule?.destination === "shared") sharedIncome += inc.amountCents;
     lines.push({
       key: `income:${inc.memberId}:${inc.categoryId}`,
       kind: "income",
       label: inc.label,
       memberId: inc.memberId,
       categoryId: inc.categoryId,
+      toAccountId: rule?.destination === "shared" ? shared?.accountId : undefined,
       ruleCents: inc.amountCents,
       finalCents: inc.amountCents,
     });
-    byMember.set(inc.memberId, (byMember.get(inc.memberId) ?? 0) + inc.amountCents);
+    if (rule?.destination !== "shared") byMember.set(inc.memberId, (byMember.get(inc.memberId) ?? 0) + inc.amountCents);
   }
-  const totalIncomeCents = [...byMember.values()].reduce((s, v) => s + v, 0);
+  const totalIncomeCents = incomes.reduce((s, v) => s + v.amountCents, 0);
+  distributed += cardIncome;
 
   // 1. Contas pessoais e transferências para a conjunta
   let transfersTotal = 0;
@@ -154,6 +173,7 @@ export function computeClosePlan(input: ClosePlanInput): ClosePlan {
   }
 
   // 2. Conta conjunta
+  transfersTotal += sharedIncome;
   const sharedFixed = shared ? shared.fixedCents : 0;
   const sharedCovered = Math.min(sharedFixed, transfersTotal);
   deficit += sharedFixed - sharedCovered;
@@ -172,7 +192,7 @@ export function computeClosePlan(input: ClosePlanInput): ClosePlan {
     }
   };
 
-  const regular = goals.filter((g) => g.goalId !== remainderGoalId && g.goalId !== eventsGoalId);
+  const regular = goals.filter((g) => g.goalId !== remainderGoalId && g.goalId !== eventsGoalId && !cardGoals.has(g.goalId));
   const updates: { goalId: string; deadline: string }[] = [];
 
   for (const g of regular) {

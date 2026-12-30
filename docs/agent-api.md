@@ -31,6 +31,7 @@ Autorização: «membro» = qualquer membro da família (o Agent é membro); «d
 | GET | `/api/transactions/export?familyId=&from=&to=` | membro | CSV do período |
 | POST | `/api/transactions/import` | membro | Importar linhas (pré-visualização ou criação) |
 | GET | `/api/dashboard?familyId=` | membro | Números do painel do mês |
+| GET / POST | `/api/goals/card-movements` | membro com acesso à conta | Histórico, devolução do cartão e anulação (POST com `Idempotency-Key`) |
 | GET | `/api/goals?familyId=` | membro | Listar poupanças |
 | POST / PATCH / DELETE | `/api/goals` | membro | Criar, alterar, eliminar poupança; movimentos `allocate`/`release`/`spend` (PATCH com `Idempotency-Key`) |
 | GET | `/api/loans?familyId=` | membro | Empréstimos e pagamentos |
@@ -602,6 +603,72 @@ Os eventos são `{ id, name, month, day, amount }`. Criar, alterar e eliminar ev
 - Resposta: `{ "success": true, "history": [{ "effectiveFrom": "1970-01-01", "fixedAmount": 650 }, …] }`.
 
 **`DELETE /api/monthly-close/rules/fixed`** (só dono) elimina uma alteração: `{ "familyId", "accountId", "effectiveFrom": "AAAA-MM-01" }`. Os meses passam a usar a alteração anterior. A única alteração de uma conta não pode ser eliminada (`400`); uma alteração que não existe dá `400`. Resposta: `{ "success": true, "history": […] }`.
+
+## 15. Subsídios de alimentação e cartão a receber (SQL 34)
+
+O salário e o subsídio têm destinos independentes. Para este agregado, o subsídio do Rui entra normalmente na conjunta; a totalidade do subsídio da Jéssica fica **por receber** num goal da conjunta, pertencente aos dois. A categoria de rendimento tem de se chamar `Subsídio de alimentação` (sem distinguir maiúsculas).
+
+### Configurar pela API
+
+1. Consultar `/api/family-members?familyId=…` e `/api/goals?familyId=…` para obter os IDs. Criar um goal normal na conjunta com `POST /api/goals` se necessário.
+2. Ler `GET /api/monthly-close/rules?familyId=…`: passa também a devolver `members: [{ id, name }]` e `mealAllowanceRules`.
+3. Guardar as regras completas com `PUT /api/monthly-close/rules` (proprietário), preservando os restantes destinos e regras fixas:
+
+```json
+{
+  "familyId": "<família>",
+  "goals": [],
+  "remainderGoalId": "<fundo-de-emergência>",
+  "eventsGoalId": null,
+  "mealAllowanceRules": [
+    { "memberId": "<rui>", "destination": "shared" },
+    { "memberId": "<jéssica>", "destination": "goal", "goalId": "<goal-do-cartão-na-conjunta>" }
+  ]
+}
+```
+
+`goals: []` é apenas ilustrativo: enviar as regras fixas que se quer manter. Cada membro pode ter uma regra. O goal do cartão não pode ser também destino do resto, eventos ou uma regra fixa; os seus cálculos por prazo são ignorados enquanto recebe o subsídio. Pode manter um objetivo e prazo para visualização.
+
+Omitir `mealAllowanceRules` preserva a configuração existente; `[]` remove os destinos especiais. Sem regra, o subsídio mantém o comportamento anterior na conta pessoal. Os IDs não são inferidos pelo nome nem fixados no código.
+
+O fecho continua a usar os endpoints da secção 14. A proposta devolve a configuração em `input.mealAllowanceRules`. Um subsídio para a conjunta é uma linha `income` com `toAccountId`; para um goal é uma linha `card_credit` com `goalId`, sem crédito bancário ou poupança disponível. A totalidade do cartão não aceita overrides. `totalIncomeCents` inclui os dois tipos; a distribuição apresenta o cartão separadamente. Os fechos antigos não são reescritos.
+
+### Consultar valores
+
+`GET /api/goals?familyId=…[&goalId=…]` acrescenta, em euros:
+
+| Campo | Significado |
+| --- | --- |
+| `current_amount` / `available_amount` | Dinheiro disponível, incluído no total dos goals e utilizável em `release`/`spend` |
+| `card_pending_amount` | Valor do cartão por receber, excluído do budget e total disponível dos goals |
+| `total_amount` | Disponível + por receber |
+| `tracks_card` | Goal com acompanhamento de cartão |
+
+Exemplo: entrada de 200 € no cartão e devolução de 100 € → disponível 100 €, por receber 100 €, total 200 €. Não se registam as compras da pessoa que utiliza o cartão. A devolução fica reservada no goal: não altera o saldo **livre** da conjunta nem cria novo rendimento nos relatórios.
+
+`GET /api/goals/card-movements?familyId=<id>&goalId=<id>` → `{ "movements": […] }`, mais recentes primeiro, com `id`, `goal_id`, `kind`, `amount` (euros), `movement_date`, `description`, `close_id`, `reverses_id`, `created_at`. Tipos: `credit`, `credit_void`, `repayment`, `repayment_void`. A anulação mantém o lançamento original e acrescenta um lançamento inverso.
+
+### Registar devolução e anular
+
+**POST** `/api/goals/card-movements`, com autenticação habitual e cabeçalho `Idempotency-Key: <UUID v4 novo>`:
+
+```json
+{
+  "familyId": "<família>",
+  "goalId": "<goal-do-cartão>",
+  "amount": 100,
+  "date": "2027-01-05",
+  "description": "Devolução do cartão"
+}
+```
+
+Resposta: `{ "movementId": "<id>", "replayed": false }`. Consultar o goal para obter os totais atuais. Para anular, enviar o mesmo endpoint com `reversesId: "<id-da-devolução>"`, o montante integral da devolução, a data da anulação e uma **nova** chave. Não há edição destrutiva nem anulação parcial.
+
+Em caso de timeout, repetir o mesmo corpo com a **mesma chave**. Não criar uma nova chave para um pedido ainda incerto. A repetição devolve `replayed: true`; a mesma chave com outros dados dá `409`, código `idempotency_conflict`.
+
+Montantes positivos, até 1 000 000 €, com duas casas decimais. Devoluções acima do valor por receber dão `409 insufficient_card_pending`; uma anulação sem disponível suficiente dá `409 insufficient_goal_available`; uma segunda anulação dá `409 repayment_already_voided`. Anular um fecho que retiraria mais cartão do que ainda está por receber dá `409 close_movements_changed`. Nenhuma destas falhas altera parcialmente os saldos.
+
+Os movimentos exigem membro da família e acesso à conjunta, incluindo os utilizadores `system` segundo as regras existentes. A configuração continua reservada ao proprietário. Goals com acompanhamento de cartão mantêm a conta original e não permitem alterar diretamente `current_amount` nem eliminar o histórico; usar movimentos financeiros.
 
 ## Notas finais
 

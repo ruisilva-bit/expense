@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
+import { GoalCardPanel } from "@/components/GoalCardPanel";
 import { AppNav } from "@/components/AppNav";
 import { PrettySelect } from "@/components/PrettySelect";
 import { useAppState } from "@/context/AppState";
@@ -22,6 +23,9 @@ type Goal = {
   name: string;
   target_amount: number;
   current_amount: number;
+  card_pending_amount?: number;
+  total_amount?: number;
+  tracks_card?: boolean;
   deadline: string | null;
   bank_account_id: string | null;
   is_annual?: boolean;
@@ -232,7 +236,7 @@ export default function GoalsPage() {
               goalId: input.goalId,
               name: input.name,
               target_amount: input.target_amount,
-              current_amount: input.current_amount,
+              ...(editingGoal?.tracks_card ? {} : { current_amount: input.current_amount }),
               deadline: input.deadline,
               bank_account_id: input.bank_account_id,
             }
@@ -577,6 +581,10 @@ export default function GoalsPage() {
                       <p className="mt-1 text-2xl font-semibold text-slate-900">{formatEur(goal.current_amount)}</p>
                     </div>
 
+                    {goal.tracks_card && <div className="space-y-1 text-sm text-slate-500">
+                      <p>Por receber do cartão: <strong>{formatEur(goal.card_pending_amount ?? 0)}</strong></p>
+                      <p>Total: <strong>{formatEur(goal.total_amount ?? goal.current_amount)}</strong></p>
+                    </div>}
                     <div className="mt-auto space-y-2">
                       <div className="goal-progress h-2 overflow-hidden bg-slate-100">
                         <div className="h-2 rounded-full bg-emerald-500" style={{ width: `${progress}%` }} />
@@ -696,6 +704,17 @@ export default function GoalsPage() {
             <p className="mt-1 text-2xl font-semibold text-slate-900">{formatEur(Number(activeGoal?.current_amount ?? 0))}</p>
           </div>
 
+          {activeGoal?.tracks_card && <div className="grid grid-cols-2 gap-3 text-sm">
+            <p>Por receber do cartão<br /><strong>{formatEur(activeGoal.card_pending_amount ?? 0)}</strong></p>
+            <p>Total<br /><strong>{formatEur(activeGoal.total_amount ?? activeGoal.current_amount)}</strong></p>
+          </div>}
+          {activeGoal?.tracks_card && selectedFamily && <GoalCardPanel key={activeGoal.id} familyId={selectedFamily.id} goalId={activeGoal.id}
+            onChange={async () => {
+              const result = await mutate();
+              const updated = result?.goals.find((g) => g.id === activeGoal.id);
+              if (updated) setActiveGoal(updated);
+              refresh();
+            }} />}
           <div className="grid grid-cols-2 gap-3 rounded-[24px] bg-slate-50 p-4 text-sm">
             <div>
               <p className="text-slate-500">Objetivo</p>
@@ -845,6 +864,7 @@ export default function GoalsPage() {
                 type="number"
                 min="0"
                 step="0.01"
+                disabled={editingGoal?.tracks_card}
                 value={editingDraft.current_amount}
                 onChange={(event) => setEditingDraft((current) => ({ ...current, current_amount: event.target.value }))}
               />

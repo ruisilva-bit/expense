@@ -140,3 +140,10 @@ vazia, aplicados por ordem:
   com `account_id NOT NULL → accounts`, `goals.user_id NOT NULL`, `transactions.category NOT NULL`,
   `CHECK (amount >= 0)`. As funções 14/17/19/20 escrevem as colunas legadas por isso.
 - `family_members.kind` não é criada por nenhum SQL anterior a `15` (é o `15` que a garante).
+
+## SQL 34 — subsídios e cartão
+
+O harness inclui a migração 34 (duas aplicações), `56_meal_allowance_cards_test.sql`,
+`goal-card-concurrency.sh` e o rollback 34 antes dos restantes rollbacks. Verifica entrada direta
+na conjunta, cartão sem saldo disponível, devoluções e anulações, acumulação entre meses,
+idempotência, regras preservadas quando omitidas e proteção de histórico/conta.

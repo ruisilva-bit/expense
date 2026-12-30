@@ -30,12 +30,12 @@ export async function loadCloseInput(familyId: string, month: string): Promise<L
 
   const [accountRows, versions, settingsRows, eventRows, closeRows] = await Promise.all([
     rows(
-      db.from("bank_accounts").select("id,name,owner_member_id").eq("family_id", familyId).is("archived_at", null),
+      db.from("bank_accounts").select("id,name,owner_member_id").eq("family_id", familyId).is("archived_at", null).order("id"),
       "Não foi possível carregar as contas.",
     ),
     loadRuleVersions(familyId),
     rows(
-      db.from("monthly_close_settings").select("remainder_goal_id,events_goal_id").eq("family_id", familyId),
+      db.from("monthly_close_settings").select("remainder_goal_id,events_goal_id,meal_allowance_rules").eq("family_id", familyId),
       "Não foi possível carregar as definições do fecho.",
     ),
     rows(
@@ -135,6 +135,7 @@ export async function loadCloseInput(familyId: string, month: string): Promise<L
 
   return {
     month,
+    mealAllowanceRules: (settings.meal_allowance_rules ?? []) as NonNullable<ClosePlanInput["mealAllowanceRules"]>,
     accounts,
     goals,
     events,
@@ -158,7 +159,7 @@ async function loadPreviousIncomes(
         .from("monthly_close_lines")
         .select("member_id,category_id,label,final_amount,position")
         .eq("close_id", String(last.id))
-        .eq("kind", "income")
+        .in("kind", ["income", "card_credit"])
         .order("position", { ascending: true }),
       "Não foi possível carregar os rendimentos do último fecho.",
     );
@@ -212,6 +213,6 @@ export async function loadClosedPlan(familyId: string, closeId: string): Promise
     "Não foi possível carregar as linhas do fecho.",
   );
   const lines = storedLinesToCloseLines(lineRows as unknown as StoredCloseLine[]);
-  const totalIncomeCents = lines.filter((l) => l.kind === "income").reduce((s, l) => s + l.finalCents, 0);
+  const totalIncomeCents = lines.filter((l) => l.kind === "income" || l.kind === "card_credit").reduce((s, l) => s + l.finalCents, 0);
   return { lines, totalIncomeCents, distributedCents: totalIncomeCents, deficitCents: 0, goalDeadlineUpdates: [] };
 }
