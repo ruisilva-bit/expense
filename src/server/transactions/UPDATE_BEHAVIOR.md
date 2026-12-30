@@ -29,7 +29,10 @@ se `old.type` ou o `type` pedido for transferência; senão **(D) normal**.
 ## A. Movimento de meta (`[goal:<id>] [goal-move:allocate|release|spend]`)
 
 Validações, por ordem:
-1. `spend` → 400 `Goal spend movements are not editable from Activity yet.`
+1. `spend` usa `mutate_goal_spend_v1` (migração `20261230152847_goal_spend_mutations.sql`):
+   mantém o goal/conta, permite montante/data/descrição/categoria/empréstimo/membros e ajusta
+   goal, conta e efeito real da dívida numa transação com auditoria. As regras abaixo descrevem
+   o caminho legado de `allocate`/`release`, que permanece em `update_transaction_v1`.
 2. `getGoal`: meta existe **e** a conta da meta (`bank_account_id`, senão `account_id` legado)
    pertence a `old.family_id` (N-01) → senão 404 `Goal not found.` (ou mensagem de erro BD).
 3. `nextAmount = |payload.amount|` ou `old.amount`; se 0 → 400 `Amount is required.`

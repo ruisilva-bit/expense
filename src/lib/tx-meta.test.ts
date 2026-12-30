@@ -125,7 +125,7 @@ test("plans and balance read the columns first", () => {
   const goalRow = { type: "transfer", description: "Reserva", goal_id: GOAL, goal_move_type: "allocate" as const };
   assert.deepEqual(planTransactionDelete(goalRow), { kind: "goal_move", goalId: GOAL, moveType: "allocate" });
   assert.deepEqual(planTransactionUpdate(goalRow, {}), { kind: "goal_move", goalId: GOAL, moveType: "allocate" });
-  assert.deepEqual(planTransactionDelete({ ...goalRow, goal_move_type: "spend" }), { kind: "goal_spend", goalId: GOAL });
+  assert.deepEqual(planTransactionDelete({ ...goalRow, goal_move_type: "spend" }), { kind: "goal_move", goalId: GOAL, moveType: "spend" });
   // goal_id alone (recurring with goal): not a goal movement
   assert.deepEqual(planTransactionDelete({ type: "expense", description: "x", goal_id: GOAL }), { kind: "normal" });
 

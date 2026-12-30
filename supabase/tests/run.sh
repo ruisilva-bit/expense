@@ -132,9 +132,14 @@ apply_migrations() {
       echo "   $(basename "$f"): FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
     fi
   done
+  if out="$(apply_tx "$ROOT/supabase/migrations/20261230154612_goal_spend_mutations.sql")"; then
+    echo "   goal_spend_mutations: ok"
+  else
+    echo "   goal_spend_mutations: FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
 }
 
-step "migrations 15–34 (pass 1)"
+step "migrations 15–34 + goal spend mutations (pass 1)"
 apply_migrations
 step "migrations 15–34 (pass 2: idempotency)"
 apply_migrations
@@ -182,6 +187,20 @@ step "SQL 34: concurrent card repayments (same key and overspending)"
 if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/goal-card-concurrency.sh"; then
   echo "   goal-card-concurrency.sh: FAILED"; FAILED=1
 fi
+
+step "concurrent edit/delete of a goal expense (goal-spend-concurrency.sh)"
+if ! PGURL="$PGURL" HF_TEST_DB="$DB" "$TESTS/goal-spend-concurrency.sh"; then
+  echo "   goal-spend-concurrency.sh: FAILED"; FAILED=1
+fi
+
+step "rollback goal spend mutations (twice: idempotency)"
+for pass in 1 2; do
+  if out="$(apply_tx "$SQL/rollback/35_goal_spend_mutations.sql")"; then
+    echo "   pass $pass: rollback goal spend mutations ok"
+  else
+    echo "   rollback goal spend mutations FAILED"; sed 's/^/      /' <<<"$out"; FAILED=1
+  fi
+done
 
 step "rollback 34 (twice: idempotency), before older close migrations"
 for pass in 1 2; do

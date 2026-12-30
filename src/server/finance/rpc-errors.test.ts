@@ -22,6 +22,7 @@ test("void_monthly_close_v1: HF409 close_movements_changed and close_already_voi
   assert.equal(changed.kind, "known");
   assert.equal(changed.status, 409);
   assert.match(changed.message, /editados ou eliminados/);
+  assert.match(changed.message, /saldo suficiente/, "o mesmo conflito também é usado quando um goal já gastou parte da afetação");
   assert.equal(mapVoidMonthlyCloseRpcError({ code: "HF409", message: "close_already_voided" }).message, "Este fecho já foi anulado.");
 });
 

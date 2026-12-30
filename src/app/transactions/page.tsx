@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import useSWR from "swr";
+import useSWR, { mutate as globalMutate } from "swr";
 import { AppDialog, ConfirmDialog } from "@/components/AppDialog";
 import { AppNav } from "@/components/AppNav";
 import { CsvImportDialog } from "@/components/CsvImportDialog";
@@ -324,6 +324,7 @@ export default function TransactionsPage() {
         }),
       });
       await mutate();
+      await globalMutate((key) => typeof key === "string" && /^(goals:|loans:|dashboard|close:|accounts:|account-transactions:)/.test(key));
       return null;
     } catch (updateError) {
       return updateError instanceof Error ? updateError.message : "Não foi possível atualizar a transação.";
@@ -342,6 +343,7 @@ export default function TransactionsPage() {
         body: JSON.stringify({ transactionId }),
       });
       await mutate();
+      await globalMutate((key) => typeof key === "string" && /^(goals:|loans:|dashboard|close:|accounts:|account-transactions:)/.test(key));
     } catch (deleteError) {
       setActionError(deleteError instanceof Error ? deleteError.message : "Não foi possível eliminar a transação.");
     }
@@ -594,6 +596,7 @@ export default function TransactionsPage() {
               if (editingCategoryId !== (editingTransaction.category_id ?? "")) {
                 categoryPatch.category_id = editingCategoryId || null;
               }
+              if (!editNeedsLoan && editingTransaction.loan?.id) categoryPatch.loan_id = null;
               if (editNeedsLoan) {
                 if (!editingLoanId) {
                   setEditError("Esta categoria afeta o saldo de um empréstimo. Selecione o empréstimo a aplicar.");
@@ -646,7 +649,10 @@ export default function TransactionsPage() {
               />
             </div>
           )}
-          {editingTransaction?.goal_move_type && (
+          {editingTransaction?.goal_move_type === "spend" && <p className="rounded-xl border border-[var(--border)] p-3 text-xs text-[var(--foreground-muted)]">
+            O montante é ajustado na poupança e na conta. Se existir um empréstimo ligado, o seu saldo também é recalculado.
+          </p>}
+          {editingTransaction?.goal_move_type && editingTransaction.goal_move_type !== "spend" && (
             <p className="rounded-xl border border-[var(--border)] p-3 text-xs text-[var(--foreground-muted)]">
               A categoria dos movimentos de poupança não pode ser alterada aqui.
             </p>
@@ -657,6 +663,7 @@ export default function TransactionsPage() {
               value={editingAccountId}
               onChange={setEditingAccountId}
               options={editAccountOptions}
+              disabled={editingTransaction?.goal_move_type === "spend"}
               placeholder="Selecione a conta"
             />
           </label>
@@ -726,7 +733,9 @@ export default function TransactionsPage() {
       <ConfirmDialog
         open={Boolean(deletingTransactionId)}
         title="Eliminar transação"
-        description="Eliminar esta transação? Esta ação não pode ser anulada."
+        description={data?.transactions.find((t) => t.id === deletingTransactionId)?.goal_move_type === "spend"
+          ? "Eliminar esta despesa devolve o montante à poupança e à conta. Se existir um empréstimo ligado, a redução aplicada à dívida também é reposta."
+          : "Eliminar esta transação? Esta ação não pode ser anulada."}
         confirmLabel="Eliminar transação"
         destructive
         onClose={() => setDeletingTransactionId(null)}

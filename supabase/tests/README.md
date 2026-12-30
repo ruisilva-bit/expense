@@ -147,3 +147,11 @@ O harness inclui a migração 34 (duas aplicações), `56_meal_allowance_cards_t
 `goal-card-concurrency.sh` e o rollback 34 antes dos restantes rollbacks. Verifica entrada direta
 na conjunta, cartão sem saldo disponível, devoluções e anulações, acumulação entre meses,
 idempotência, regras preservadas quando omitidas e proteção de histórico/conta.
+
+## Despesas de poupanças — edição e eliminação
+
+O harness aplica `supabase/migrations/20261230154612_goal_spend_mutations.sql` duas vezes,
+corre `57_goal_spend_mutations_test.sql` e `goal-spend-concurrency.sh` e verifica o rollback.
+Inclui restituição única, edições concorrentes, limite de dívida zero, mudança de empréstimo,
+acesso entre famílias/contas, falhas tardias de auditoria e o fluxo janeiro/Santander completo.
+Os testes correm apenas em PostgreSQL local descartável; não alteram a base de produção.

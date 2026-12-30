@@ -25,9 +25,9 @@ test("current category is kept even with another type", () => {
   assert.deepEqual(list.map((c) => c.id), ["c5", "c2", "c1"]);
 });
 
-test("transfers and goal movements have no editable category", () => {
+test("transfers and reservations have no editable category; goal spending does", () => {
   assert.deepEqual(categoriesForTransaction(categories, { type: "transfer" }), []);
-  assert.deepEqual(categoriesForTransaction(categories, { type: "expense", goal_move_type: "spend" }), []);
+  assert.deepEqual(categoriesForTransaction(categories, { type: "expense", goal_move_type: "spend" }).map((c) => c.id), ["c3", "c1"]);
   assert.equal(canEditCategory({ type: "transfer", goal_move_type: "allocate" }), false);
   assert.equal(canEditCategory({ type: "expense", goal_move_type: null }), true);
 });

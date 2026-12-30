@@ -55,13 +55,13 @@ const input = (over: Partial<UpdateTransactionInput> = {}): UpdateTransactionInp
 
 // ------------------------------------------------------------------------------ branch
 
-test("goal movements are planned before the type; spend stays blocked", () => {
+test("goal movements are planned before the type, including spend", () => {
   assert.deepEqual(
     planTransactionUpdate({ type: "transfer", description: `R [goal:${GOAL}] [goal-move:allocate]` }, input({ type: "income" })),
     { kind: "goal_move", goalId: GOAL, moveType: "allocate" },
   );
   assert.deepEqual(planTransactionUpdate({ type: "expense", description: `[goal:${GOAL}] [goal-move:spend]` }, input()), {
-    kind: "goal_spend",
+    kind: "goal_move", goalId: GOAL, moveType: "spend",
   });
 });
 
@@ -458,7 +458,7 @@ test("callUpdateTransactionRpc maps errors: known keys, 409, missing function, u
 
 test("update error keys keep the old PATCH messages", () => {
   const cases: Array<[string, string, number, string]> = [
-    ["HF400", "goal_spend_not_editable", 400, "Os movimentos de despesa de poupanças ainda não podem ser editados a partir dos Movimentos."],
+    ["HF400", "goal_spend_not_editable", 400, "A atualização de despesas de poupanças ainda não está instalada."],
     ["HF400", "goal_insufficient_funds", 400, "A poupança não tem saldo suficiente para essa alteração."],
     ["HF404", "goal_not_found", 404, "Poupança não encontrada."],
     ["HF400", "transfer_type_change", 400, "Não é possível converter uma transferência noutro tipo. Elimine-a e crie-a de novo."],
@@ -480,4 +480,34 @@ test("needsDefaultMemberOnUpdate: only an expense that would end without member"
   assert.equal(needsDefaultMemberOnUpdate(noMember, input({ assigned_to: M2 })), false);
   assert.equal(needsDefaultMemberOnUpdate(noMember, input({ type: "income" })), false);
   assert.equal(needsDefaultMemberOnUpdate(row(), input({ amount: 5 })), false);
+});
+
+test("goal expense edit preserves metadata, loan and members and dispatches to the atomic expense RPC", async () => {
+  const existing = row({ type: "expense", goal_id: GOAL, goal_move_type: "spend", loan_id: LOAN, category_id: CAT, assigned_to: M1 });
+  const built = buildGoalMovePatch(existing, input({ amount: 504.27, description: "Liquidar", date: "2027-01-05" }),
+    { goalId: GOAL, moveType: "spend", today: "2027-01-01" });
+  assert.equal(built.ok, true);
+  if (!built.ok) return;
+  assert.equal(built.patch.loan_id, LOAN);
+  assert.equal(built.patch.category_id, CAT);
+  assert.equal(built.patch.assigned_to, M1);
+  assert.equal(built.patch.expected.goal_id, GOAL);
+  assert.equal(built.patch.expected.loan_id, LOAN);
+  assert.equal(built.patch.move_type, "spend");
+  const calls: { fn: string; args: Record<string, unknown> }[] = [];
+  const rpc: RpcCaller = async (fn, args) => { calls.push({ fn, args }); return { data: { transaction: existing }, error: null }; };
+  assert.equal((await callUpdateTransactionRpc(rpc, { userId: USER, familyId: FAMILY, transactionId: TX, patch: built.patch })).ok, true);
+  assert.equal(calls[0].fn, "mutate_goal_spend_v1");
+  assert.deepEqual(calls[0].args.p_patch, built.patch);
+});
+
+test("goal expense cannot change to income/transfer or leave its goal account; loan can be explicitly cleared", () => {
+  const existing = row({ type: "expense", goal_id: GOAL, goal_move_type: "spend", loan_id: LOAN });
+  const opts = { goalId: GOAL, moveType: "spend" as const, today: "2027-01-01" };
+  assert.equal(buildGoalMovePatch(existing, input({ type: "income" }), opts).ok, false);
+  assert.equal(buildGoalMovePatch(existing, input({ type: "transfer" }), opts).ok, false);
+  assert.equal(buildGoalMovePatch(existing, input({ bank_account_id: ACC_Y }), opts).ok, false);
+  const cleared = buildGoalMovePatch(existing, input({ loan_id: null, category_id: null }), opts);
+  assert.equal(cleared.ok, true);
+  if (cleared.ok) { assert.equal(cleared.patch.loan_id, null); assert.equal(cleared.patch.category_id, null); }
 });

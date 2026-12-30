@@ -21,8 +21,7 @@ export type DeletableTransactionRow = TransactionMetaSource & {
 };
 
 export type DeletePlan =
-  | { kind: "goal_move"; goalId: string; moveType: "allocate" | "release" }
-  | { kind: "goal_spend"; goalId: string }
+  | { kind: "goal_move"; goalId: string; moveType: "allocate" | "release" | "spend" }
   | { kind: "transfer"; taggedTransferId: string | null }
   | { kind: "normal" };
 
@@ -41,7 +40,6 @@ export function planTransactionDelete(
   const meta = effectiveTransactionMeta(row);
   const goalMove = meta.goalMove;
   if (goalMove) {
-    if (goalMove.moveType === "spend") return { kind: "goal_spend", goalId: goalMove.goalId };
     return { kind: "goal_move", goalId: goalMove.goalId, moveType: goalMove.moveType };
   }
   if (isTransferType(row.type)) return { kind: "transfer", taggedTransferId: meta.transferId };
@@ -78,13 +76,13 @@ export type DeleteRpcOutcome = { ok: true } | { ok: false; status: number; error
  */
 export async function callDeleteTransactionRpc(
   rpc: RpcCaller,
-  args: { userId: string; familyId: string; transactionId: string; transferId: string | null },
+  args: { userId: string; familyId: string; transactionId: string; transferId: string | null; goalSpend?: boolean },
 ): Promise<DeleteRpcOutcome> {
-  const { error } = await rpc("delete_transaction_v1", {
+  const { error } = await rpc(args.goalSpend ? "mutate_goal_spend_v1" : "delete_transaction_v1", {
     p_user_id: args.userId,
     p_family_id: args.familyId,
     p_transaction_id: args.transactionId,
-    p_transfer_id: args.transferId,
+    ...(args.goalSpend ? { p_patch: null } : { p_transfer_id: args.transferId }),
   });
   if (!error) return { ok: true };
   const mapped = mapDeleteTransactionRpcError(error);

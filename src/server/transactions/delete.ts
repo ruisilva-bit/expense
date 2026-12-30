@@ -83,9 +83,6 @@ export async function deleteTransaction(transactionId: string, ctx: { userId: st
   }
 
   const plan = planTransactionDelete(row);
-  if (plan.kind === "goal_spend") {
-    throw new DeleteTransactionError(400, "Os movimentos de despesa de poupanças ainda não podem ser eliminados a partir dos Movimentos.");
-  }
 
   let transferId: string | null = null;
   if (plan.kind === "transfer") {
@@ -99,6 +96,6 @@ export async function deleteTransaction(transactionId: string, ctx: { userId: st
     transferId = transfer.id;
   }
 
-  const outcome = await callDeleteTransactionRpc(rpc, { userId, familyId, transactionId, transferId });
+  const outcome = await callDeleteTransactionRpc(rpc, { userId, familyId, transactionId, transferId, goalSpend: plan.kind === "goal_move" && plan.moveType === "spend" });
   if (!outcome.ok) throw new DeleteTransactionError(outcome.status, outcome.error, outcome.cause);
 }
